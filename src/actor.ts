@@ -116,7 +116,7 @@ export interface ReminderIntent {
   atMilliseconds: number
   arguments: JsonObject
   intervalMilliseconds?: number
-  missedPolicy: "all" | "latest"
+  missedPolicy: "latest" | "all" | "skip"
 }
 
 export interface UnscheduleIntent {
@@ -159,7 +159,7 @@ export interface ActorClass<ActorType extends Actor = Actor> {
 export interface ReminderOptions {
   at: Date
   everyMilliseconds?: number
-  missed?: "all" | "latest"
+  missed?: "latest" | "all" | "skip"
   /** Your own identifier for the item this alarm waits on, so each item gets one. */
   key?: string | number
 }
@@ -221,6 +221,7 @@ function applyReminderIntent(view: Map<string, ScheduledReminder>, intent: Remin
     return
   }
 
+  const existing = view.get(intent.name)
   view.set(intent.name, {
     name: intent.name,
     operation: intent.operation,
@@ -230,6 +231,9 @@ function applyReminderIntent(view: Map<string, ScheduledReminder>, intent: Remin
     missedPolicy: intent.missedPolicy,
     status: "scheduled",
     handle: { name: intent.name },
+    lastRunAtMilliseconds: existing?.lastRunAtMilliseconds ?? null,
+    occurrence: existing?.occurrence ?? 0,
+    errorName: null,
   })
 }
 
@@ -464,10 +468,11 @@ export abstract class Actor {
       throw new TypeError("reading reminders is not available outside an actor turn")
     }
     const view = new Map<string, ScheduledReminder>()
-    for (const reminder of await this.#readReminders()) {
-      if (reminder.status !== "completed") view.set(reminder.name, reminder)
-    }
+    for (const reminder of await this.#readReminders()) view.set(reminder.name, reminder)
     for (const intent of this.#intents.reminders) applyReminderIntent(view, intent)
+    for (const [name, reminder] of view) {
+      if (reminder.status === "completed") view.delete(name)
+    }
     return view
   }
 

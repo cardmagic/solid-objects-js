@@ -60,8 +60,21 @@ export interface Reminder {
   arguments: JsonObject
   at: number
   interval: number | null
-  missed: "all" | "latest"
+  missed: "latest" | "all" | "skip"
   status: "scheduled" | "paused" | "completed"
+  occurrence: number
+  lastRunAtMilliseconds: number | null
+  errorName: string | null
+}
+
+export function storedReminder(reminder: Reminder): Reminder {
+  return {
+    ...reminder,
+    occurrence: typeof reminder.occurrence === "number" ? reminder.occurrence : 0,
+    lastRunAtMilliseconds:
+      typeof reminder.lastRunAtMilliseconds === "number" ? reminder.lastRunAtMilliseconds : null,
+    errorName: typeof reminder.errorName === "string" ? reminder.errorName : null,
+  }
 }
 
 export interface Subscription {

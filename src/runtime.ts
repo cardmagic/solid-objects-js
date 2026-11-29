@@ -178,6 +178,7 @@ type CommitActionHandler = (
 function scheduledReminderOf(row: ReminderRow): ScheduledReminder {
   const operation = row.message_operation ?? row.operation
   const name = row.operation
+  const parsedError = row.error === null ? null : jsonObject(JSON.parse(row.error))
   return {
     name,
     operation,
@@ -187,6 +188,9 @@ function scheduledReminderOf(row: ReminderRow): ScheduledReminder {
     missedPolicy: row.missed_policy,
     status: row.status,
     handle: { name },
+    lastRunAtMilliseconds: row.last_run_at_ms == null ? null : Number(row.last_run_at_ms),
+    occurrence: Number(row.occurrence),
+    errorName: typeof parsedError?.name === "string" ? parsedError.name : null,
   }
 }
 
@@ -1693,12 +1697,18 @@ export class SolidObjectsRuntime {
     reminder: ReminderRow,
     options: { nowMilliseconds?: number } = {},
   ): Promise<void> {
-    const actor = this.fetchActor(reminder.actor_type)
-    const dispatchOperation = reminder.message_operation ?? reminder.operation
-    if (!actor.operations.has(dispatchOperation)) {
-      throw new UnknownOperation(`unknown reminder operation ${JSON.stringify(dispatchOperation)}`)
-    }
-    const message = await this.repository.enqueueReminder(reminder, options)
+    const message = await this.repository.enqueueReminder(reminder, {
+      ...options,
+      beforeEnqueue: (claimed) => {
+        const actor = this.fetchActor(claimed.actor_type)
+        const dispatchOperation = claimed.message_operation ?? claimed.operation
+        if (!actor.operations.has(dispatchOperation)) {
+          throw new UnknownOperation(
+            `unknown reminder operation ${JSON.stringify(dispatchOperation)}`,
+          )
+        }
+      },
+    })
     if (!message) return
 
     this.wakeUp("actors")

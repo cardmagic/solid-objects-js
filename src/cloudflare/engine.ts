@@ -41,7 +41,14 @@ import type {
 import type { CloudflareSettings } from "./configuration.js"
 import { boundedKeys } from "../repository.js"
 import { actorName, callHost, type ActorIdentity, type HostRequest } from "./protocol.js"
-import type { Instance, Message, Outbox, Reminder, Subscription } from "./records.js"
+import {
+  storedReminder,
+  type Instance,
+  type Message,
+  type Outbox,
+  type Reminder,
+  type Subscription,
+} from "./records.js"
 import { beforeDeadline, CloudflareRuntime } from "./runtime.js"
 import { ActorStorage } from "./storage.js"
 
@@ -404,7 +411,7 @@ export class ActorEngine {
   }
 
   private readReminders = async (): Promise<ScheduledReminder[]> =>
-    this.store.rows<Reminder>("SELECT record FROM reminders ORDER BY name").map((reminder) => ({
+    this.reminderRows("SELECT record FROM reminders ORDER BY name").map((reminder) => ({
       name: reminder.name,
       operation: reminder.operation,
       key:
@@ -416,7 +423,17 @@ export class ActorEngine {
       missedPolicy: reminder.missed,
       status: reminder.status,
       handle: { name: reminder.name },
+      lastRunAtMilliseconds: reminder.lastRunAtMilliseconds,
+      occurrence: reminder.occurrence,
+      errorName: reminder.errorName,
     }))
+
+  private reminderRows(
+    query: string,
+    parameters: readonly (string | number | null)[] = [],
+  ): Reminder[] {
+    return this.store.rows<Reminder>(query, parameters).map(storedReminder)
+  }
 
   private async snapshot(identity: ActorIdentity): Promise<JsonObject> {
     const { definition, instance, state } = this.committed(identity)
@@ -785,6 +802,9 @@ export class ActorEngine {
         this.store.deleteReminder(intent.name)
         continue
       }
+      const existing = this.reminderRows("SELECT record FROM reminders WHERE name = ?", [
+        intent.name,
+      ])[0]
       this.store.saveReminder({
         name: intent.name,
         generation: crypto.randomUUID(),
@@ -794,6 +814,9 @@ export class ActorEngine {
         interval: intent.intervalMilliseconds ?? null,
         missed: intent.missedPolicy,
         status: "scheduled",
+        occurrence: existing?.occurrence ?? 0,
+        lastRunAtMilliseconds: existing?.lastRunAtMilliseconds ?? null,
+        errorName: null,
       })
     }
     if (!broadcast) return
@@ -1018,11 +1041,23 @@ export class ActorEngine {
     const dispatched: JsonObject[] = []
     const instance = this.store.instance()
     if (!instance || instance.paused) return dispatched
-    for (const reminder of this.store.rows<Reminder>(
+    const now = Date.now()
+    for (const reminder of this.reminderRows(
       "SELECT record FROM reminders WHERE status = 'scheduled' AND due_at <= ? ORDER BY due_at LIMIT ?",
-      [Date.now(), this.settings.maxMessagesPerActivationPass],
+      [now, this.settings.maxMessagesPerActivationPass],
     )) {
       try {
+        if (
+          reminder.interval !== null &&
+          reminder.missed === "skip" &&
+          now >= reminder.at + reminder.interval
+        ) {
+          reminder.at +=
+            (Math.floor((now - reminder.at) / reminder.interval) + 1) * reminder.interval
+          reminder.status = "scheduled"
+          this.store.saveReminder(reminder)
+          continue
+        }
         const message = this.enqueue({
           ...instance,
           method: "internal",
@@ -1038,10 +1073,12 @@ export class ActorEngine {
         dispatched.push({
           messageId: message.id,
           attempt: message.attempt,
-          latenessMilliseconds: Math.max(0, Date.now() - reminder.at),
+          latenessMilliseconds: Math.max(0, now - reminder.at),
         })
         message.reminder = { name: reminder.name, generation: reminder.generation }
         this.store.saveMessage(message)
+        reminder.occurrence += 1
+        reminder.lastRunAtMilliseconds = now
         reminder.status = "completed"
         this.store.saveReminder(reminder)
       } catch (error) {
@@ -1054,7 +1091,7 @@ export class ActorEngine {
 
   private completeReminder(message: Message): void {
     if (!message.reminder) return
-    const reminder = this.store.rows<Reminder>("SELECT record FROM reminders WHERE name = ?", [
+    const reminder = this.reminderRows("SELECT record FROM reminders WHERE name = ?", [
       message.reminder.name,
     ])[0]
     if (
@@ -1064,9 +1101,9 @@ export class ActorEngine {
     )
       return
     const steps =
-      reminder.missed === "latest"
-        ? Math.max(1, Math.floor((Date.now() - reminder.at) / reminder.interval) + 1)
-        : 1
+      reminder.missed === "all"
+        ? 1
+        : Math.max(1, Math.floor((Date.now() - reminder.at) / reminder.interval) + 1)
     reminder.at += steps * reminder.interval
     reminder.status = "scheduled"
     this.store.saveReminder(reminder)
@@ -1074,11 +1111,12 @@ export class ActorEngine {
 
   private pauseReminder(message: Message): void {
     if (!message.reminder) return
-    const reminder = this.store.rows<Reminder>("SELECT record FROM reminders WHERE name = ?", [
+    const reminder = this.reminderRows("SELECT record FROM reminders WHERE name = ?", [
       message.reminder.name,
     ])[0]
     if (!reminder || reminder.generation !== message.reminder.generation) return
     reminder.status = "paused"
+    reminder.errorName = typeof message.error?.name === "string" ? message.error.name : "Error"
     this.store.saveReminder(reminder)
   }
 
@@ -1137,7 +1175,7 @@ export class ActorEngine {
         return normalizeJson(outbox)
       }
       if (action === "resumeReminder") {
-        const reminder = this.store.rows<Reminder>("SELECT record FROM reminders WHERE name = ?", [
+        const reminder = this.reminderRows("SELECT record FROM reminders WHERE name = ?", [
           String(input.payload.name),
         ])[0]
         if (!reminder) throw new UnknownReminder("unknown reminder")
@@ -1147,6 +1185,7 @@ export class ActorEngine {
         reminder.at = at
         reminder.status = "scheduled"
         reminder.generation = crypto.randomUUID()
+        reminder.errorName = null
         this.store.saveReminder(reminder)
         const instance = this.store.instance()
         if (instance) {

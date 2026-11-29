@@ -203,6 +203,20 @@ row per item. It also cannot strand an entry when the runtime coalesces an
 occurrence. Prefer it for a large queue of interchangeable items. Prefer `key`
 when one item needs an alarm that you can move on its own.
 
+`schedule({ at })` stores `at.getTime()` as epoch milliseconds. An invalid
+`Date` is a `TypeError` (`reminder time must be valid`). That stored time is
+compared with the runtime's now. On SQL, now is the connection's
+`nowMilliseconds`, or a test `now` passed into the scheduler. On Durable
+Objects, now is `Date.now()` at the due pass. Retry and retention of a fired
+reminder follow the mailbox message it enqueued. Time zone and clock skew are
+not a documented guarantee.
+
+When a recurring reminder is considered after its scheduled time, `missed`
+chooses which occurrences become mailbox messages. The default when `missed`
+is omitted is `latest`. `latest` is the original PRD's `run_once`. `all` is
+the PRD's `catch_up`. `skip` drops missed occurrences and waits for the next
+scheduled time.
+
 #### A schedule call needs an operation
 
 `schedule()` returns an object, and the reminder exists only after you call an
@@ -330,9 +344,14 @@ operation the actor does not declare, as `schedule()` and `unschedule()` do.
 A one-shot that already fired is not reported. Its row stays as `completed`, and
 an alarm that cannot fire again is not armed.
 
-`ScheduledReminder` carries no occurrence count. The SQL backends track one and
-Durable Objects does not, so it is left out rather than reported for one backend
-only.
+`occurrence` is how many times this reminder has been enqueued. It is the
+original PRD's "attempt". It starts at 0 and goes up by 1 on each enqueue. A
+skipped `skip` window does not increment it, and neither does a mailbox retry
+of an already enqueued message. `lastRunAtMilliseconds` is the adapter's now
+when that enqueue happened, or `null` if it has never been enqueued.
+`errorName` is the error that paused the reminder, or `null`. Scheduling an
+existing name keeps `lastRunAtMilliseconds` and `occurrence` and clears
+`errorName`.
 
 A cancellation is staged like a schedule, so it commits with the state change
 that decided it and a turn that throws cancels nothing. Both apply in the order

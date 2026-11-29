@@ -12,7 +12,7 @@ export interface ReminderRecord {
   readonly operation: string
   readonly runAt: Date
   readonly intervalMilliseconds: number | null
-  readonly missedPolicy: "latest" | "all"
+  readonly missedPolicy: "latest" | "all" | "skip"
   readonly occurrence: number
   readonly status: ReminderStatus
   readonly errorName: string | null

@@ -15,7 +15,8 @@ const DEAD_LETTER_REDRIVE_VERSION = 11
 const REQUEST_ID_LOOKUP_VERSION = 12
 const REMEMBERED_KEYS_VERSION = 13
 const EFFECT_POSITION_VERSION = 14
-const LATEST_VERSION = EFFECT_POSITION_VERSION
+const REMINDER_SKIP_VERSION = 15
+const LATEST_VERSION = REMINDER_SKIP_VERSION
 
 export const SCHEMA_VERSIONS: readonly number[] = Object.freeze(
   Array.from({ length: LATEST_VERSION }, (_unused, index) => index + 1),
@@ -142,12 +143,13 @@ export async function installSchema(options: {
     run_at_ms INTEGER NOT NULL,
     arguments TEXT NOT NULL,
     interval_ms INTEGER,
-    missed_policy TEXT NOT NULL CHECK (missed_policy IN ('latest', 'all')),
+    missed_policy TEXT NOT NULL CHECK (missed_policy IN ('latest', 'all', 'skip')),
     occurrence INTEGER NOT NULL DEFAULT 0,
     status TEXT NOT NULL CHECK (status IN ('scheduled', 'paused', 'completed')),
     claimed_by TEXT,
     claimed_at_ms INTEGER,
     error TEXT,
+    last_run_at_ms INTEGER,
     UNIQUE (instance_id, operation),
     FOREIGN KEY (instance_id) REFERENCES ${table("instances")}(id) ON DELETE CASCADE
   ) STRICT`)
@@ -401,6 +403,16 @@ export async function installSchema(options: {
     })
   }
 
+  if (!installedVersions.has(REMINDER_SKIP_VERSION)) {
+    await installReminderSkip({ connection, family, table: table, prefix })
+    await recordMigration({
+      connection,
+      table: table("schema_migrations"),
+      version: REMINDER_SKIP_VERSION,
+      schemaIdentity,
+    })
+  }
+
   if (installedVersions.has(POLLING_INDEXES_VERSION)) return
   const pollingIndexes = [
     ["effects", `${prefix}effects_poll`, "status, available_at_ms, id"],
@@ -479,6 +491,162 @@ async function installRedrive(options: {
     table: table("schema_migrations"),
     version: DEAD_LETTER_REDRIVE_VERSION,
     schemaIdentity,
+  })
+}
+
+const MISSED_POLICY_CHECK = "missed_policy IN ('latest', 'all', 'skip')"
+
+async function installReminderSkip(options: {
+  connection: DatabaseConnection
+  family: DatabaseFamily
+  table: (name: string) => string
+  prefix: string
+}): Promise<void> {
+  const { connection, family, table, prefix } = options
+  const reminders = table("reminders")
+  const hasLastRun = await hasColumn({
+    connection,
+    family,
+    table: reminders,
+    column: "last_run_at_ms",
+  })
+  const allowsSkip = await missedPolicyAllowsSkip({ connection, family, table: reminders })
+  if (hasLastRun && allowsSkip) return
+
+  if (family === "sqlite") {
+    await rebuildSqliteReminders({ connection, table, prefix })
+    return
+  }
+
+  if (!hasLastRun) {
+    const ifExists = family === "postgresql" ? "IF NOT EXISTS " : ""
+    await connection.run(`ALTER TABLE ${reminders} ADD COLUMN ${ifExists}last_run_at_ms BIGINT`)
+  }
+  if (!allowsSkip) await replaceMissedPolicyCheck({ connection, family, table: reminders, prefix })
+}
+
+async function missedPolicyAllowsSkip(options: {
+  connection: DatabaseConnection
+  family: DatabaseFamily
+  table: string
+}): Promise<boolean> {
+  const { connection, family, table } = options
+  if (family === "sqlite") {
+    const row = await connection.get<{ sql: string | null }>(
+      "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?",
+      [table],
+    )
+    const sql = row?.sql ?? ""
+    return sql.includes("missed_policy") && sql.includes("'skip'")
+  }
+  if (family === "postgresql") {
+    const constraints = await connection.all<{ def: string }>(
+      `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE conrelid = ?::regclass AND contype = 'c'`,
+      [table],
+    )
+    return constraints.some(({ def }) => def.includes("missed_policy") && def.includes("'skip'"))
+  }
+  const constraints = await connection.all<{ clause: string }>(
+    `SELECT cc.CHECK_CLAUSE AS clause
+     FROM information_schema.TABLE_CONSTRAINTS tc
+     JOIN information_schema.CHECK_CONSTRAINTS cc
+       ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
+     WHERE tc.TABLE_SCHEMA = DATABASE() AND tc.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'CHECK'`,
+    [table],
+  )
+  return constraints.some(
+    ({ clause }) => clause.includes("missed_policy") && clause.includes("'skip'"),
+  )
+}
+
+async function replaceMissedPolicyCheck(options: {
+  connection: DatabaseConnection
+  family: DatabaseFamily
+  table: string
+  prefix: string
+}): Promise<void> {
+  const { connection, family, table, prefix } = options
+  const constraintName = `${prefix}reminders_missed_policy`
+  if (family === "postgresql") {
+    const constraints = await connection.all<{ name: string; def: string }>(
+      `SELECT conname AS name, pg_get_constraintdef(oid) AS def FROM pg_constraint
+       WHERE conrelid = ?::regclass AND contype = 'c'`,
+      [table],
+    )
+    for (const constraint of constraints) {
+      if (!constraint.def.includes("missed_policy")) continue
+      await connection.run(`ALTER TABLE ${table} DROP CONSTRAINT IF EXISTS ${constraint.name}`)
+    }
+    await connection.run(
+      `ALTER TABLE ${table} ADD CONSTRAINT ${constraintName} CHECK (${MISSED_POLICY_CHECK})`,
+    )
+    return
+  }
+  const constraints = await connection.all<{ name: string; clause: string }>(
+    `SELECT tc.CONSTRAINT_NAME AS name, cc.CHECK_CLAUSE AS clause
+     FROM information_schema.TABLE_CONSTRAINTS tc
+     JOIN information_schema.CHECK_CONSTRAINTS cc
+       ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
+     WHERE tc.TABLE_SCHEMA = DATABASE() AND tc.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'CHECK'`,
+    [table],
+  )
+  for (const constraint of constraints) {
+    if (!constraint.clause.includes("missed_policy")) continue
+    await connection.run(`ALTER TABLE ${table} DROP CHECK ${constraint.name}`)
+  }
+  await connection.run(
+    `ALTER TABLE ${table} ADD CONSTRAINT ${constraintName} CHECK (${MISSED_POLICY_CHECK})`,
+  )
+}
+
+async function rebuildSqliteReminders(options: {
+  connection: DatabaseConnection
+  table: (name: string) => string
+  prefix: string
+}): Promise<void> {
+  const { connection, table, prefix } = options
+  const reminders = table("reminders")
+  const rebuilt = table("reminders_skip")
+  const columns = await connection.all<{ name: string }>(`PRAGMA table_info(${reminders})`)
+  const names = new Set(columns.map(({ name }) => name))
+  await connection.run(`CREATE TABLE ${rebuilt} (
+    id TEXT PRIMARY KEY,
+    instance_id TEXT NOT NULL,
+    operation TEXT NOT NULL,
+    run_at_ms INTEGER NOT NULL,
+    arguments TEXT NOT NULL,
+    interval_ms INTEGER,
+    missed_policy TEXT NOT NULL CHECK (${MISSED_POLICY_CHECK}),
+    occurrence INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL CHECK (status IN ('scheduled', 'paused', 'completed')),
+    claimed_by TEXT,
+    claimed_at_ms INTEGER,
+    error TEXT,
+    message_operation TEXT,
+    last_run_at_ms INTEGER,
+    UNIQUE (instance_id, operation),
+    FOREIGN KEY (instance_id) REFERENCES ${table("instances")}(id) ON DELETE CASCADE
+  ) STRICT`)
+  const selectColumn = (name: string) => (names.has(name) ? name : `NULL AS ${name}`)
+  await connection.run(
+    `INSERT INTO ${rebuilt} (
+       id, instance_id, operation, run_at_ms, arguments, interval_ms, missed_policy, occurrence,
+       status, claimed_by, claimed_at_ms, error, message_operation, last_run_at_ms
+     )
+     SELECT id, instance_id, operation, run_at_ms, arguments, interval_ms, missed_policy, occurrence,
+       status, claimed_by, claimed_at_ms, error, ${selectColumn("message_operation")},
+       ${selectColumn("last_run_at_ms")}
+     FROM ${reminders}`,
+  )
+  await connection.run(`DROP TABLE ${reminders}`)
+  await connection.run(`ALTER TABLE ${rebuilt} RENAME TO ${reminders}`)
+  await createIndex({
+    connection,
+    family: "sqlite",
+    table: reminders,
+    name: `${prefix}reminders_due`,
+    columns: "status, run_at_ms, id",
   })
 }
 

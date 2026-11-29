@@ -225,6 +225,118 @@ describe("schema migrations", () => {
       .run({ source: "legacy" })
     expect(duplicate.id).toBe(message.id)
   })
+
+  it("accepts skip and records last run on a database that already has the current schema", async () => {
+    const directory = mkdtempSync(join(tmpdir(), "solid-objects-schema-"))
+    temporaryDirectories.push(directory)
+    const path = join(directory, "database.sqlite3")
+    runtime = configuredRuntime({ database: sqlite({ path }) })
+    await runtime.install()
+    await runtime.settings.database.transaction(async (connection) => {
+      const now = await connection.nowMilliseconds()
+      await connection.run(
+        `INSERT INTO solid_objects_instances
+           (id, actor_type, actor_id, state, state_version, created_at_ms, updated_at_ms)
+         VALUES (?, ?, ?, '{}', 1, ?, ?)`,
+        ["instance-skip", "SchemaReminderActor", "one", now, now],
+      )
+      for (const [id, name, missed] of [
+        ["reminder-latest", "ping", "latest"],
+        ["reminder-all", "ping:all", "all"],
+      ] as const) {
+        await connection.run(
+          `INSERT INTO solid_objects_reminders
+             (id, instance_id, operation, message_operation, run_at_ms, arguments, interval_ms,
+              missed_policy, occurrence, status)
+           VALUES (?, ?, ?, ?, ?, '{}', ?, ?, 0, 'scheduled')`,
+          [id, "instance-skip", name, "ping", now + 60_000, 60_000, missed],
+        )
+      }
+    })
+    await runtime.close()
+    runtime = undefined
+
+    const database = new DatabaseSync(path)
+    database.exec(`
+      DELETE FROM solid_objects_schema_migrations WHERE version = 15;
+      CREATE TABLE solid_objects_reminders_previous (
+        id TEXT PRIMARY KEY,
+        instance_id TEXT NOT NULL,
+        operation TEXT NOT NULL,
+        run_at_ms INTEGER NOT NULL,
+        arguments TEXT NOT NULL,
+        interval_ms INTEGER,
+        missed_policy TEXT NOT NULL CHECK (missed_policy IN ('latest', 'all')),
+        occurrence INTEGER NOT NULL DEFAULT 0,
+        status TEXT NOT NULL CHECK (status IN ('scheduled', 'paused', 'completed')),
+        claimed_by TEXT,
+        claimed_at_ms INTEGER,
+        error TEXT,
+        message_operation TEXT,
+        UNIQUE (instance_id, operation),
+        FOREIGN KEY (instance_id) REFERENCES solid_objects_instances(id) ON DELETE CASCADE
+      ) STRICT;
+      INSERT INTO solid_objects_reminders_previous
+        (id, instance_id, operation, run_at_ms, arguments, interval_ms, missed_policy, occurrence,
+         status, claimed_by, claimed_at_ms, error, message_operation)
+      SELECT id, instance_id, operation, run_at_ms, arguments, interval_ms, missed_policy, occurrence,
+        status, claimed_by, claimed_at_ms, error, message_operation
+      FROM solid_objects_reminders;
+      DROP TABLE solid_objects_reminders;
+      ALTER TABLE solid_objects_reminders_previous RENAME TO solid_objects_reminders;
+      CREATE INDEX solid_objects_reminders_due ON solid_objects_reminders (status, run_at_ms, id);
+    `)
+    database.close()
+
+    runtime = configuredRuntime({ database: sqlite({ path }) })
+    await runtime.install()
+    await runtime.install()
+
+    const versions = await runtime.settings.database.connection((connection) =>
+      connection.all<{ version: number | bigint }>(
+        "SELECT version FROM solid_objects_schema_migrations ORDER BY version",
+      ),
+    )
+    const columns = await runtime.settings.database.connection((connection) =>
+      connection.all<{ name: string }>("PRAGMA table_info(solid_objects_reminders)"),
+    )
+    const sql = await runtime.settings.database.connection((connection) =>
+      connection.get<{ sql: string }>(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'solid_objects_reminders'",
+      ),
+    )
+    const preserved = await runtime.settings.database.connection((connection) =>
+      connection.all<{ id: string; missed_policy: string; occurrence: number | bigint }>(
+        "SELECT id, missed_policy, occurrence FROM solid_objects_reminders ORDER BY id",
+      ),
+    )
+    await runtime.settings.database.transaction(async (connection) => {
+      const now = await connection.nowMilliseconds()
+      await connection.run(
+        `INSERT INTO solid_objects_reminders
+           (id, instance_id, operation, message_operation, run_at_ms, arguments, interval_ms,
+            missed_policy, occurrence, status)
+         VALUES (?, ?, ?, ?, ?, '{}', ?, 'skip', 0, 'scheduled')`,
+        ["reminder-skip", "instance-skip", "ping:skip", "ping", now + 60_000, 60_000],
+      )
+    })
+    const skipRow = await runtime.settings.database.connection((connection) =>
+      connection.get<{ missed_policy: string; last_run_at_ms: number | bigint | null }>(
+        "SELECT missed_policy, last_run_at_ms FROM solid_objects_reminders WHERE id = ?",
+        ["reminder-skip"],
+      ),
+    )
+
+    expect(versions.map(({ version }) => Number(version))).toEqual([...SCHEMA_VERSIONS])
+    expect(columns.map(({ name }) => name)).toContain("last_run_at_ms")
+    expect(sql?.sql).toContain("'skip'")
+    expect(preserved.map((row) => ({ ...row, occurrence: Number(row.occurrence) }))).toEqual([
+      { id: "reminder-all", missed_policy: "all", occurrence: 0 },
+      { id: "reminder-latest", missed_policy: "latest", occurrence: 0 },
+    ])
+    expect(skipRow).toEqual({ missed_policy: "skip", last_run_at_ms: null })
+    expect(await installedPollingIndexes(runtime)).toEqual(POLLING_INDEX_COLUMNS)
+  })
 })
 
 const POLLING_INDEX_COLUMNS = {
