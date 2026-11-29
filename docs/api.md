@@ -340,8 +340,9 @@ the turn called them, so cancelling and then scheduling the same name leaves it
 armed at the new time.
 
 Cancelling an alarm that does not exist is not an error. `unschedule()` returns
-nothing, because it stages an intent rather than applying one, and an answer
-given at call time could be stale by the time the turn commits.
+nothing, because it stages an intent rather than applying one. `reminder()` and
+`reminders()` answer whether an alarm is present, including this turn's staged
+cancels and schedules.
 
 A handle is a plain object, so it survives in actor state and still cancels
 after a deactivation. Passing a handle together with `key` is a `TypeError`,
