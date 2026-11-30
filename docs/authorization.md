@@ -10,6 +10,11 @@ resource, optional resource ID, and the caller's authorization context. Retry
 authorization happens before lookup so a denied caller cannot use record IDs as
 an existence oracle.
 
+Reconciliation reads call `authorizeAdministration` with the resource
+`instances` and the actions `active`, `withoutPendingWork`, `statesFor`,
+`instancesFor`, and `orphaned`. `outcomesFor` uses the resource `messages`. It
+runs no message or query policy, and it returns caller-chosen idempotency keys.
+
 Actor diagnostics and actor observers call `authorizeAdministration` with the
 resource `actor_diagnostics` and the resource ID
 `JSON.stringify([actorType, actorId])`. `diagnostics()` uses the action

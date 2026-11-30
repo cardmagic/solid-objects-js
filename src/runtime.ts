@@ -70,11 +70,15 @@ import {
   type OrphanedReconciliationOptions,
   type QuietReconciliationOptions,
   type ReconciliationInstance,
+  type ReconciliationInstancesOptions,
+  type ReconciliationInstanceSummary,
+  type ReconciliationOutcome,
+  type ReconciliationOutcomesOptions,
   type ReconciliationPage,
   type ReconciliationPageOptions,
   type ReconciliationStatesOptions,
 } from "./reconciliation.js"
-import { Repository } from "./repository.js"
+import { Repository, type MessageOutcomeRow } from "./repository.js"
 import {
   AdministrationManager,
   ProcessManager,
@@ -1208,6 +1212,78 @@ export class SolidObjectsRuntime {
       ]),
     )
     return readonlyCopy(states)
+  }
+
+  async instanceSummariesFor(
+    options: ReconciliationInstancesOptions,
+  ): Promise<Readonly<Record<string, ReconciliationInstanceSummary>>> {
+    await this.authorizeAdministration({
+      action: "instancesFor",
+      resource: "instances",
+      authorizationContext: options.authorizationContext,
+    })
+    const actorIds = [...new Set(options.actorIds.map(String))]
+    if (actorIds.length > 1_000) {
+      throw new TypeError("instancesFor accepts at most 1000 actor IDs per batch")
+    }
+    const rows = await this.repository.instanceSummariesFor({
+      actorType: options.actorType,
+      actorIds,
+    })
+    return Object.freeze(
+      Object.fromEntries(
+        rows.map((row) => [
+          row.actor_id,
+          Object.freeze({
+            stateVersion: Number(row.state_version),
+            revision: String(row.state_revision),
+            status: Number(row.paused) === 0 ? ("active" as const) : ("paused" as const),
+          }),
+        ]),
+      ),
+    )
+  }
+
+  async messageOutcomesFor(
+    options: ReconciliationOutcomesOptions,
+  ): Promise<Readonly<Record<string, ReconciliationOutcome>>> {
+    await this.authorizeAdministration({
+      action: "outcomesFor",
+      resource: "messages",
+      authorizationContext: options.authorizationContext,
+    })
+    const messageIds = [...new Set(options.messageIds.map(String))]
+    if (messageIds.length > 1_000) {
+      throw new TypeError("outcomesFor accepts at most 1000 message IDs per batch")
+    }
+    const rows = await this.repository.messageOutcomesFor(messageIds)
+    const candidateIds = [...new Set(rows.flatMap((row) => callbackKeyCandidates(row)))]
+    const ownedEffects = new Set(
+      (await this.repository.effectActorsFor(candidateIds)).map(
+        (row) => `${row.id}\0${row.actor_type}\0${row.actor_id}`,
+      ),
+    )
+    return Object.freeze(
+      Object.fromEntries(
+        rows.map((row) => [
+          row.id,
+          Object.freeze({
+            status: row.membership_status,
+            error:
+              row.error === null ? undefined : readonlyCopy(JSON.parse(row.error) as ErrorRecord),
+            rejection:
+              row.rejection === null
+                ? undefined
+                : readonlyCopy(JSON.parse(row.rejection) as RejectionRecord),
+            attempts: Number(row.attempt_count),
+            retriedMessageId: row.retried_message_id ?? null,
+            deadLetterId: row.dead_letter_id ?? null,
+            idempotencyKey: row.idempotency_key ?? null,
+            effectId: confirmedEffectId(row, ownedEffects),
+          }),
+        ]),
+      ),
+    )
   }
 
   async orphanedInstances(options: OrphanedReconciliationOptions): Promise<ReconciliationPage> {
@@ -2669,6 +2745,37 @@ function deadLetterFromRow(row: DeadLetterRow): DeadLetter {
     createdAt: new Date(Number(row.created_at_ms)),
     retriedMessageId: row.retried_message_id,
   })
+}
+
+const effectCallbackPrefix = "effect:"
+const effectCallbackSuffixes = [":success", ":failure"] as const
+
+type OutcomeEffectFields = Pick<
+  MessageOutcomeRow,
+  "delivery_mode" | "idempotency_key" | "actor_type" | "actor_id"
+>
+
+function callbackKeyCandidates(row: OutcomeEffectFields): string[] {
+  if (row.delivery_mode !== "internal" || row.idempotency_key === null) return []
+  if (!row.idempotency_key.startsWith(effectCallbackPrefix)) return []
+  for (const suffix of effectCallbackSuffixes) {
+    if (
+      row.idempotency_key.endsWith(suffix) &&
+      row.idempotency_key.length > effectCallbackPrefix.length + suffix.length
+    ) {
+      return [row.idempotency_key.slice(effectCallbackPrefix.length, -suffix.length)]
+    }
+  }
+  return []
+}
+
+function confirmedEffectId(
+  row: OutcomeEffectFields,
+  ownedEffects: ReadonlySet<string>,
+): string | null {
+  const [candidate] = callbackKeyCandidates(row)
+  if (candidate === undefined) return null
+  return ownedEffects.has(`${candidate}\0${row.actor_type}\0${row.actor_id}`) ? candidate : null
 }
 
 function reconciliationLimit(value: number | undefined): number {

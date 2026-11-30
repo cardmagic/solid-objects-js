@@ -19,6 +19,10 @@ import { SCHEMA_VERSIONS } from "../src/schema.js"
 import type { DatabaseConnection } from "../src/database/types.js"
 import { captureAttempt, PausingClaimDatabase } from "./support/pausing-claim-database.js"
 import { controlledDatabaseClock, deferred, delay } from "./support/fenced-commit.js"
+import {
+  registerReconciliationReads,
+  verifyReconciliationReads,
+} from "./support/reconciliation-reads.js"
 
 const connectionString = process.env.SOLID_OBJECTS_DATABASE_URL
 const describePostgreSQL = connectionString?.startsWith("postgresql:") ? describe : describe.skip
@@ -622,6 +626,26 @@ describePostgreSQL("PostgreSQL adapter", () => {
         expect.objectContaining({ name: "roundTrip", status: "pass" }),
       ]),
     )
+  })
+
+  it("reads message outcomes and instance versions in bulk on PostgreSQL", async () => {
+    if (!connectionString) throw new Error("PostgreSQL connection string is required")
+    database = postgresql({ connectionString, maximumConnections: 10 })
+    runtime = configure({
+      database,
+      tableNamePrefix: "postgresql_test_",
+      authorizeMessage: () => true,
+      authorizeQuery: () => true,
+      authorizeDestroy: () => true,
+      authorizeAdministration: () => true,
+      pollingIntervalMilliseconds: 1,
+      syncPollingIntervalMilliseconds: 1,
+      maxAttempts: 1,
+    })
+    registerReconciliationReads(runtime)
+    await runtime.install()
+
+    await verifyReconciliationReads(runtime)
   })
 
   it("restores failed actor setup without consuming an attempt", async () => {
