@@ -272,6 +272,16 @@ The packaged `solid-objects start` command does the same for a runtime that
 `solid-objects.config.js` exports. When no process runs, committed work waits
 in SQL and runs later. [Operations](operations.md) covers roles and shutdown.
 
+## SQLite single-owner mode
+
+When this process is the only writer of a SQLite database, the runtime
+accepts `singleOwner: true` (added in 1.0.7; default `false`). Do not
+enable it if a second process, CLI, or replica writes the same file, or
+with PostgreSQL or MySQL, or with `sharedSqliteWasm`. See
+[configuration](configuration.md#single-owner),
+[operations](operations.md#single-owner), and
+[correctness](correctness.md#single-owner).
+
 ## 8. Make external effects idempotent
 
 Register an effect handler at startup. Use `context.id` as the provider
