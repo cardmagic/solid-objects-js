@@ -78,7 +78,7 @@ import {
   type ReconciliationPageOptions,
   type ReconciliationStatesOptions,
 } from "./reconciliation.js"
-import { Repository } from "./repository.js"
+import { Repository, type MessageOutcomeRow } from "./repository.js"
 import {
   AdministrationManager,
   ProcessManager,
@@ -1260,7 +1260,7 @@ export class SolidObjectsRuntime {
     const candidateIds = [
       ...new Set(
         rows.flatMap((row) => {
-          const effectId = effectIdFromCallbackKey(row.delivery_mode, row.idempotency_key)
+          const effectId = candidateEffectIdFromCallbackKey(row.delivery_mode, row.idempotency_key)
           return effectId === null ? [] : [effectId]
         }),
       ),
@@ -1272,31 +1272,23 @@ export class SolidObjectsRuntime {
     )
     return Object.freeze(
       Object.fromEntries(
-        rows.map((row) => {
-          const candidate = effectIdFromCallbackKey(row.delivery_mode, row.idempotency_key)
-          const effectId =
-            candidate !== null &&
-            ownedEffects.has(`${candidate}\0${row.actor_type}\0${row.actor_id}`)
-              ? candidate
-              : null
-          return [
-            row.id,
-            Object.freeze({
-              status: row.membership_status,
-              error:
-                row.error === null ? undefined : readonlyCopy(JSON.parse(row.error) as ErrorRecord),
-              rejection:
-                row.rejection === null
-                  ? undefined
-                  : readonlyCopy(JSON.parse(row.rejection) as RejectionRecord),
-              attempts: Number(row.attempt_count),
-              retriedMessageId: row.retried_message_id ?? null,
-              deadLetterId: row.dead_letter_id ?? null,
-              idempotencyKey: row.idempotency_key ?? null,
-              effectId,
-            }),
-          ]
-        }),
+        rows.map((row) => [
+          row.id,
+          Object.freeze({
+            status: row.membership_status,
+            error:
+              row.error === null ? undefined : readonlyCopy(JSON.parse(row.error) as ErrorRecord),
+            rejection:
+              row.rejection === null
+                ? undefined
+                : readonlyCopy(JSON.parse(row.rejection) as RejectionRecord),
+            attempts: Number(row.attempt_count),
+            retriedMessageId: row.retried_message_id ?? null,
+            deadLetterId: row.dead_letter_id ?? null,
+            idempotencyKey: row.idempotency_key ?? null,
+            effectId: confirmedEffectId(row, ownedEffects),
+          }),
+        ]),
       ),
     )
   }
@@ -2765,7 +2757,9 @@ function deadLetterFromRow(row: DeadLetterRow): DeadLetter {
 const effectCallbackPrefix = "effect:"
 const effectCallbackSuffixes = [":success", ":failure"] as const
 
-function effectIdFromCallbackKey(
+// Key shape only. outcomesFor reports the id only after confirmedEffectId
+// finds an effect row for the same actor.
+function candidateEffectIdFromCallbackKey(
   deliveryMode: MessageRow["delivery_mode"],
   idempotencyKey: string | null,
 ): string | null {
@@ -2780,6 +2774,15 @@ function effectIdFromCallbackKey(
     }
   }
   return null
+}
+
+function confirmedEffectId(
+  row: Pick<MessageOutcomeRow, "delivery_mode" | "idempotency_key" | "actor_type" | "actor_id">,
+  ownedEffects: ReadonlySet<string>,
+): string | null {
+  const candidate = candidateEffectIdFromCallbackKey(row.delivery_mode, row.idempotency_key)
+  if (candidate === null) return null
+  return ownedEffects.has(`${candidate}\0${row.actor_type}\0${row.actor_id}`) ? candidate : null
 }
 
 function reconciliationLimit(value: number | undefined): number {
