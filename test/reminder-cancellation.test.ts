@@ -267,6 +267,9 @@ describe("reminder cancellation", () => {
       missedPolicy: "latest",
       status: "scheduled",
       handle: { name: "trialExpired" },
+      lastRunAtMilliseconds: null,
+      occurrence: 0,
+      errorName: null,
     })
   })
 

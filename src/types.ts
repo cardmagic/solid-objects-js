@@ -14,9 +14,12 @@ export interface ScheduledReminder {
   readonly key: string | null
   readonly runAtMilliseconds: number
   readonly intervalMilliseconds: number | null
-  readonly missedPolicy: "all" | "latest"
+  readonly missedPolicy: "latest" | "all" | "skip"
   readonly status: ReminderStatus
   readonly handle: ReminderHandle
+  readonly lastRunAtMilliseconds: number | null
+  readonly occurrence: number
+  readonly errorName: string | null
 }
 
 export type ReminderReader = () => Promise<readonly ScheduledReminder[]>

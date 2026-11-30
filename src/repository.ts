@@ -1900,7 +1900,7 @@ export class Repository {
 
   async enqueueReminder(
     reminder: ReminderRow,
-    options: { nowMilliseconds?: number } = {},
+    options: { nowMilliseconds?: number; beforeEnqueue?: (reminder: ReminderRow) => void } = {},
   ): Promise<MessageRow | undefined> {
     return this.settings.database.transaction(async (connection) => {
       const now = options.nowMilliseconds ?? (await connection.nowMilliseconds())
@@ -1919,15 +1919,6 @@ export class Repository {
         ))
       if (!claimed && !surviving) return undefined
       if (!claimed) throw new LostActivation("reminder claim no longer matches")
-      const message = await this.enqueueInTransaction(connection, {
-        actorType: claimed.actor_type,
-        actorId: claimed.actor_id,
-        operation: claimed.message_operation ?? claimed.operation,
-        deliveryMode: "internal",
-        arguments: jsonObject(JSON.parse(claimed.arguments)),
-        idempotencyKey: `reminder:${claimed.id}:${claimed.occurrence}`,
-      })
-
       const interval = claimed.interval_ms === null ? undefined : Number(claimed.interval_ms)
       const nextRun =
         interval === undefined
@@ -1938,13 +1929,33 @@ export class Repository {
               missedPolicy: claimed.missed_policy,
               now,
             })
+      if (!reminderShouldEnqueue({ reminder: claimed, now })) {
+        await connection.run(
+          `UPDATE ${this.table("reminders")}
+           SET run_at_ms = ?, claimed_by = NULL, claimed_at_ms = NULL
+           WHERE id = ? AND claimed_by = ?`,
+          [nextRun, claimed.id, claimed.claimed_by],
+        )
+        return undefined
+      }
+      options.beforeEnqueue?.(claimed)
+      const message = await this.enqueueInTransaction(connection, {
+        actorType: claimed.actor_type,
+        actorId: claimed.actor_id,
+        operation: claimed.message_operation ?? claimed.operation,
+        deliveryMode: "internal",
+        arguments: jsonObject(JSON.parse(claimed.arguments)),
+        idempotencyKey: `reminder:${claimed.id}:${claimed.occurrence}`,
+      })
       await connection.run(
         `UPDATE ${this.table("reminders")}
-         SET status = ?, occurrence = occurrence + 1, run_at_ms = ?, claimed_by = NULL, claimed_at_ms = NULL
+         SET status = ?, occurrence = occurrence + 1, run_at_ms = ?, last_run_at_ms = ?,
+             claimed_by = NULL, claimed_at_ms = NULL
          WHERE id = ? AND claimed_by = ?`,
         [
           interval === undefined ? "completed" : "scheduled",
           nextRun,
+          now,
           claimed.id,
           claimed.claimed_by,
         ],
@@ -2474,10 +2485,18 @@ function earliestReminder(
   return first.id < second.id ? first : second
 }
 
+function reminderShouldEnqueue(options: { reminder: ReminderRow; now: number }): boolean {
+  const interval =
+    options.reminder.interval_ms === null ? undefined : Number(options.reminder.interval_ms)
+  if (interval === undefined) return true
+  if (options.reminder.missed_policy !== "skip") return true
+  return options.now < Number(options.reminder.run_at_ms) + interval
+}
+
 function nextReminderRun(options: {
   previousRun: number
   interval: number
-  missedPolicy: "latest" | "all"
+  missedPolicy: "latest" | "all" | "skip"
   now: number
 }): number {
   const { previousRun, interval, missedPolicy, now } = options

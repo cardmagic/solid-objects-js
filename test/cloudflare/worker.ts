@@ -9,6 +9,7 @@ import {
   type JsonObject,
 } from "../../src/core.js"
 import { PortableCounter } from "../support/portable-actor.js"
+import { PortableReminders } from "../support/portable-reminders.js"
 import {
   createDurableObjectsHost,
   createDurableObjectsSessionHost,
@@ -141,7 +142,7 @@ export class Counter extends Actor {
     this.commitAction("database-write")
   }
 
-  armRecurring(options: { at: number; interval: number; missed: "all" | "latest" }): void {
+  armRecurring(options: { at: number; interval: number; missed: "latest" | "all" | "skip" }): void {
     this.schedule({
       at: new Date(options.at),
       everyMilliseconds: options.interval,
@@ -221,7 +222,7 @@ export class EffectCallbacks extends Actor {
 }
 
 export class Actors extends createDurableObjectsHost<Env>({
-  actors: [Counter, PortableCounter, VersionedCounter, EffectCallbacks],
+  actors: [Counter, PortableCounter, PortableReminders, VersionedCounter, EffectCallbacks],
   configure: (environment) => ({
     backend: durableObjects({
       namespace: {

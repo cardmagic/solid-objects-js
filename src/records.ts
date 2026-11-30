@@ -124,12 +124,13 @@ export interface ReminderRow {
   run_at_ms: number | bigint
   arguments: string
   interval_ms: number | bigint | null
-  missed_policy: "latest" | "all"
+  missed_policy: "latest" | "all" | "skip"
   occurrence: number | bigint
   status: "scheduled" | "paused" | "completed"
   claimed_by: string | null
   claimed_at_ms: number | bigint | null
   error: string | null
+  last_run_at_ms: number | bigint | null
 }
 
 export interface BroadcastRow {
