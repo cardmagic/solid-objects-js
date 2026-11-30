@@ -122,6 +122,21 @@ describe("Durable Objects portable scheduling contract", () => {
         })
         .resumeReminder({ name: "tick", runAt })
     },
+
+    async allowReplaceOfPausedReminder(actorId: string) {
+      await runInDurableObject(stubOf(actorId), (_object, state) => {
+        const row = state.storage.sql
+          .exec<{ value: string }>("SELECT value FROM metadata WHERE key = ?", "instance")
+          .one()
+        const instance = JSON.parse(row.value) as { paused: boolean }
+        instance.paused = false
+        state.storage.sql.exec(
+          "UPDATE metadata SET value = ? WHERE key = ?",
+          JSON.stringify(instance),
+          "instance",
+        )
+      })
+    },
   })
 })
 

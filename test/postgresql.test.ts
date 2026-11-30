@@ -15,6 +15,8 @@ import { DatabaseDeadlineExceeded } from "../src/errors.js"
 import { withDatabaseDeadline } from "../src/database/deadline.js"
 import type { JsonObject } from "../src/types.js"
 import { createDashboard } from "../src/web/index.js"
+import { SCHEMA_VERSIONS } from "../src/schema.js"
+import type { DatabaseConnection } from "../src/database/types.js"
 import { captureAttempt, PausingClaimDatabase } from "./support/pausing-claim-database.js"
 import { controlledDatabaseClock, deferred, delay } from "./support/fenced-commit.js"
 
@@ -764,6 +766,151 @@ describePostgreSQL("PostgreSQL adapter", () => {
       expect(await watch.wait({ timeoutMilliseconds: 2_000 })).toBe(true)
     } finally {
       await listener.close()
+    }
+  })
+
+  it("upgrades a pre-skip reminders table on PostgreSQL", async () => {
+    if (!connectionString) throw new Error("PostgreSQL connection string is required")
+    const prefix = `pg_skip_${crypto.randomUUID().slice(0, 8)}_`
+    const reminders = `${prefix}reminders`
+    const instanceId = crypto.randomUUID()
+    const latestId = crypto.randomUUID()
+    const allId = crypto.randomUUID()
+    const skipId = crypto.randomUUID()
+    const openRuntime = () =>
+      createRuntime({
+        database: postgresql({ connectionString, maximumConnections: 2 }),
+        tableNamePrefix: prefix,
+        authorizeMessage: () => true,
+        authorizeQuery: () => true,
+        authorizeDestroy: () => true,
+        logger: quietLogger,
+      })
+    const insertSkip = (connection: DatabaseConnection, now: number) =>
+      connection.run(
+        `INSERT INTO ${reminders}
+           (id, instance_id, operation, message_operation, run_at_ms, arguments, interval_ms,
+            missed_policy, occurrence, status)
+         VALUES (?, ?, ?, ?, ?, '{}', ?, 'skip', 0, 'scheduled')`,
+        [skipId, instanceId, "ping:skip", "ping", now + 60_000, 60_000],
+      )
+
+    const installed = openRuntime()
+    try {
+      await installed.install()
+      await installed.settings.database.transaction(async (connection) => {
+        const now = await connection.nowMilliseconds()
+        await connection.run(
+          `INSERT INTO ${prefix}instances
+             (id, actor_type, actor_id, state, state_version, created_at_ms, updated_at_ms)
+           VALUES (?, ?, ?, '{}', 1, ?, ?)`,
+          [instanceId, "SchemaReminderActor", "one", now, now],
+        )
+        for (const [id, name, missed] of [
+          [latestId, "ping", "latest"],
+          [allId, "ping:all", "all"],
+        ] as const) {
+          await connection.run(
+            `INSERT INTO ${reminders}
+               (id, instance_id, operation, message_operation, run_at_ms, arguments, interval_ms,
+                missed_policy, occurrence, status)
+             VALUES (?, ?, ?, ?, ?, '{}', ?, ?, 0, 'scheduled')`,
+            [id, instanceId, name, "ping", now + 60_000, 60_000, missed],
+          )
+        }
+      })
+    } finally {
+      await installed.close()
+    }
+
+    const upgraded = openRuntime()
+    const upgradedDatabase = upgraded.settings.database
+    try {
+      await upgradedDatabase.connection(async (connection) => {
+        await connection.run(`DELETE FROM ${prefix}schema_migrations WHERE version = 15`)
+        await connection.run(`ALTER TABLE ${reminders} DROP COLUMN last_run_at_ms`)
+        const checks = await connection.all<{ name: string; def: string }>(
+          `SELECT conname AS name, pg_get_constraintdef(oid) AS def FROM pg_constraint
+           WHERE conrelid = ?::regclass AND contype = 'c'`,
+          [reminders],
+        )
+        for (const check of checks.filter(({ def }) => def.includes("missed_policy"))) {
+          await connection.run(`ALTER TABLE ${reminders} DROP CONSTRAINT "${check.name}"`)
+        }
+        await connection.run(
+          `ALTER TABLE ${reminders} ADD CHECK (missed_policy IN ('latest', 'all'))`,
+        )
+      })
+      await expect(
+        upgradedDatabase.connection(async (connection) =>
+          insertSkip(connection, await connection.nowMilliseconds()),
+        ),
+      ).rejects.toThrow()
+
+      await upgraded.install()
+      await upgraded.install()
+
+      const versions = await upgradedDatabase.connection((connection) =>
+        connection.all<{ version: number | bigint }>(
+          `SELECT version FROM ${prefix}schema_migrations ORDER BY version`,
+        ),
+      )
+      const columns = await upgradedDatabase.connection((connection) =>
+        connection.all<{ name: string }>(
+          `SELECT column_name AS name FROM information_schema.columns
+           WHERE table_schema = current_schema() AND table_name = ?`,
+          [reminders],
+        ),
+      )
+      const checks = await upgradedDatabase.connection((connection) =>
+        connection.all<{ def: string }>(
+          `SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint
+           WHERE conrelid = ?::regclass AND contype = 'c'`,
+          [reminders],
+        ),
+      )
+      const preserved = await upgradedDatabase.connection((connection) =>
+        connection.all<{ id: string; missed_policy: string; occurrence: number | bigint }>(
+          `SELECT id, missed_policy, occurrence FROM ${reminders}
+           WHERE id IN (?, ?) ORDER BY missed_policy`,
+          [latestId, allId],
+        ),
+      )
+      await upgradedDatabase.transaction(async (connection) =>
+        insertSkip(connection, await connection.nowMilliseconds()),
+      )
+      const skipRow = await upgradedDatabase.connection((connection) =>
+        connection.get<{ missed_policy: string; last_run_at_ms: number | bigint | null }>(
+          `SELECT missed_policy, last_run_at_ms FROM ${reminders} WHERE id = ?`,
+          [skipId],
+        ),
+      )
+
+      expect(versions.map(({ version }) => Number(version))).toEqual([...SCHEMA_VERSIONS])
+      expect(columns.map(({ name }) => name)).toContain("last_run_at_ms")
+      expect(checks.filter(({ def }) => def.includes("missed_policy"))).toEqual([
+        { def: expect.stringContaining("'skip'") },
+      ])
+      expect(preserved.map((row) => ({ ...row, occurrence: Number(row.occurrence) }))).toEqual([
+        { id: allId, missed_policy: "all", occurrence: 0 },
+        { id: latestId, missed_policy: "latest", occurrence: 0 },
+      ])
+      expect(skipRow).toEqual({ missed_policy: "skip", last_run_at_ms: null })
+    } finally {
+      try {
+        await upgradedDatabase.connection(async (connection) => {
+          const tables = await connection.all<{ name: string }>(
+            `SELECT table_name AS name FROM information_schema.tables
+             WHERE table_schema = current_schema()`,
+          )
+          const owned = tables.map(({ name }) => name).filter((name) => name.startsWith(prefix))
+          if (owned.length > 0) {
+            await connection.run(`DROP TABLE IF EXISTS ${owned.join(", ")} CASCADE`)
+          }
+        })
+      } finally {
+        await upgraded.close()
+      }
     }
   })
 })

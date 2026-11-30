@@ -12,6 +12,7 @@ export interface PortableSchedulingHooks {
   interruptClaim(actorId: string): Promise<void>
   assertAlarmContract(actorId: string): Promise<void>
   resumePausedReminder(actorId: string, runAt: Date): Promise<void>
+  allowReplaceOfPausedReminder(actorId: string): Promise<void>
 }
 
 export function portableSchedulingContract(
@@ -268,6 +269,67 @@ export function portableSchedulingContract(
       missedPolicy: "all",
       runAtMilliseconds: future + INTERVAL,
     })
+  })
+
+  it("replaces a completed one-shot as scheduled and keeps its last run and occurrence", async () => {
+    const actorId = "scheduling-replace-completed"
+    const reference = referenceOf(actorId)
+    await reference.arm({ at: Date.now() - 1_000 })
+    await hooks.driveDueWork(actorId)
+    expect(await countOf(actorId)).toBe(1)
+    expect(await inspect(actorId)).toBeNull()
+
+    const movedAt = Date.now() + INTERVAL
+    const inTurn = await reference.replaceAndInspect({ at: movedAt, missed: "all" })
+    expect(inTurn).toMatchObject({
+      runAtMilliseconds: movedAt,
+      intervalMilliseconds: null,
+      missedPolicy: "all",
+      status: "scheduled",
+      occurrence: 1,
+      errorName: null,
+    })
+    expect(inTurn!.lastRunAtMilliseconds).toEqual(expect.any(Number))
+    expect(await inspect(actorId)).toEqual(inTurn)
+    expect(await reference.inspectAll()).toHaveLength(1)
+  })
+
+  it("replaces a paused reminder as scheduled without resuming it first", async () => {
+    const actorId = "scheduling-replace-paused"
+    const reference = referenceOf(actorId)
+    await reference.arm({ at: Date.now() - 1_000, everyMilliseconds: INTERVAL, missed: "latest" })
+    await hooks.driveDueWork(actorId)
+    const afterEnqueue = await inspect(actorId)
+    expect(afterEnqueue).toMatchObject({ status: "scheduled", errorName: null })
+    expect(afterEnqueue!.occurrence).toBeGreaterThanOrEqual(1)
+    expect(afterEnqueue!.lastRunAtMilliseconds).toEqual(expect.any(Number))
+
+    await hooks.pauseArmedReminder(actorId)
+    const paused = await inspect(actorId)
+    expect(paused?.status).toBe("paused")
+    expect(typeof paused!.errorName).toBe("string")
+    expect(paused!.errorName!.length).toBeGreaterThan(0)
+    expect(paused!.occurrence).toBeGreaterThanOrEqual(afterEnqueue!.occurrence)
+    expect(paused!.lastRunAtMilliseconds).toEqual(expect.any(Number))
+
+    await hooks.allowReplaceOfPausedReminder(actorId)
+    const movedAt = Date.now() + INTERVAL
+    const inTurn = await reference.replaceAndInspect({
+      at: movedAt,
+      everyMilliseconds: INTERVAL,
+      missed: "skip",
+    })
+    expect(inTurn).toMatchObject({
+      runAtMilliseconds: movedAt,
+      intervalMilliseconds: INTERVAL,
+      missedPolicy: "skip",
+      status: "scheduled",
+      occurrence: paused!.occurrence,
+      lastRunAtMilliseconds: paused!.lastRunAtMilliseconds,
+      errorName: null,
+    })
+    expect(await inspect(actorId)).toEqual(inTurn)
+    expect(await reference.inspectAll()).toHaveLength(1)
   })
 
   it("recovers a due reminder after an interrupted claim and keeps the alarm contract", async () => {

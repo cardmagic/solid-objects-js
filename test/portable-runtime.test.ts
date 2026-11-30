@@ -119,5 +119,7 @@ describe("SQL portable scheduling contract", () => {
         runAtMilliseconds: runAt.getTime(),
       })
     },
+
+    async allowReplaceOfPausedReminder() {},
   })
 })
