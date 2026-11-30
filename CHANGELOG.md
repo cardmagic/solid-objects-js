@@ -1,5 +1,7 @@
 # Changelog
 
+## Unreleased
+
 ## 1.1.0 - 2026-11-30
 
 - The SQL schema moves to version 15. It adds a `last_run_at_ms` column to the
