@@ -672,6 +672,7 @@ export class ActorEngine {
         this.store.saveInstance(current)
         message.status = "completed"
         message.result = evaluated.result
+        message.error = null
         message.completedAt = Date.now()
         this.store.saveMessage(message)
         this.stage({ instance: current, message, intents, broadcast: evaluated.broadcast })
@@ -700,6 +701,7 @@ export class ActorEngine {
         message.rejection = null
         if (error instanceof Rejected) {
           message.status = "rejected"
+          message.error = null
           message.rejection = {
             code: error.code,
             message: error.message,

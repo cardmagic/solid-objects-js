@@ -157,7 +157,9 @@ Both runtimes rebuild a `MessageReference` from a request id or an idempotency
 key, scope each lookup through the receiver that matches its index, authorize it
 with the hook the original call ran, and report absence, an unregistered actor,
 and a refusal the same way. `outcome` reports the status, result, error,
-rejection, and attempt count in both.
+rejection, and attempt count in both. Both clear the error when a message
+completes or is rejected, so only a dead message, or one waiting to retry,
+reports one.
 
 Both runtimes retain JSON results for synchronous, background, and internal
 messages under the configured result-size cap. Every status, result, and outcome

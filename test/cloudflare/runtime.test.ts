@@ -45,6 +45,79 @@ describe("Durable Objects runtime", () => {
     expect(await reference.count).toBe(1)
   })
 
+  it("reports no error on a completed or rejected message that failed earlier", async () => {
+    const reference = runtime().ref(Counter, "settled-errors")
+    const send = reference.send.with({ authorizationContext })
+    const completed = await send.retry()
+    await expect(completed.wait({ authorizationContext })).resolves.toBe(1)
+    expect(await completed.outcome({ authorizationContext })).toEqual({
+      status: "completed",
+      result: 1,
+      error: undefined,
+      rejection: undefined,
+      attempts: 2,
+    })
+
+    const rejected = await send.retryThenReject()
+    await expect(rejected.wait({ authorizationContext })).rejects.toMatchObject({
+      name: "Rejected",
+    })
+    expect(await rejected.outcome({ authorizationContext })).toMatchObject({
+      status: "rejected",
+      error: undefined,
+      rejection: { code: "unavailable", message: "try something else" },
+      attempts: 2,
+    })
+
+    const dead = await runtime()
+      .ref(Counter, "settled-errors-dead")
+      .send.with({ authorizationContext })
+      .failPermanently()
+    await expect(dead.wait({ authorizationContext })).rejects.toMatchObject({
+      name: "MessageFailed",
+    })
+    expect(await dead.outcome({ authorizationContext })).toMatchObject({
+      status: "dead",
+      error: { name: "NonRetryableError", message: "permanent failure" },
+      attempts: 1,
+    })
+
+    await runInDurableObject(
+      env.ACTORS.getByName(JSON.stringify(["Counter", "settled-errors"])),
+      (_object, state) => {
+        const cleared = state.storage.sql
+          .exec<{ count: number }>(
+            "SELECT COUNT(*) AS count FROM messages WHERE id IN (?, ?) AND json_extract(record, '$.error') IS NULL",
+            completed.id,
+            rejected.id,
+          )
+          .one()
+        expect(cleared.count).toBe(2)
+        state.storage.sql.exec(
+          "UPDATE messages SET record = json_set(record, '$.error', json(?)) WHERE id IN (?, ?)",
+          JSON.stringify({ name: "Error", message: "stale" }),
+          completed.id,
+          rejected.id,
+        )
+        const stale = state.storage.sql
+          .exec<{ count: number }>(
+            "SELECT COUNT(*) AS count FROM messages WHERE json_extract(record, '$.error.message') = 'stale'",
+          )
+          .one()
+        expect(stale.count).toBe(2)
+      },
+    )
+    expect(await completed.outcome({ authorizationContext })).toMatchObject({
+      status: "completed",
+      error: undefined,
+      attempts: 2,
+    })
+    expect(await rejected.outcome({ authorizationContext })).toMatchObject({
+      status: "rejected",
+      error: undefined,
+    })
+  })
+
   it("drives reminders, effects, and cross-actor intents", async () => {
     const source = runtime().ref(Counter, "source").with({ authorizationContext })
     await source.arm({ at: Date.now() })

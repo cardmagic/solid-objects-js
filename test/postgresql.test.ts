@@ -23,6 +23,7 @@ import {
   registerReconciliationReads,
   verifyReconciliationReads,
 } from "./support/reconciliation-reads.js"
+import { registerSettledErrors, verifySettledErrors } from "./support/settled-errors.js"
 
 const connectionString = process.env.SOLID_OBJECTS_DATABASE_URL
 const describePostgreSQL = connectionString?.startsWith("postgresql:") ? describe : describe.skip
@@ -646,6 +647,27 @@ describePostgreSQL("PostgreSQL adapter", () => {
     await runtime.install()
 
     await verifyReconciliationReads(runtime)
+  })
+
+  it("reports no error on completed and rejected messages on PostgreSQL", async () => {
+    if (!connectionString) throw new Error("PostgreSQL connection string is required")
+    database = postgresql({ connectionString, maximumConnections: 10 })
+    runtime = configure({
+      database,
+      tableNamePrefix: "postgresql_test_",
+      authorizeMessage: () => true,
+      authorizeQuery: () => true,
+      authorizeDestroy: () => true,
+      authorizeAdministration: () => true,
+      pollingIntervalMilliseconds: 1,
+      syncPollingIntervalMilliseconds: 1,
+      maxAttempts: 2,
+      retryDelayMilliseconds: () => 0,
+    })
+    registerSettledErrors(runtime)
+    await runtime.install()
+
+    await verifySettledErrors(runtime)
   })
 
   it("restores failed actor setup without consuming an attempt", async () => {

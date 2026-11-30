@@ -651,10 +651,12 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   authorization cannot be reproduced.
 - `messageReference.outcome()` returns an `Outcome`: the status, the result, an
   `ErrorRecord` for a dead message, a `RejectionRecord` for a rejected one, and
-  the attempt count. A success does not clear the error of an earlier failed
-  attempt, so a `completed` message that was retried still carries the last
-  failed attempt's `ErrorRecord`. Decide whether a message committed from
-  `status`, never from whether `error` is set.
+  the attempt count. Of the finished statuses, `error` is set only for a `dead`
+  message. A message that completes or is rejected after failed attempts reports
+  no error, and `attempts` still shows how many tries it took. A `ready` or
+  `claimed` message waiting to retry reports the last failed attempt's error.
+  Decide whether a message committed from `status`, never from whether `error`
+  is set.
 - `runtime.deadLetters` / `DeadLetterManager`: `all()` and idempotent `retry()`.
 - `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts`: a
   `DeadLetterScope` for one `DeadLetterKind`. `all()` lists its dead rows as
@@ -730,8 +732,9 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
 - `outcomesFor({ messageIds, authorizationContext })` returns a map from message
   id to `ReconciliationOutcome`:
   - `status`, `error`, `rejection`, and `attempts` mean what they mean in
-    `messageReference.outcome()`, without the result. As there, a `completed`
-    message can carry the last failed attempt's `error`, so check `status`.
+    `messageReference.outcome()`, without the result. As there, `error` is
+    set only for a `dead` message or one waiting to retry, never for a
+    `completed` or `rejected` one, so check `status`.
   - `retriedMessageId` is the message a dead-letter retry created from this
     message, or `null`. A retry is a new message, so follow this link to its
     outcome. Message retention keeps both the original and the retried message

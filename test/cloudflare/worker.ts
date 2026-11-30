@@ -61,6 +61,11 @@ export class Counter extends Actor {
     return this.increment()
   }
 
+  retryThenReject(): void {
+    if (this.currentMessage!.attempt < 2) throw new Error("retry once")
+    this.reject("unavailable", { message: "try something else" })
+  }
+
   rejectChange(): void {
     this.count = 100
     this.reject("unavailable", { message: "try something else" })
