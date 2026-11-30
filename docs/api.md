@@ -651,7 +651,10 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   authorization cannot be reproduced.
 - `messageReference.outcome()` returns an `Outcome`: the status, the result, an
   `ErrorRecord` for a dead message, a `RejectionRecord` for a rejected one, and
-  the attempt count.
+  the attempt count. A success does not clear the error of an earlier failed
+  attempt, so a `completed` message that was retried still carries the last
+  failed attempt's `ErrorRecord`. Decide whether a message committed from
+  `status`, never from whether `error` is set.
 - `runtime.deadLetters` / `DeadLetterManager`: `all()` and idempotent `retry()`.
 - `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts`: a
   `DeadLetterScope` for one `DeadLetterKind`. `all()` lists its dead rows as
@@ -673,7 +676,8 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   `processes()` query for inspecting live and stale process rows through the
   runtime's own database adapter.
 - `runtime.reconciliation` / `ReconciliationManager`: `active()`,
-  `withoutPendingWork()`, `statesFor()`, and `orphaned()` bounded reads.
+  `withoutPendingWork()`, `statesFor()`, `instancesFor()`, `outcomesFor()`, and
+  `orphaned()` bounded reads. See [Reconciliation batch reads](#reconciliation-batch-reads).
 - `runtime.retention` / `RetentionManager`: `preview()` and authorized `prune()`
   for messages, instances, or processes.
 - `runtime.doctor` / `Doctor`: `run({ roundTrip })` structured installation
@@ -688,7 +692,9 @@ The manager types are `DeadLetter`; `ReminderPage`, `ReminderPageOptions`,
 `ProcessCleanupResult`, `ProcessMetadata`, `ProcessRecord`, and
 `ProcessShutdownState`; `DoctorCheck`, `DoctorOptions`, `DoctorReport`, and
 `DoctorStatus`; `OrphanedReconciliationOptions`,
-`QuietReconciliationOptions`, `ReconciliationInstance`, `ReconciliationPage`,
+`QuietReconciliationOptions`, `ReconciliationInstance`,
+`ReconciliationInstancesOptions`, `ReconciliationInstanceSummary`,
+`ReconciliationOutcome`, `ReconciliationOutcomesOptions`, `ReconciliationPage`,
 `ReconciliationPageOptions`, and `ReconciliationStatesOptions`;
 `RetentionOptions`, `RetentionResult`, and `RetentionTarget`; and
 `RunDueRemindersOptions`, `TestDrainOptions`, and `TestHelperRole`.
@@ -704,6 +710,98 @@ application runtime configured through `--config`.
 `ProcessRecord.shutdownState` is `"running"`, `"draining"`, or `"stopped"`;
 there is no separate `running` field. `RetentionResult.count` means eligible
 rows for `preview()` and rows actually deleted for `prune()`.
+
+### Reconciliation batch reads
+
+`statesFor()`, `instancesFor()`, and `outcomesFor()` each take up to 1,000 ids,
+remove duplicates, and throw a `TypeError` above that limit. Each runs one
+indexed `SELECT` after `authorizeAdministration` allows its action, and returns
+a frozen map that leaves out every id without a row. They are SQL adapter reads;
+the Durable Objects runtime does not support `runtime.reconciliation`.
+
+- `instancesFor({ actorType, actorIds, authorizationContext })` returns a map
+  from actor id to `ReconciliationInstanceSummary`: the stored `stateVersion`,
+  the opaque `revision` string, and `status` (`"active"` or `"paused"`). It
+  reads only those columns. It does not activate or migrate an actor, does not
+  need the actor type to be registered, and never throws
+  `StateMigrationError`, so a caller can refuse an actor whose stored
+  `stateVersion` is newer than its code before anything loads it. Its
+  authorization action is `instancesFor` on the resource `instances`.
+- `outcomesFor({ messageIds, authorizationContext })` returns a map from message
+  id to `ReconciliationOutcome`:
+  - `status`, `error`, `rejection`, and `attempts` mean what they mean in
+    `messageReference.outcome()`, without the result. As there, a `completed`
+    message can carry the last failed attempt's `error`, so check `status`.
+  - `retriedMessageId` is the message a dead-letter retry created from this
+    message, or `null`. A retry is a new message, so follow this link to its
+    outcome. A dead message keeps its dead letter and this link until an operator
+    removes them, but retention can prune the retried message itself.
+  - `deadLetterId` is the reverse link: the dead letter this message was retried
+    from, or `null`. It comes from the dead-letter table, not from the key, so a
+    message sent with a caller-chosen `dead-letter:<id>` key reads `null`.
+  - `idempotencyKey` is the message's key, or `null` for a message sent without
+    one. Keys are caller-chosen strings, and this read returns them to
+    administration callers.
+  - `effectId` names the effect whose callback this message is: it is set only
+    for an internal callback message keyed `effect:<effectId>:success` or
+    `effect:<effectId>:failure`, and it is everything between that prefix and
+    suffix. A key a caller chose through `send` or a direct call reads `null`,
+    because public calls cannot create internal messages. A retried callback is
+    keyed `dead-letter:<deadLetterId>` and reads `null`; map it from the original
+    message id through `retriedMessageId`.
+
+  Its authorization action is `outcomesFor` on the resource `messages`. It uses
+  administration authorization only and runs no message or query policy.
+
+  Unlike `messageReference.outcome()`, which answers `"unknown"` for a missing
+  row, `outcomesFor()` leaves the id out. A row that retention pruned cannot be
+  told apart from an id that never existed, so treat an absent id as unknown and
+  never as failed. The read reflects transactions committed when it runs; use
+  `wait()` to block for a result.
+
+  Call `outcomesFor()` outside your own work on the Solid Objects database, never
+  inside a `database.transaction()` or `database.connection()` callback. The
+  SQLite and sqlite-wasm adapters serialize access to one connection, so a
+  nested call waits on the callback that holds it and never returns. On
+  PostgreSQL and MySQL a nested call takes a second pool connection while the
+  first is still held.
+
+#### Effect callback keys
+
+The callback message for an effect's `onSuccess` or `onFailure` is enqueued to
+the emitting actor with the idempotency key `effect:<effectId>:success` or
+`effect:<effectId>:failure`. These keys are a stable contract, so
+``reference.findBy({ idempotencyKey: `effect:${effectId}:success` })`` finds the
+callback without recording its message id. Known limits:
+
+- The message exists only after the effect reaches a terminal state, and only if
+  the effect declared `onSuccess` or `onFailure`. Before that, `findBy()` returns
+  `undefined`.
+- Each finished effect has exactly one of the two keys: `:success` after it
+  succeeds, `:failure` after it fails for the last time.
+- `findBy()` runs the message policy for the callback operation. A policy that
+  refuses it makes `findBy()` return `undefined`, as for a missing row.
+- After retention prunes the callback, `findBy()` throws `MessagePruned` only
+  while the actor still remembers the key in its bounded list
+  (`retainedIdempotencyKeys`, `retainedIdempotencyKeysBytes`). After that it
+  returns `undefined`.
+- A dead-letter retry of a callback is a new message keyed
+  `dead-letter:<deadLetterId>`, which the effect key does not find. Follow
+  `retriedMessageId` from the original message, from `outcomesFor()` or
+  `runtime.deadLetters.all()`.
+
+#### Idempotency key limits
+
+- A key deduplicates only while its message row exists. Message retention
+  (`messageRetentionMilliseconds`, 30 days by default) prunes finished rows, and
+  a later call with the same key creates and executes a new message. The
+  remembered-keys list answers `findBy()` lookups only; enqueue does not read it.
+- A repeated key returns the existing message only when the operation, the
+  delivery mode, and the arguments match. Arguments are compared as their exact
+  JSON text, so the same values in a different property order throw
+  `IdempotencyConflict`.
+- Delivery mode is part of a key's identity: reusing a `send` key for a direct
+  call, or the reverse, throws `IdempotencyConflict`.
 
 ### Registration and integration
 

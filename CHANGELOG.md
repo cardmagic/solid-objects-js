@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- Add `runtime.reconciliation.outcomesFor()` and
+  `runtime.reconciliation.instancesFor()`, SQL-only batch reads of up to 1,000
+  ids that leave out ids without a row. `outcomesFor()` returns each message's
+  status, error, rejection, attempts, idempotency key, effect id for an effect
+  callback, and the dead-letter retry links in both directions, under the
+  administration action `outcomesFor`. `instancesFor()` returns each actor's
+  stored state version, revision, and paused status without activating or
+  migrating it, under the administration action `instancesFor`. Document the
+  effect callback keys `effect:<effectId>:success` and
+  `effect:<effectId>:failure` as a stable contract, that a completed message
+  can carry the last failed attempt's error, and that idempotency keys
+  deduplicate only within message retention.
+
 - Accept `skip` as a `missed` policy beside `latest` and `all`. Actor-facing
   `ScheduledReminder` now includes `lastRunAtMilliseconds`, `occurrence`, and
   `errorName` on both the SQL and Durable Objects adapters.

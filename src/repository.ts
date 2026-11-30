@@ -53,6 +53,23 @@ export interface SyncDiagnosticsRecord {
   nowMilliseconds: number
 }
 
+export interface MessageOutcomeRow {
+  id: string
+  idempotency_key: string | null
+  delivery_mode: MessageRow["delivery_mode"]
+  error: string | null
+  rejection: string | null
+  attempt_count: number | bigint
+  membership_status: MessageStatus
+  retried_message_id: string | null
+  dead_letter_id: string | null
+}
+
+export type InstanceSummaryRow = Pick<
+  InstanceRow,
+  "actor_id" | "state_version" | "state_revision" | "paused"
+>
+
 interface ActivationFenceRow {
   activation_owner_id: string | null
   activation_token: string | null
@@ -1099,13 +1116,7 @@ export class Repository {
   ): Promise<{ message: MessageRow | undefined; status: MessageStatus }> {
     return this.settings.database.connection(async (connection) => {
       const row = await connection.get<MessageRow & { membership_status: MessageStatus }>(
-        `SELECT messages.*, CASE
-          WHEN messages.rejection IS NOT NULL THEN 'rejected'
-          WHEN EXISTS (SELECT 1 FROM ${this.table("dead_letters")} WHERE message_id = messages.id) THEN 'dead'
-          WHEN messages.completed_at_ms IS NOT NULL THEN 'completed'
-          WHEN EXISTS (SELECT 1 FROM ${this.table("claimed_messages")} WHERE message_id = messages.id) THEN 'claimed'
-          WHEN EXISTS (SELECT 1 FROM ${this.table("ready_messages")} WHERE message_id = messages.id) THEN 'ready'
-          ELSE 'unknown' END AS membership_status
+        `SELECT messages.*, ${this.messageStatusCase()} AS membership_status
          FROM ${this.table("messages")} messages WHERE messages.id = ?`,
         [id],
       )
@@ -1113,6 +1124,34 @@ export class Repository {
       const { membership_status: status, ...message } = row
       return { message, status }
     })
+  }
+
+  async messageOutcomesFor(messageIds: readonly string[]): Promise<MessageOutcomeRow[]> {
+    if (messageIds.length === 0) return []
+    return this.settings.database.connection((connection) =>
+      connection.all<MessageOutcomeRow>(
+        `SELECT messages.id, messages.idempotency_key, messages.delivery_mode, messages.error,
+           messages.rejection, messages.attempt_count,
+           ${this.messageStatusCase()} AS membership_status,
+           (SELECT retried_message_id FROM ${this.table("dead_letters")}
+             WHERE message_id = messages.id) AS retried_message_id,
+           (SELECT MIN(id) FROM ${this.table("dead_letters")}
+             WHERE retried_message_id = messages.id) AS dead_letter_id
+         FROM ${this.table("messages")} messages
+         WHERE messages.id IN (${parameterList(messageIds.length)})`,
+        [...messageIds],
+      ),
+    )
+  }
+
+  private messageStatusCase(): string {
+    return `CASE
+          WHEN messages.rejection IS NOT NULL THEN 'rejected'
+          WHEN EXISTS (SELECT 1 FROM ${this.table("dead_letters")} WHERE message_id = messages.id) THEN 'dead'
+          WHEN messages.completed_at_ms IS NOT NULL THEN 'completed'
+          WHEN EXISTS (SELECT 1 FROM ${this.table("claimed_messages")} WHERE message_id = messages.id) THEN 'claimed'
+          WHEN EXISTS (SELECT 1 FROM ${this.table("ready_messages")} WHERE message_id = messages.id) THEN 'ready'
+          ELSE 'unknown' END`
   }
 
   async messageWithStatus(
@@ -1377,6 +1416,21 @@ export class Repository {
     return this.settings.database.connection((connection) =>
       connection.all<InstanceRow>(
         `SELECT * FROM ${this.table("instances")}
+         WHERE actor_type = ?
+           AND actor_id IN (${parameterList(options.actorIds.length)})`,
+        [options.actorType, ...options.actorIds],
+      ),
+    )
+  }
+
+  async instanceSummariesFor(options: {
+    actorType: string
+    actorIds: readonly string[]
+  }): Promise<InstanceSummaryRow[]> {
+    if (options.actorIds.length === 0) return []
+    return this.settings.database.connection((connection) =>
+      connection.all<InstanceSummaryRow>(
+        `SELECT actor_id, state_version, state_revision, paused FROM ${this.table("instances")}
          WHERE actor_type = ?
            AND actor_id IN (${parameterList(options.actorIds.length)})`,
         [options.actorType, ...options.actorIds],
