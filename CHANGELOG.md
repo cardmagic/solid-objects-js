@@ -1,7 +1,11 @@
 # Changelog
 
-## Unreleased
+## 1.1.0 - 2026-11-30
 
+- The SQL schema moves to version 15. It adds a `last_run_at_ms` column to the
+  reminders table and widens the `missed_policy` check constraint to accept
+  `skip`. A SQL database that upgrades runs this migration on its next
+  `install()`. The Durable Objects storage schema does not change.
 - Accept `skip` as a `missed` policy beside `latest` and `all`. Actor-facing
   `ScheduledReminder` now includes `lastRunAtMilliseconds`, `occurrence`, and
   `errorName` on both the SQL and Durable Objects adapters.
