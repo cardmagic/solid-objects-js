@@ -555,9 +555,14 @@ async function missedPolicyAllowsSkip(options: {
      WHERE tc.TABLE_SCHEMA = DATABASE() AND tc.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'CHECK'`,
     [table],
   )
-  return constraints.some(
-    ({ clause }) => clause.includes("missed_policy") && clause.includes("'skip'"),
-  )
+  return constraints.some(({ clause }) => mysqlCheckClauseAllowsSkip(clause))
+}
+
+export function mysqlCheckClauseAllowsSkip(clause: string): boolean {
+  const normalized = clause.replace(/\\'/g, "'").replace(/_utf8mb[34](?=')/gi, "")
+  const values = /`?missed_policy`?\s+in\s*\(([^)]*)\)/i.exec(normalized)?.[1]
+  if (values === undefined) return false
+  return values.split(",").some((value) => value.trim() === "'skip'")
 }
 
 async function replaceMissedPolicyCheck(options: {

@@ -8,7 +8,7 @@ import { DatabaseDeadlineExceeded } from "../src/errors.js"
 import { withDatabaseDeadline } from "../src/database/deadline.js"
 import type { JsonObject } from "../src/types.js"
 import { createDashboard } from "../src/web/index.js"
-import { SCHEMA_VERSIONS } from "../src/schema.js"
+import { mysqlCheckClauseAllowsSkip, SCHEMA_VERSIONS } from "../src/schema.js"
 import type { DatabaseConnection } from "../src/database/types.js"
 import { captureAttempt, PausingClaimDatabase } from "./support/pausing-claim-database.js"
 import { controlledDatabaseClock, deferred, delay } from "./support/fenced-commit.js"
@@ -138,6 +138,25 @@ describe("MySQL SQL compatibility", () => {
     ).toBe(
       "INSERT INTO records(id, value) VALUES (?, ?) ON DUPLICATE KEY UPDATE value = VALUES(value)",
     )
+  })
+
+  it("recognizes a MySQL missed policy CHECK clause that allows skip", () => {
+    for (const clause of [
+      "(`missed_policy` in (_utf8mb4\\'latest\\',_utf8mb4\\'all\\',_utf8mb4\\'skip\\'))",
+      "(`missed_policy` in (_utf8mb4'latest',_utf8mb4'all',_utf8mb4'skip'))",
+      "(`missed_policy` in (_utf8mb3'latest',_utf8mb3'all',_utf8mb3'skip'))",
+      "missed_policy IN ('latest', 'all', 'skip')",
+    ]) {
+      expect(mysqlCheckClauseAllowsSkip(clause)).toBe(true)
+    }
+    for (const clause of [
+      "(`missed_policy` in (_utf8mb4\\'latest\\',_utf8mb4\\'all\\'))",
+      "(`missed_policy` in (_utf8mb4'latest',_utf8mb4'all',_utf8mb4'skipped'))",
+      "(`status` in (_utf8mb4\\'scheduled\\',_utf8mb4\\'skip\\'))",
+      "missed_policy IN ('latest', 'all')",
+    ]) {
+      expect(mysqlCheckClauseAllowsSkip(clause)).toBe(false)
+    }
   })
 
   it("rejects invalid pool configuration before connecting", () => {
@@ -654,6 +673,12 @@ describeMySQL("MySQL adapter", () => {
     if (!connectionString) throw new Error("MySQL connection string is required")
     const prefix = `my_skip_${crypto.randomUUID().slice(0, 8)}_`
     const reminders = `${prefix}reminders`
+    const checkClausesSql = `SELECT cc.CHECK_CLAUSE AS clause
+      FROM information_schema.TABLE_CONSTRAINTS tc
+      JOIN information_schema.CHECK_CONSTRAINTS cc
+        ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA
+       AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
+      WHERE tc.TABLE_SCHEMA = DATABASE() AND tc.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'CHECK'`
     const instanceId = crypto.randomUUID()
     const latestId = crypto.randomUUID()
     const allId = crypto.randomUUID()
@@ -748,15 +773,7 @@ describeMySQL("MySQL adapter", () => {
         ),
       )
       const checks = await upgradedDatabase.connection((connection) =>
-        connection.all<{ clause: string }>(
-          `SELECT cc.CHECK_CLAUSE AS clause
-           FROM information_schema.TABLE_CONSTRAINTS tc
-           JOIN information_schema.CHECK_CONSTRAINTS cc
-             ON cc.CONSTRAINT_SCHEMA = tc.CONSTRAINT_SCHEMA
-            AND cc.CONSTRAINT_NAME = tc.CONSTRAINT_NAME
-           WHERE tc.TABLE_SCHEMA = DATABASE() AND tc.TABLE_NAME = ? AND tc.CONSTRAINT_TYPE = 'CHECK'`,
-          [reminders],
-        ),
+        connection.all<{ clause: string }>(checkClausesSql, [reminders]),
       )
       const preserved = await upgradedDatabase.connection((connection) =>
         connection.all<{ id: string; missed_policy: string; occurrence: number | bigint }>(
@@ -777,14 +794,34 @@ describeMySQL("MySQL adapter", () => {
 
       expect(versions.map(({ version }) => Number(version))).toEqual([...SCHEMA_VERSIONS])
       expect(columns.map(({ name }) => name)).toContain("last_run_at_ms")
-      expect(checks.filter(({ clause }) => clause.includes("missed_policy"))).toEqual([
-        { clause: expect.stringContaining("'skip'") },
-      ])
+      const missedPolicyChecks = checks.filter(({ clause }) => clause.includes("missed_policy"))
+      expect(missedPolicyChecks).toHaveLength(1)
+      expect(mysqlCheckClauseAllowsSkip(missedPolicyChecks[0]!.clause)).toBe(true)
       expect(preserved.map((row) => ({ ...row, occurrence: Number(row.occurrence) }))).toEqual([
         { id: allId, missed_policy: "all", occurrence: 0 },
         { id: latestId, missed_policy: "latest", occurrence: 0 },
       ])
       expect(skipRow).toEqual({ missed_policy: "skip", last_run_at_ms: null })
+
+      await upgradedDatabase.connection((connection) =>
+        connection.run(`DELETE FROM ${prefix}schema_migrations WHERE version = 15`),
+      )
+      await upgraded.install()
+      const reinstalledChecks = await upgradedDatabase.connection((connection) =>
+        connection.all<{ clause: string }>(checkClausesSql, [reminders]),
+      )
+      const reinstalledSkip = await upgradedDatabase.connection((connection) =>
+        connection.get<{ missed_policy: string }>(
+          `SELECT missed_policy FROM ${reminders} WHERE id = ?`,
+          [skipId],
+        ),
+      )
+      const reinstalledMissedPolicyChecks = reinstalledChecks.filter(({ clause }) =>
+        clause.includes("missed_policy"),
+      )
+      expect(reinstalledMissedPolicyChecks).toHaveLength(1)
+      expect(mysqlCheckClauseAllowsSkip(reinstalledMissedPolicyChecks[0]!.clause)).toBe(true)
+      expect(reinstalledSkip).toEqual({ missed_policy: "skip" })
     } finally {
       try {
         await upgradedDatabase.connection(async (connection) => {
