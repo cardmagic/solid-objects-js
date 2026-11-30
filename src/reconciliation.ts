@@ -1,5 +1,12 @@
+import type { ErrorRecord, RejectionRecord } from "./outcome.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
-import type { ActorIdentifier, AdministrationOptions, DeepReadonly, JsonObject } from "./types.js"
+import type {
+  ActorIdentifier,
+  AdministrationOptions,
+  DeepReadonly,
+  JsonObject,
+  MessageStatus,
+} from "./types.js"
 
 export interface ReconciliationInstance {
   readonly id: string
@@ -32,6 +39,32 @@ export interface ReconciliationStatesOptions extends AdministrationOptions {
   actorIds: readonly ActorIdentifier[]
 }
 
+export interface ReconciliationInstancesOptions extends AdministrationOptions {
+  actorType: string
+  actorIds: readonly ActorIdentifier[]
+}
+
+export interface ReconciliationInstanceSummary {
+  readonly stateVersion: number
+  readonly revision: string
+  readonly status: "active" | "paused"
+}
+
+export interface ReconciliationOutcomesOptions extends AdministrationOptions {
+  messageIds: readonly string[]
+}
+
+export interface ReconciliationOutcome {
+  readonly status: MessageStatus
+  readonly error: ErrorRecord | undefined
+  readonly rejection: RejectionRecord | undefined
+  readonly attempts: number
+  readonly retriedMessageId: string | null
+  readonly deadLetterId: string | null
+  readonly idempotencyKey: string | null
+  readonly effectId: string | null
+}
+
 export interface OrphanedReconciliationOptions extends ReconciliationPageOptions {
   actorType: string
   ownerIds: readonly ActorIdentifier[]
@@ -52,6 +85,18 @@ export class ReconciliationManager {
     options: ReconciliationStatesOptions,
   ): Promise<DeepReadonly<Record<string, JsonObject>>> {
     return this.runtime.instanceStatesFor(options)
+  }
+
+  instancesFor(
+    options: ReconciliationInstancesOptions,
+  ): Promise<Readonly<Record<string, ReconciliationInstanceSummary>>> {
+    return this.runtime.instanceSummariesFor(options)
+  }
+
+  outcomesFor(
+    options: ReconciliationOutcomesOptions,
+  ): Promise<Readonly<Record<string, ReconciliationOutcome>>> {
+    return this.runtime.messageOutcomesFor(options)
   }
 
   orphaned(options: OrphanedReconciliationOptions): Promise<ReconciliationPage> {

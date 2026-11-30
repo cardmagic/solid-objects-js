@@ -12,6 +12,10 @@ import { mysqlCheckClauseAllowsSkip, SCHEMA_VERSIONS } from "../src/schema.js"
 import type { DatabaseConnection } from "../src/database/types.js"
 import { captureAttempt, PausingClaimDatabase } from "./support/pausing-claim-database.js"
 import { controlledDatabaseClock, deferred, delay } from "./support/fenced-commit.js"
+import {
+  registerReconciliationReads,
+  verifyReconciliationReads,
+} from "./support/reconciliation-reads.js"
 
 const connectionString = process.env.SOLID_OBJECTS_DATABASE_URL
 class TransmitProofCounter extends Actor {
@@ -634,6 +638,26 @@ describeMySQL("MySQL adapter", () => {
     expect(dashboardResponse.status).toBe(200)
     expect(await dashboardResponse.text()).toContain("flow")
   }, 15_000)
+
+  it("reads message outcomes and instance versions in bulk on MySQL", async () => {
+    if (!connectionString) throw new Error("MySQL connection string is required")
+    database = mysql({ connectionString, maximumConnections: 10 })
+    runtime = configure({
+      database,
+      tableNamePrefix: "mysql_test_",
+      authorizeMessage: () => true,
+      authorizeQuery: () => true,
+      authorizeDestroy: () => true,
+      authorizeAdministration: () => true,
+      pollingIntervalMilliseconds: 1,
+      syncPollingIntervalMilliseconds: 1,
+      maxAttempts: 1,
+    })
+    registerReconciliationReads(runtime)
+    await runtime.install()
+
+    await verifyReconciliationReads(runtime)
+  })
 
   it("restores failed actor setup without consuming an attempt", async () => {
     if (!connectionString) throw new Error("MySQL connection string is required")

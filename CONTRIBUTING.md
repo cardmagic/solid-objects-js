@@ -47,3 +47,10 @@ include the failure sequence the test exercises. Prefer deterministic clocks,
 explicit process coordination, and durable assertions over sleeps or mock-only
 proof. Update [Correctness and delivery semantics](docs/correctness.md) when a
 guarantee or limitation changes.
+
+## Dependency updates
+
+Dependabot opens weekly pull requests for npm and GitHub Actions updates.
+The Solid Objects PM adds changelog and QA notes to each update pull request.
+Code fixes go onto the same branch and follow the Greptile 5/5 review loop.
+Lucas merges the pull request.

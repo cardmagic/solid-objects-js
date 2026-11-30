@@ -137,9 +137,15 @@ authorized, read-only views for:
 - active instances;
 - quiet instances with no ready work, claimed work, or scheduled reminder;
 - migrated state batches;
+- stored state versions, revisions, and paused status, without migration
+  (`instancesFor()`);
+- message outcomes by message ID (`outcomesFor()`);
 - orphaned actor IDs.
 
-Collection reads use a maximum page size of 1,000 and a stable cursor.
+Collection reads use a maximum page size of 1,000 and a stable cursor. Batch
+reads take at most 1,000 IDs and leave out IDs without a row. Call
+`outcomesFor()` outside your own database transaction or connection callback;
+see [Reconciliation batch reads](api.md#reconciliation-batch-reads).
 
 The host application supplies its current owner IDs to `orphaned()` because
 Node applications do not share an Active Record relation abstraction. Send
