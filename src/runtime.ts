@@ -1257,25 +1257,46 @@ export class SolidObjectsRuntime {
       throw new TypeError("outcomesFor accepts at most 1000 message IDs per batch")
     }
     const rows = await this.repository.messageOutcomesFor(messageIds)
+    const candidateIds = [
+      ...new Set(
+        rows.flatMap((row) => {
+          const effectId = effectIdFromCallbackKey(row.delivery_mode, row.idempotency_key)
+          return effectId === null ? [] : [effectId]
+        }),
+      ),
+    ]
+    const ownedEffects = new Set(
+      (await this.repository.effectActorsFor(candidateIds)).map(
+        (row) => `${row.id}\0${row.actor_type}\0${row.actor_id}`,
+      ),
+    )
     return Object.freeze(
       Object.fromEntries(
-        rows.map((row) => [
-          row.id,
-          Object.freeze({
-            status: row.membership_status,
-            error:
-              row.error === null ? undefined : readonlyCopy(JSON.parse(row.error) as ErrorRecord),
-            rejection:
-              row.rejection === null
-                ? undefined
-                : readonlyCopy(JSON.parse(row.rejection) as RejectionRecord),
-            attempts: Number(row.attempt_count),
-            retriedMessageId: row.retried_message_id ?? null,
-            deadLetterId: row.dead_letter_id ?? null,
-            idempotencyKey: row.idempotency_key ?? null,
-            effectId: effectIdFromCallbackKey(row.delivery_mode, row.idempotency_key),
-          }),
-        ]),
+        rows.map((row) => {
+          const candidate = effectIdFromCallbackKey(row.delivery_mode, row.idempotency_key)
+          const effectId =
+            candidate !== null &&
+            ownedEffects.has(`${candidate}\0${row.actor_type}\0${row.actor_id}`)
+              ? candidate
+              : null
+          return [
+            row.id,
+            Object.freeze({
+              status: row.membership_status,
+              error:
+                row.error === null ? undefined : readonlyCopy(JSON.parse(row.error) as ErrorRecord),
+              rejection:
+                row.rejection === null
+                  ? undefined
+                  : readonlyCopy(JSON.parse(row.rejection) as RejectionRecord),
+              attempts: Number(row.attempt_count),
+              retriedMessageId: row.retried_message_id ?? null,
+              deadLetterId: row.dead_letter_id ?? null,
+              idempotencyKey: row.idempotency_key ?? null,
+              effectId,
+            }),
+          ]
+        }),
       ),
     )
   }

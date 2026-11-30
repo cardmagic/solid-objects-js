@@ -285,12 +285,16 @@ describe("reconciliation outcomesFor", () => {
     const { successEffectId } = await actor.snapshot()
     const success = await actor.findBy({ idempotencyKey: `effect:${successEffectId}:success` })
     if (!success) throw new Error("expected an effect callback")
-    await runtime.settings.database.connection((connection) =>
-      connection.run(
+    await runtime.settings.database.connection(async (connection) => {
+      await connection.run(
         `UPDATE ${runtime?.repository.table("messages")} SET idempotency_key = ? WHERE id = ?`,
         ["effect:tenant:42:run:7:success", success.id],
-      ),
-    )
+      )
+      await connection.run(
+        `UPDATE ${runtime?.repository.table("effects")} SET id = ? WHERE id = ?`,
+        ["tenant:42:run:7", successEffectId],
+      )
+    })
 
     const outcomes = await runtime.reconciliation.outcomesFor({ messageIds: [success.id] })
 
