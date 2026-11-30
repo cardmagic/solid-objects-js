@@ -23,7 +23,12 @@ import {
   type ActorReference,
   type ActorSnapshot,
 } from "../reference.js"
-import type { ErrorRecord, Outcome, RejectionRecord } from "../outcome.js"
+import {
+  statusReportsError,
+  type ErrorRecord,
+  type Outcome,
+  type RejectionRecord,
+} from "../outcome.js"
 import { jsonObject, normalizeJson, readonlyCopy } from "../serialization.js"
 import type {
   ActorIdentifier,
@@ -205,7 +210,10 @@ export class CloudflareRuntime implements ActorRuntime {
       status: record.status as MessageStatus,
       result:
         record.result === null ? undefined : (readonlyCopy(record.result) as DeepReadonly<Result>),
-      error: record.error === null ? undefined : errorRecord(jsonObject(record.error)),
+      error:
+        record.error === null || !statusReportsError(record.status as MessageStatus)
+          ? undefined
+          : errorRecord(jsonObject(record.error)),
       rejection:
         record.rejection === null ? undefined : rejectionRecord(jsonObject(record.rejection)),
       attempts: Number(record.attempt),

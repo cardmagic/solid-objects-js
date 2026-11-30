@@ -15,6 +15,7 @@ import {
   registerReconciliationReads,
   verifyReconciliationReads,
 } from "./support/reconciliation-reads.js"
+import { registerSettledErrors, verifySettledErrors } from "./support/settled-errors.js"
 
 class OutcomeActor extends Actor {
   static override readonly actorType = "OutcomeActor"
@@ -131,7 +132,7 @@ describe("reconciliation outcomesFor", () => {
     })
     expect(outcomes[retried.id]).toMatchObject({
       status: "completed",
-      error: { name: "Error", message: "transient failure" },
+      error: undefined,
       attempts: 2,
     })
     expect(outcomes[rejected.id]).toMatchObject({
@@ -519,5 +520,13 @@ describe("reconciliation reads contract", () => {
     await runtime.install()
 
     await verifyReconciliationReads(runtime)
+  })
+
+  it("reports no error on completed and rejected messages on SQLite", async () => {
+    runtime = configuredRuntime()
+    registerSettledErrors(runtime)
+    await runtime.install()
+
+    await verifySettledErrors(runtime)
   })
 })
