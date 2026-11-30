@@ -800,7 +800,7 @@ export class Repository {
         ],
       )
       await connection.run(
-        `UPDATE ${this.table("messages")} SET result = ?, completed_at_ms = ?, updated_at_ms = ? WHERE id = ?`,
+        `UPDATE ${this.table("messages")} SET result = ?, error = NULL, completed_at_ms = ?, updated_at_ms = ? WHERE id = ?`,
         [JSON.stringify(input.result), now, now, turn.message.id],
       )
       await connection.run(`DELETE FROM ${this.table("claimed_messages")} WHERE message_id = ?`, [
@@ -1016,7 +1016,7 @@ export class Repository {
     await this.settings.database.transaction(async (connection) => {
       const now = await this.assertFence(connection, turn)
       await connection.run(
-        `UPDATE ${this.table("messages")} SET rejection = ?, completed_at_ms = ?, updated_at_ms = ? WHERE id = ?`,
+        `UPDATE ${this.table("messages")} SET rejection = ?, error = NULL, completed_at_ms = ?, updated_at_ms = ? WHERE id = ?`,
         [JSON.stringify(rejection), now, now, turn.message.id],
       )
       await this.rememberKeys(connection, turn)

@@ -19,7 +19,12 @@ import {
   withApplicationWritesForbidden,
 } from "./context.js"
 import { randomUUID } from "./platform/uuid.js"
-import type { ErrorRecord, Outcome, RejectionRecord } from "./outcome.js"
+import {
+  statusReportsError,
+  type ErrorRecord,
+  type Outcome,
+  type RejectionRecord,
+} from "./outcome.js"
 import { DeadLetterManager, type DeadLetter } from "./dead-letters.js"
 import type { DeadLetterKind, RedriveFilters } from "./dead-letter-scopes.js"
 import { RedriveManager, RedriveScheduler } from "./redrive.js"
@@ -772,10 +777,7 @@ export class SolidObjectsRuntime {
         snapshot.result === null
           ? undefined
           : (readonlyCopy(normalizeJson(JSON.parse(snapshot.result))) as DeepReadonly<Result>),
-      error:
-        snapshot.error === null
-          ? undefined
-          : readonlyCopy(JSON.parse(snapshot.error) as ErrorRecord),
+      error: reportedError(found.status, snapshot.error),
       rejection:
         snapshot.rejection === null
           ? undefined
@@ -1269,8 +1271,7 @@ export class SolidObjectsRuntime {
           row.id,
           Object.freeze({
             status: row.membership_status,
-            error:
-              row.error === null ? undefined : readonlyCopy(JSON.parse(row.error) as ErrorRecord),
+            error: reportedError(row.membership_status, row.error),
             rejection:
               row.rejection === null
                 ? undefined
@@ -2729,6 +2730,11 @@ function reminderRecord(row: ReminderRow): ReminderRecord {
     status: row.status,
     errorName: typeof parsedError?.name === "string" ? parsedError.name : null,
   })
+}
+
+function reportedError(status: MessageStatus, error: string | null): ErrorRecord | undefined {
+  if (error === null || !statusReportsError(status)) return undefined
+  return readonlyCopy(JSON.parse(error) as ErrorRecord)
 }
 
 function deadLetterFromRow(row: DeadLetterRow): DeadLetter {

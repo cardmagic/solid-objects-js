@@ -11,9 +11,18 @@
   stored state version, revision, and paused status without activating or
   migrating it, under the administration action `instancesFor`. Document the
   effect callback keys `effect:<effectId>:success` and
-  `effect:<effectId>:failure` as a stable contract, that a completed message
-  can carry the last failed attempt's error, and that idempotency keys
+  `effect:<effectId>:failure` as a stable contract, and that idempotency keys
   deduplicate only within message retention.
+
+- Behavior change: a message that completes or is rejected after failed
+  attempts no longer reports an earlier attempt's error, on both the SQL and
+  Durable Objects adapters, matching Solid Objects Ruby.
+  `messageReference.outcome()` and `runtime.reconciliation.outcomesFor()` report
+  `error: undefined` for every completed or rejected message, including rows an
+  older version stored with an error, without a migration. Dead messages keep
+  their last error, messages waiting to retry keep theirs, and `attempts` still
+  counts every try. Callers that read `error` on completed messages should
+  decide from `status` instead.
 
 ## 1.1.0 - 2026-11-30
 
