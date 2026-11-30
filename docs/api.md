@@ -734,8 +734,8 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
     message can carry the last failed attempt's `error`, so check `status`.
   - `retriedMessageId` is the message a dead-letter retry created from this
     message, or `null`. A retry is a new message, so follow this link to its
-    outcome. A dead message keeps its dead letter and this link until an operator
-    removes them, but retention can prune the retried message itself.
+    outcome. Message retention keeps both the original and the retried message
+    while the dead letter references them.
   - `deadLetterId` is the reverse link: the dead letter this message was retried
     from, or `null`. It comes from the dead-letter table, not from the key, so a
     message sent with a caller-chosen `dead-letter:<id>` key reads `null`.
@@ -775,10 +775,13 @@ the emitting actor with the idempotency key `effect:<effectId>:success` or
 callback without recording its message id. Known limits:
 
 - The message exists only after the effect reaches a terminal state, and only if
-  the effect declared `onSuccess` or `onFailure`. Before that, `findBy()` returns
-  `undefined`.
-- Each finished effect has exactly one of the two keys: `:success` after it
-  succeeds, `:failure` after it fails for the last time.
+  the effect declared the callback for that outcome: an effect that fails
+  without `onFailure`, or succeeds without `onSuccess`, has no callback. Before
+  that, `findBy()` returns `undefined`.
+- A terminal attempt creates the callback for its own outcome. Retrying a dead
+  effect with `runtime.deadLetters.effects.retry()` can later add the
+  `:success` callback beside an earlier `:failure` one, so neither key alone
+  proves the effect's current outcome.
 - `findBy()` runs the message policy for the callback operation. A policy that
   refuses it makes `findBy()` return `undefined`, as for a missing row.
 - After retention prunes the callback, `findBy()` throws `MessagePruned` only

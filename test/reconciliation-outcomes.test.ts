@@ -3,7 +3,11 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
 import { Actor } from "../src/actor.js"
-import type { SolidObjectsConfiguration } from "../src/configuration.js"
+import type {
+  AdministrationAuthorizationInput,
+  AuthorizationInput,
+  SolidObjectsConfiguration,
+} from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { IdempotencyConflict, StateMigrationError, Unauthorized } from "../src/errors.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
@@ -294,8 +298,8 @@ describe("reconciliation outcomesFor", () => {
   })
 
   it("authorizes only as administration and bounds the batch", async () => {
-    const administration: unknown[] = []
-    const messageChecks: unknown[] = []
+    const administration: AdministrationAuthorizationInput[] = []
+    const messageChecks: AuthorizationInput[] = []
     runtime = configuredRuntime({
       authorizeMessage: (input) => {
         messageChecks.push(input)
@@ -412,7 +416,7 @@ describe("reconciliation instancesFor", () => {
   })
 
   it("authorizes its own action and bounds the batch", async () => {
-    const authorizations: unknown[] = []
+    const authorizations: AdministrationAuthorizationInput[] = []
     runtime = configuredRuntime({
       authorizeAdministration: (input) => {
         authorizations.push(input)
