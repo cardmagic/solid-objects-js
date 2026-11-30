@@ -50,7 +50,8 @@ npm trust github solid-objects \
    tag for that version on the merge commit:
 
    ```shell
-   git tag -a v0.13.3 -m "Version 0.13.3"
+   git fetch origin
+   git tag -a v0.13.3 -m "Version 0.13.3" <merge-commit-sha>
    git push origin v0.13.3
    ```
 
