@@ -1,6 +1,3 @@
-# Weekly version updates for npm (pnpm) and GitHub Actions.
-# Minor and patch updates are grouped into one pull request per ecosystem.
-# Major updates stay in separate pull requests.
 # Cooldown matches minimumReleaseAge in pnpm-workspace.yaml (14400 minutes = 10 days).
 
 version: 2
