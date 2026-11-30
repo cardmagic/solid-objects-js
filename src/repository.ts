@@ -55,6 +55,8 @@ export interface SyncDiagnosticsRecord {
 
 export interface MessageOutcomeRow {
   id: string
+  actor_type: string
+  actor_id: string
   idempotency_key: string | null
   delivery_mode: MessageRow["delivery_mode"]
   error: string | null
@@ -63,6 +65,12 @@ export interface MessageOutcomeRow {
   membership_status: MessageStatus
   retried_message_id: string | null
   dead_letter_id: string | null
+}
+
+export interface EffectActorRow {
+  id: string
+  actor_type: string
+  actor_id: string
 }
 
 export type InstanceSummaryRow = Pick<
@@ -1130,8 +1138,8 @@ export class Repository {
     if (messageIds.length === 0) return []
     return this.settings.database.connection((connection) =>
       connection.all<MessageOutcomeRow>(
-        `SELECT messages.id, messages.idempotency_key, messages.delivery_mode, messages.error,
-           messages.rejection, messages.attempt_count,
+        `SELECT messages.id, messages.actor_type, messages.actor_id, messages.idempotency_key,
+           messages.delivery_mode, messages.error, messages.rejection, messages.attempt_count,
            ${this.messageStatusCase()} AS membership_status,
            (SELECT retried_message_id FROM ${this.table("dead_letters")}
              WHERE message_id = messages.id) AS retried_message_id,
@@ -1140,6 +1148,19 @@ export class Repository {
          FROM ${this.table("messages")} messages
          WHERE messages.id IN (${parameterList(messageIds.length)})`,
         [...messageIds],
+      ),
+    )
+  }
+
+  async effectActorsFor(effectIds: readonly string[]): Promise<EffectActorRow[]> {
+    if (effectIds.length === 0) return []
+    return this.settings.database.connection((connection) =>
+      connection.all<EffectActorRow>(
+        `SELECT effects.id, instances.actor_type, instances.actor_id
+         FROM ${this.table("effects")} effects
+         JOIN ${this.table("instances")} instances ON instances.id = effects.instance_id
+         WHERE effects.id IN (${parameterList(effectIds.length)})`,
+        [...effectIds],
       ),
     )
   }

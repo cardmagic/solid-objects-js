@@ -83,7 +83,7 @@ import {
   type ReconciliationPageOptions,
   type ReconciliationStatesOptions,
 } from "./reconciliation.js"
-import { Repository } from "./repository.js"
+import { Repository, type MessageOutcomeRow } from "./repository.js"
 import {
   AdministrationManager,
   ProcessManager,
@@ -1259,6 +1259,12 @@ export class SolidObjectsRuntime {
       throw new TypeError("outcomesFor accepts at most 1000 message IDs per batch")
     }
     const rows = await this.repository.messageOutcomesFor(messageIds)
+    const candidateIds = [...new Set(rows.flatMap((row) => callbackKeyCandidates(row)))]
+    const ownedEffects = new Set(
+      (await this.repository.effectActorsFor(candidateIds)).map(
+        (row) => `${row.id}\0${row.actor_type}\0${row.actor_id}`,
+      ),
+    )
     return Object.freeze(
       Object.fromEntries(
         rows.map((row) => [
@@ -1274,7 +1280,7 @@ export class SolidObjectsRuntime {
             retriedMessageId: row.retried_message_id ?? null,
             deadLetterId: row.dead_letter_id ?? null,
             idempotencyKey: row.idempotency_key ?? null,
-            effectId: effectIdFromCallbackKey(row.delivery_mode, row.idempotency_key),
+            effectId: confirmedEffectId(row, ownedEffects),
           }),
         ]),
       ),
@@ -2750,21 +2756,32 @@ function deadLetterFromRow(row: DeadLetterRow): DeadLetter {
 const effectCallbackPrefix = "effect:"
 const effectCallbackSuffixes = [":success", ":failure"] as const
 
-function effectIdFromCallbackKey(
-  deliveryMode: MessageRow["delivery_mode"],
-  idempotencyKey: string | null,
-): string | null {
-  if (deliveryMode !== "internal" || idempotencyKey === null) return null
-  if (!idempotencyKey.startsWith(effectCallbackPrefix)) return null
+type OutcomeEffectFields = Pick<
+  MessageOutcomeRow,
+  "delivery_mode" | "idempotency_key" | "actor_type" | "actor_id"
+>
+
+function callbackKeyCandidates(row: OutcomeEffectFields): string[] {
+  if (row.delivery_mode !== "internal" || row.idempotency_key === null) return []
+  if (!row.idempotency_key.startsWith(effectCallbackPrefix)) return []
   for (const suffix of effectCallbackSuffixes) {
     if (
-      idempotencyKey.endsWith(suffix) &&
-      idempotencyKey.length > effectCallbackPrefix.length + suffix.length
+      row.idempotency_key.endsWith(suffix) &&
+      row.idempotency_key.length > effectCallbackPrefix.length + suffix.length
     ) {
-      return idempotencyKey.slice(effectCallbackPrefix.length, -suffix.length)
+      return [row.idempotency_key.slice(effectCallbackPrefix.length, -suffix.length)]
     }
   }
-  return null
+  return []
+}
+
+function confirmedEffectId(
+  row: OutcomeEffectFields,
+  ownedEffects: ReadonlySet<string>,
+): string | null {
+  const [candidate] = callbackKeyCandidates(row)
+  if (candidate === undefined) return null
+  return ownedEffects.has(`${candidate}\0${row.actor_type}\0${row.actor_id}`) ? candidate : null
 }
 
 function reconciliationLimit(value: number | undefined): number {

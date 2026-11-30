@@ -26,6 +26,12 @@ export class ReconciliationReadsActor extends Actor {
   }
 
   echoed(): void {}
+
+  forwardCallbackLookalike({ actorId, effectId }: { actorId: string; effectId: string }): void {
+    this.sendTo(ReconciliationReadsActor.ref(actorId), {
+      idempotencyKey: `effect:${effectId}:success`,
+    }).increment()
+  }
 }
 
 export function registerReconciliationReads(runtime: SolidObjectsRuntime): void {
@@ -51,14 +57,52 @@ export async function verifyReconciliationReads(runtime: SolidObjectsRuntime): P
   await runtime.testing.drain()
   const { effectId } = await actor.snapshot()
   const callback = await actor.findBy({ idempotencyKey: `effect:${effectId}:success` })
-  if (!callback) throw new Error("expected an effect callback")
+  if (!effectId || !callback) throw new Error("expected an effect callback")
+
+  const peer = runtime.ref(ReconciliationReadsActor, "reconciliation-reads-peer")
+  await peer.forwardCallbackLookalike({
+    actorId: "reconciliation-reads-peer",
+    effectId: "missing-effect",
+  })
+  await peer.forwardCallbackLookalike({
+    actorId: "reconciliation-reads-peer",
+    effectId,
+  })
+  await runtime.testing.drain()
+  const craftedMissing = await peer.findBy({
+    idempotencyKey: "effect:missing-effect:success",
+  })
+  const craftedForeign = await peer.findBy({
+    idempotencyKey: `effect:${effectId}:success`,
+  })
+  if (!craftedMissing || !craftedForeign) {
+    throw new Error("expected crafted callback-like messages")
+  }
 
   const outcomes = await runtime.reconciliation.outcomesFor({
-    messageIds: [keyed.id, keyless.id, dead.id, redriven.id, callback.id, "missing", keyed.id],
+    messageIds: [
+      keyed.id,
+      keyless.id,
+      dead.id,
+      redriven.id,
+      callback.id,
+      craftedMissing.id,
+      craftedForeign.id,
+      "missing",
+      keyed.id,
+    ],
   })
 
   expect(Object.keys(outcomes).sort()).toEqual(
-    [keyed.id, keyless.id, dead.id, redriven.id, callback.id].sort(),
+    [
+      keyed.id,
+      keyless.id,
+      dead.id,
+      redriven.id,
+      callback.id,
+      craftedMissing.id,
+      craftedForeign.id,
+    ].sort(),
   )
   expect(outcomes[keyed.id]).toEqual({
     status: "completed",
@@ -85,6 +129,16 @@ export async function verifyReconciliationReads(runtime: SolidObjectsRuntime): P
     effectId: null,
   })
   expect(outcomes[callback.id]).toMatchObject({ status: "completed", effectId })
+  expect(outcomes[craftedMissing.id]).toMatchObject({
+    status: "completed",
+    idempotencyKey: "effect:missing-effect:success",
+    effectId: null,
+  })
+  expect(outcomes[craftedForeign.id]).toMatchObject({
+    status: "completed",
+    idempotencyKey: `effect:${effectId}:success`,
+    effectId: null,
+  })
 
   await expect(
     runtime.reconciliation.instancesFor({

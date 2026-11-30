@@ -747,9 +747,10 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
     administration callers.
   - `effectId` names the effect whose callback this message is: it is set only
     for an internal callback message keyed `effect:<effectId>:success` or
-    `effect:<effectId>:failure`, and it is everything between that prefix and
-    suffix. A key a caller chose through `send` or a direct call reads `null`,
-    because public calls cannot create internal messages. A retried callback is
+    `effect:<effectId>:failure` when an effect row with that id exists for the
+    same actor, and it is everything between that prefix and suffix. A
+    caller-chosen key that only looks like a callback, including one sent
+    through `sendTo`, reads `null`. A retried callback is
     keyed `dead-letter:<deadLetterId>` and reads `null`; map it from the original
     message id through `retriedMessageId`.
 
