@@ -1,15 +1,21 @@
 import fs from "node:fs"
 import path from "node:path"
 import process from "node:process"
-import ts from "typescript"
+import { isConstructorDeclaration, isSignatureDeclaration } from "typescript/unstable/ast"
+import { withTypeScriptSources } from "./typescript-source.mjs"
 
 const sourceDirectory = path.resolve("src")
-const violations = sourceFiles(sourceDirectory).flatMap(findViolations)
 
-if (violations.length > 0) {
-  process.stderr.write(`${violations.join("\n")}\n`)
-  process.exitCode = 1
-}
+withTypeScriptSources(({ getSourceFile }) => {
+  const violations = sourceFiles(sourceDirectory).flatMap((filePath) =>
+    findViolations(filePath, getSourceFile(filePath)),
+  )
+
+  if (violations.length > 0) {
+    process.stderr.write(`${violations.join("\n")}\n`)
+    process.exitCode = 1
+  }
+})
 
 function sourceFiles(directory) {
   return fs.readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
@@ -19,29 +25,22 @@ function sourceFiles(directory) {
   })
 }
 
-function findViolations(filePath) {
-  const source = ts.createSourceFile(
-    filePath,
-    fs.readFileSync(filePath, "utf8"),
-    ts.ScriptTarget.Latest,
-    true,
-  )
+function findViolations(filePath, source) {
   const violations = []
 
   function visit(node) {
     if (
-      ts.isFunctionLike(node) &&
+      isSignatureDeclaration(node) &&
       node.parameters.filter((parameter) => parameter.name.getText(source) !== "this").length > 2
     ) {
       const position = source.getLineAndCharacterOfPosition(node.getStart(source))
       const name =
-        node.name?.getText(source) ??
-        (ts.isConstructorDeclaration(node) ? "constructor" : "anonymous")
+        node.name?.getText(source) ?? (isConstructorDeclaration(node) ? "constructor" : "anonymous")
       violations.push(
         `${path.relative(process.cwd(), filePath)}:${position.line + 1} ${name} has ${node.parameters.length} positional parameters; use an options object`,
       )
     }
-    ts.forEachChild(node, visit)
+    node.forEachChild(visit)
   }
 
   visit(source)
