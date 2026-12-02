@@ -2,7 +2,6 @@
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "allowImportingTsExtensions": true,
-    "baseUrl": ".",
     "paths": {
       "solid-objects": ["./src/index.ts"],
       "solid-objects/database/sqlite": ["./src/database/sqlite.ts"],
