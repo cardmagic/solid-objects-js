@@ -9,6 +9,7 @@ overrides:
   zod@>=4.0.0 <4.6.6: 4.6.6
   sharp@<0.35.5: ^0.35.5
   source-map-js@<1.2.2: ^1.2.2
+  ws@>=8.0.0 <8.23.0: 8.23.0
 
 importers:
 
@@ -66,7 +67,7 @@ importers:
         specifier: ^4.129.0
         version: 4.165.0(@cloudflare/workers-types@5.20261120.1)(@types/node@24.13.3)(vitest@4.1.11)
       ws:
-        specifier: ^8.21.3
+        specifier: 8.23.0
         version: 8.23.0
 
 packages:
@@ -1406,18 +1407,6 @@ packages:
       '@cloudflare/workers-types':
         optional: true
 
-  ws@8.21.0:
-    resolution: {integrity: sha512-Vsp28b7DRcimFQvrqu2Wek3z1iYxDCWqHYB8Qsnk/S4RfaCQzPGPyBNuVjJV3cd6UiKtUtp6sNM77gWvzcCH+g==}
-    engines: {node: '>=10.0.0'}
-    peerDependencies:
-      bufferutil: ^4.0.1
-      utf-8-validate: '>=5.0.2'
-    peerDependenciesMeta:
-      bufferutil:
-        optional: true
-      utf-8-validate:
-        optional: true
-
   ws@8.23.0:
     resolution: {integrity: sha512-wCkmX8QMOrKjgO8HW2WyDbTSGeqkocxgDzS9iR79rEAexty6/2qzilx3Ag8Tqf9ykop3irLKle0MtVn5qjVnoQ==}
     engines: {node: '>=10.0.0'}
@@ -2233,7 +2222,7 @@ snapshots:
       sharp: 0.35.5(@types/node@24.13.3)
       undici: 7.30.1
       workerd: 1.20261118.1
-      ws: 8.21.0
+      ws: 8.23.0
       youch: 4.1.0-beta.10
     transitivePeerDependencies:
       - '@types/node'
@@ -2545,8 +2534,6 @@ snapshots:
       - kerberos
       - utf-8-validate
       - vitest
-
-  ws@8.21.0: {}
 
   ws@8.23.0: {}
 
