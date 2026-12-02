@@ -42,11 +42,16 @@ npm trust github solid-objects \
    no longer embeds the files in `examples/browser/`. `pnpm run test:package`
    runs the ticket sale example against the packed tarball, and
    `pnpm run test:browser` runs the browser example in Chromium.
-4. Commit and push `main`.
-5. Create and push an annotated tag matching the package version:
+4. Open a release pull request with only those version and changelog
+   changes. Do not push a release commit directly to `main`. The pull
+   request needs a Greptile 5/5 summary on the current head SHA, green
+   checks, and the maintainer's merge.
+5. After the release pull request merges, create and push an annotated
+   tag for that version on the merge commit:
 
    ```shell
-   git tag -a v0.13.3 -m "Version 0.13.3"
+   git fetch origin
+   git tag -a v0.13.3 -m "Version 0.13.3" <merge-commit-sha>
    git push origin v0.13.3
    ```
 
