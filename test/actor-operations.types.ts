@@ -124,6 +124,7 @@ export class ExistingOverride extends Actor {
   }
   // @ts-expect-error broad legacy override cannot promise concrete operation keys
   override schedule(options: { at: Date }): ScheduledOperations {
+    // @ts-expect-error the concrete schedule return is not assignable to that broad type either
     return super.schedule(options)
   }
 }
