@@ -208,6 +208,37 @@ describe("message pruning", () => {
     expect(paged.candidatePages[0]?.ids[0]).toBe("message-0061")
     expectEachPageToResumeAfterThePreviousPage(paged.candidatePages, allIds(fixtures))
   }, 30_000)
+
+  it("rejects a fixture row whose value count does not match its columns", async () => {
+    const database = await installedDatabase({})
+    await seed(database, [
+      { id: "complete", completedAgo: OLD },
+      { id: "short", completedAgo: OLD },
+      { id: "retry", completedAgo: OLD },
+    ])
+
+    await expect(
+      database.transaction((connection) =>
+        insertRows(connection, {
+          table: "dead_letters",
+          columns: [
+            "id",
+            "message_id",
+            "instance_id",
+            "attempts",
+            "error",
+            "created_at_ms",
+            "retried_message_id",
+          ],
+          rows: [
+            ["dead-complete", "complete", instanceId("PruneActor"), 3, "{}", 0, "retry"],
+            ["dead-short", "short", instanceId("PruneActor"), 3, "{}", 0],
+          ],
+        }),
+      ),
+    ).rejects.toThrow("dead_letters fixture row 1 has 6 values for 7 columns")
+    expect(await remainingRowCount(database, "dead_letters")).toBe(0)
+  })
 })
 
 function expectEachPageToResumeAfterThePreviousPage(
@@ -318,6 +349,13 @@ async function remainingIds(database: Database): Promise<string[]> {
     connection.all<{ id: string }>(`SELECT id FROM ${table("messages")} ORDER BY id`),
   )
   return rows.map(({ id }) => id)
+}
+
+async function remainingRowCount(database: Database, name: string): Promise<number> {
+  const row = await database.connection((connection) =>
+    connection.get<{ count: number }>(`SELECT COUNT(*) AS count FROM ${table(name)}`),
+  )
+  return Number(row?.count)
 }
 
 async function seed(database: Database, fixtures: readonly MessageFixture[]): Promise<void> {
@@ -500,6 +538,13 @@ async function insertRows(
   connection: DatabaseConnection,
   options: { table: string; columns: readonly string[]; rows: readonly (readonly unknown[])[] },
 ): Promise<void> {
+  const mismatchedIndex = options.rows.findIndex((row) => row.length !== options.columns.length)
+  if (mismatchedIndex !== -1) {
+    const valueCount = options.rows[mismatchedIndex]?.length
+    throw new Error(
+      `${options.table} fixture row ${mismatchedIndex} has ${valueCount} values for ${options.columns.length} columns`,
+    )
+  }
   const placeholders = `(${options.columns.map(() => "?").join(", ")})`
   for (let offset = 0; offset < options.rows.length; offset += 100) {
     const chunk = options.rows.slice(offset, offset + 100)
