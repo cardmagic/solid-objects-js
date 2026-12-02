@@ -140,7 +140,7 @@
     "@cloudflare/workers-types": "^5.20260904.1",
     "@playwright/test": "^1.62.1",
     "@sqlite.org/sqlite-wasm": "3.53.0-build1",
-    "@types/node": "^24.0.0",
+    "@types/node": "^26.6.6",
     "@types/pg": "^8.21.0",
     "@types/ws": "^8.18.1",
     "@vitest/coverage-v8": "^4.1.11",
