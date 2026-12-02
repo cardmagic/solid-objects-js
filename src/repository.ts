@@ -1499,29 +1499,53 @@ export class Repository {
   }
 
   async pruneRetention(target: RetentionTarget): Promise<number> {
+    if (target === "messages") return this.pruneMessagesByPage()
     let count = 0
     while (true) {
-      const deleted = await this.settings.database.transaction(async (connection) => {
-        const now = await connection.nowMilliseconds()
-        const predicate = this.retentionPredicate({ target, now })
-        const candidates = await connection.all<{ id: string }>(
-          `SELECT id FROM ${this.table(target)} WHERE ${predicate.sql}
-           ORDER BY id LIMIT ?`,
-          [...predicate.parameters, this.settings.pruneBatchSize],
-        )
-        if (candidates.length === 0) return 0
-        const candidateIds = candidates.map(({ id }) => id)
-        const result = await connection.run(
-          `DELETE FROM ${this.table(target)}
-           WHERE id IN (${parameterList(candidateIds.length)})
-             AND ${predicate.sql}`,
-          [...candidateIds, ...predicate.parameters],
-        )
-        return result.changes
-      })
-      if (deleted === 0) return count
-      count += deleted
+      const batch = await this.pruneRetentionBatch({ target })
+      if (batch.deleted === 0) return count
+      count += batch.deleted
     }
+  }
+
+  private async pruneMessagesByPage(): Promise<number> {
+    let count = 0
+    let after: string | undefined
+    while (true) {
+      const batch = await this.pruneRetentionBatch({ target: "messages", after })
+      count += batch.deleted
+      if (batch.candidateIds.length < this.settings.pruneBatchSize) return count
+      after = batch.candidateIds.at(-1)
+    }
+  }
+
+  private async pruneRetentionBatch(options: {
+    target: RetentionTarget
+    after?: string | undefined
+  }): Promise<{ candidateIds: string[]; deleted: number }> {
+    const table = this.table(options.target)
+    return this.settings.database.transaction(async (connection) => {
+      const now = await connection.nowMilliseconds()
+      const predicate = this.retentionPredicate({ target: options.target, now })
+      const cursor =
+        options.after === undefined
+          ? { sql: "", parameters: [] }
+          : { sql: ` AND ${table}.id > ?`, parameters: [options.after] }
+      const candidates = await connection.all<{ id: string }>(
+        `SELECT id FROM ${table} WHERE ${predicate.sql}${cursor.sql}
+         ORDER BY id LIMIT ?`,
+        [...predicate.parameters, ...cursor.parameters, this.settings.pruneBatchSize],
+      )
+      const candidateIds = candidates.map(({ id }) => id)
+      if (candidateIds.length === 0) return { candidateIds, deleted: 0 }
+      const result = await connection.run(
+        `DELETE FROM ${table}
+         WHERE id IN (${parameterList(candidateIds.length)})
+           AND ${predicate.sql}`,
+        [...candidateIds, ...predicate.parameters],
+      )
+      return { candidateIds, deleted: result.changes }
+    })
   }
 
   private retentionPredicate(options: { target: RetentionTarget; now: number }): {

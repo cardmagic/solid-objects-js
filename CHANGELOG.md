@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- Message pruning is faster on large tables.
+  `runtime.retention.prune({ target: "messages" })` and scheduled retention
+  start each batch after the last message id of the previous batch, so they do
+  not read again the protected messages that an earlier batch passed. A batch
+  with fewer than `pruneBatchSize` messages ends the run without one more query.
+  Pruning removes the same messages as before on SQLite, PostgreSQL, and MySQL,
+  and `runtime.retention.preview({ target: "messages" })` reports the same
+  count. No migration is necessary.
+
 ## 1.2.0 - 2026-11-30
 
 - Add `runtime.reconciliation.outcomesFor()` and
