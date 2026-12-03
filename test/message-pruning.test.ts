@@ -536,7 +536,11 @@ function instanceOf(fixture: MessageFixture): string {
 
 async function insertRows(
   connection: DatabaseConnection,
-  options: { table: string; columns: readonly string[]; rows: readonly (readonly unknown[])[] },
+  options: {
+    table: string
+    columns: readonly string[]
+    rows: readonly (readonly (string | number | null)[])[]
+  },
 ): Promise<void> {
   const mismatchedIndex = options.rows.findIndex((row) => row.length !== options.columns.length)
   if (mismatchedIndex !== -1) {
