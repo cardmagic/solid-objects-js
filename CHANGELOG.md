@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.1 - 2026-12-05
+
 - Message pruning is faster on large tables.
   `runtime.retention.prune({ target: "messages" })` and scheduled retention
   start each batch after the last message id of the previous batch, so they do
