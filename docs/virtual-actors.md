@@ -131,40 +131,6 @@ For more setup, use one of these guides:
 - [The agent guide](agents.md) gives setup and verification steps for coding
   agents.
 
-## When to use it
-
-Solid Objects is a good candidate when most of these conditions are true:
-
-- Concurrent requests can change the same room, cart, account, device,
-  document, or session.
-- Each identity needs its own ordering boundary and durable mailbox.
-- Work must happen later or continue after a Node.js process exits.
-- A state change must stage reminders, effects, messages to other actors, or
-  realtime updates in the same commit.
-- The application already runs SQLite, PostgreSQL, or MySQL and should keep
-  durable coordination there.
-
-## When to use something else
-
-Do not use an actor when a simpler tool enforces the invariant:
-
-- One short transaction, a constraint, or `SELECT ... FOR UPDATE` is enough.
-- The work is CPU-intensive. Use `worker_threads` or a worker pool. An actor
-  serializes work. It does not add CPU parallelism.
-- One global identity must accept more writes than one sequential mailbox can
-  commit, for example a request-path rate limiter.
-- The state is a large document or a relational dataset.
-- The operation must change two actor identities in one atomic transaction.
-  Solid Objects has no cross-actor transactions.
-- You need exactly-once calls to an external API. No actor library can promise
-  that through every network failure. Solid Objects gives at-least-once
-  delivery and stable effect IDs for idempotency keys.
-- You need replay of named workflow steps from a step log. That is a durable
-  execution engine, not an actor.
-- State must be placed automatically near clients at the network edge.
-
-[Choosing Solid Objects](fit.md) has the full list.
-
 ## How it compares
 
 This table compares coordination models for a Node.js application. It does

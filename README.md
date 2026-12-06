@@ -9,7 +9,7 @@ Solid Objects is a SQL-backed virtual actor library for TypeScript and Node.js,
 with durable state, ordered operations, and automatic activation. Each actor
 has a stable identity, and its state lives in the SQL database that your app
 already uses. [Virtual actors in TypeScript and Node.js](docs/virtual-actors.md)
-explains the model and when to use it.
+explains the model.
 
 **Status.** Version 1.0: the public API follows semantic versioning and does
 not break before 2.0. [Versioning](docs/versioning.md) gives the limits of the
@@ -54,7 +54,6 @@ subscriptions. Start with the [Cloudflare example](examples/cloudflare/README.md
 - [Why this exists](#why-this-exists)
 - [Good uses](#good-uses)
 - [Solid Objects in the browser](#solid-objects-in-the-browser)
-- [When a transaction is better](#when-a-transaction-is-better)
 - [Guarantees and boundaries](#guarantees-and-boundaries)
 - [Guides](#guides)
 - [Read more](#read-more)
@@ -258,15 +257,6 @@ The wire shapes are documented in the
 [public API reference](docs/api.md), and the platform boundaries in
 [supported versions](docs/support.md).
 
-## When a transaction is better
-
-Often. If all the work happens in one request, use a transaction, constraint, or
-`SELECT ... FOR UPDATE`. It is smaller and faster.
-
-Use Solid Objects when the critical section outlives that transaction: work
-must happen later, survive a restart, or remain ordered across several requests
-or jobs. A plain counter is not a reason to install this package.
-
 ## Guarantees and boundaries
 
 - Calls are durably ordered per identity. Different identities may run concurrently.
@@ -295,7 +285,6 @@ then shows a tested Solid Objects version with its limits:
 - [Five-minute Node guide](https://solidobjects.dev/5min/node)
 - [Virtual actors in TypeScript and Node.js](docs/virtual-actors.md)
 - [Guide for coding agents](docs/agents.md)
-- [Choosing Solid Objects](docs/fit.md)
 - [Comparisons with Restate, DBOS, RivetKit, and Graphile Worker](docs/comparisons.md)
 - [Public API](docs/api.md)
 - [Versioned benchmark results](https://github.com/cardmagic/solid-objects-js/blob/main/docs/benchmarks.md)

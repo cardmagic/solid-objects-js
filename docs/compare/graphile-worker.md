@@ -1,6 +1,6 @@
 # Graphile Worker named queues and Solid Objects: ordered work for each room on PostgreSQL
 
-Graphile Worker is a job queue that stores jobs in PostgreSQL and runs them in Node.js. Jobs in the same named queue (`queueName`) run one at a time. Solid Objects (the `solid-objects` npm package) gives each key an actor with an ordered mailbox, durable state, and reminders, in the SQLite, PostgreSQL, or MySQL database that the app already uses. Choose Graphile Worker for background jobs, cron tasks, and work that does not belong to one key. Choose Solid Objects when one key, such as a chat room, has state that each change reads, and the order must hold after a failure.
+Graphile Worker is a job queue that stores jobs in PostgreSQL and runs them in Node.js. Jobs in the same named queue (`queueName`) run one at a time. Solid Objects (the `solid-objects` npm package) gives each key an actor with an ordered mailbox, durable state, and reminders, in the SQLite, PostgreSQL, or MySQL database that the app already uses.
 
 Solid Objects is an independent project. It is not affiliated with Graphile.
 
@@ -32,20 +32,6 @@ Yes. Jobs in the same named queue run one at a time. The SQL function `graphile_
 - `job_key` (`jobKey` in JavaScript) is a "unique identifier for the job, used to replace, update or remove it later if needed" ([`add_job`](https://worker.graphile.org/docs/sql-add-job)). `job_key_mode` (`jobKeyMode` in JavaScript) is `replace` (the default), `preserve_run_at`, or `unsafe_dedupe` ([job keys](https://worker.graphile.org/docs/job-key)).
 - `run_at` (`runAt` in JavaScript) is "a timestamp after which to run the job; defaults to now".
 - In Solid Objects, the actor ID replaces `queue_name`, and `this.schedule({ at, key }).operation(input)` replaces `run_at` with a `job_key`.
-
-## Choose Graphile Worker when
-
-- The work is background jobs, such as emails, webhooks, or reports.
-- You need cron tasks.
-- You want low latency from PostgreSQL `LISTEN` and `NOTIFY`.
-- The state already lives in your own normalized tables, and each job is a short transaction on them.
-
-## Choose Solid Objects when
-
-- One key has state that each change reads and writes, and the changes must apply in order.
-- The order must hold when one change fails.
-- The keys are many, for example one for each room or each user. Graphile Worker advises against queue names with high cardinality.
-- You use SQLite or MySQL.
 
 ## The same terms in each
 

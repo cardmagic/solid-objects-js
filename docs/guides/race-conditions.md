@@ -101,15 +101,7 @@ The mutex test models two processes with two database connections and two mutexe
 
 ## Start with the database
 
-The database can enforce a rule at the point where data changes. This often solves the whole problem. Choose the smallest database operation that enforces the rule.
-
-| Problem                                                             | Start with                                                             | When an actor becomes relevant                                       |
-| ------------------------------------------------------------------- | ---------------------------------------------------------------------- | -------------------------------------------------------------------- |
-| Duplicate records                                                   | A unique constraint                                                    | A larger lifecycle also needs ordered, durable work.                 |
-| Concurrent decrement of a counter or stock                          | One conditional `UPDATE` in a transaction                              | The change forms part of holds, expiry, retries, and later commands. |
-| Two people edit an old form                                         | A revision column that the `UPDATE` checks                             | The record also receives commands from jobs and reminders.           |
-| Several rows change in one request                                  | One transaction with row locks (`SELECT ... FOR UPDATE` in PostgreSQL) | Work must continue after the transaction and survive failures.       |
-| Commands for one identity arrive from requests, jobs, and reminders | An explicit coordination design                                        | This is the main case for an actor.                                  |
+The database can enforce a rule at the point where data changes.
 
 The database fix keeps the availability check and the decrement in one conditional `UPDATE`. The statement changes the count only when `available > 0`. The operation inserts a hold only when the statement changes a row.
 

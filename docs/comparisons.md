@@ -1,13 +1,11 @@
 # System comparisons
 
-This guide compares coordination models so an application can choose the
-smallest mechanism that meets its requirements. It does not rank the projects.
+This guide compares coordination models. It does not rank the projects.
 
 ## Comparison pages
 
-Each page compares Solid Objects with one system on one real task. Each page
-says when the other system is the better choice. The Solid Objects actor and
-runtime code on each page runs in the test suite.
+Each page compares Solid Objects with one system on one real task. The Solid
+Objects actor and runtime code on each page runs in the test suite.
 
 | Page                                                                         | The task               |
 | ---------------------------------------------------------------------------- | ---------------------- |
