@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Documentation only. The README now starts from an empty directory:
+  `mkdir ticket-demo && cd ticket-demo`, `npm init -y`,
+  `npm pkg set type=module`, and `npm install solid-objects@1.2.2`. The first
+  example is the `TicketSale` hold in `ticket-sale.mjs`, and the README gives
+  the expected output of `node ticket-sale.mjs hold`: one buyer gets
+  `{ held: true, available: 0 }` and the other gets
+  `{ held: false, available: 0 }`. The README no longer points to
+  `npx solid-objects quickstart`. The command still works as before. No
+  runtime change.
+
 ## 1.2.2 - 2026-12-05
 
 - Documentation only. The README, the agent guide, the category guide, the

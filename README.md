@@ -65,14 +65,17 @@ Solid Objects is ESM-only and requires Node.js 24.4 or newer. TypeScript users
 need TypeScript 5.9 or newer. Coding agents should follow the
 [agent guide](docs/agents.md), which gives each step in order.
 
+From an empty directory:
+
 ```bash
-npm install solid-objects
-npx solid-objects quickstart --yes
+mkdir ticket-demo && cd ticket-demo
+npm init -y
+npm pkg set type=module
+npm install solid-objects@1.2.2
 ```
 
-The quickstart uses Node's built-in SQLite driver and proves that concurrent
-calls to one identity do not overwrite each other. It is an unusually formal
-introduction to addition.
+The walkthrough below uses Node's built-in SQLite driver. No extra database
+package is required.
 
 ## An expiring ticket hold
 
@@ -138,7 +141,7 @@ try {
 }
 ```
 
-Run the background roles in one terminal and place two concurrent holds in
+Run the background worker in one terminal and place two concurrent holds in
 another:
 
 ```bash
@@ -146,10 +149,21 @@ node ticket-sale.mjs work
 node ticket-sale.mjs hold
 ```
 
-Only one buyer gets the ticket. The successful call stores the hold and its
-ten-minute expiry together. Stop the worker process before the deadline and
-restart it afterwards; the reminder is still in `tickets.sqlite3` and runs when
-the process returns. We have now given `available += 1` a recovery plan.
+On the first run, with a new or empty `tickets.sqlite3`, the hold command
+prints two results, one for `ada` and one for `grace`. Exactly one of them is
+`{ held: true, available: 0 }`; the other is `{ held: false, available: 0 }`.
+Either buyer may get the hold. A second run of hold on the same database,
+before the reminder runs, prints `{ held: false, available: 0 }` for both
+buyers. To start over, stop the worker, delete `tickets.sqlite3`, and start
+the worker again.
+
+The hold runs in the caller when no worker runs, so the hold does not need the
+worker. Only the reminder needs the worker. A running worker can also run the
+hold, and the caller still prints the result. The successful hold stores the
+seat and its ten-minute expiry together. Stop the worker process before the
+deadline and restart it afterwards; the reminder is still in `tickets.sqlite3`
+and runs when the process returns. After the reminder runs, available is `1`
+again.
 
 The authorization callbacks above are for this local example only. Production
 policies must bind actor IDs and operations to the authenticated user or tenant.
