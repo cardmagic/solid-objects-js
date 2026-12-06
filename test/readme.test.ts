@@ -1,5 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process"
-import { readFileSync } from "node:fs"
+import { existsSync, readFileSync } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -158,21 +158,58 @@ describe("README ticket-sale.mjs", () => {
     return worker
   }
 
-  function pendingWork(): number {
-    const database = new DatabaseSync(join(directory, "tickets.sqlite3"))
+  function databasePath(): string {
+    return join(directory, "tickets.sqlite3")
+  }
+
+  function count(database: DatabaseSync, sql: string): number {
+    return Number(database.prepare(sql).get()?.count)
+  }
+
+  function readDatabase<Result>(read: (database: DatabaseSync) => Result): Result {
+    const database = new DatabaseSync(databasePath(), { readOnly: true })
     try {
-      const row = database
-        .prepare(
-          `SELECT
-            (SELECT COUNT(*) FROM solid_objects_reminders WHERE status = 'scheduled') +
-            (SELECT COUNT(*) FROM solid_objects_ready_messages) +
-            (SELECT COUNT(*) FROM solid_objects_claimed_messages) AS count`,
-        )
-        .get()
-      return Number(row?.count)
+      return read(database)
     } finally {
       database.close()
     }
+  }
+
+  function pendingWork(): number {
+    return readDatabase((database) =>
+      count(
+        database,
+        `SELECT
+          (SELECT COUNT(*) FROM solid_objects_reminders WHERE status = 'scheduled') +
+          (SELECT COUNT(*) FROM solid_objects_ready_messages) +
+          (SELECT COUNT(*) FROM solid_objects_claimed_messages) AS count`,
+      ),
+    )
+  }
+
+  function scheduledReminderDeadline(): number {
+    return readDatabase((database) =>
+      Number(
+        database
+          .prepare("SELECT run_at_ms FROM solid_objects_reminders WHERE status = 'scheduled'")
+          .get()?.run_at_ms,
+      ),
+    )
+  }
+
+  function runningReminderSchedulers(): number {
+    if (!existsSync(databasePath())) return 0
+    return readDatabase((database) => {
+      const tables = count(
+        database,
+        "SELECT COUNT(*) AS count FROM sqlite_master WHERE name = 'solid_objects_processes'",
+      )
+      if (tables === 0) return 0
+      return count(
+        database,
+        "SELECT COUNT(*) AS count FROM solid_objects_processes WHERE kind = 'reminder_scheduler' AND shutdown_state = 'running'",
+      )
+    })
   }
 
   async function waitFor(condition: () => boolean, timeoutMilliseconds: number): Promise<void> {
@@ -180,20 +217,6 @@ describe("README ticket-sale.mjs", () => {
     while (!condition()) {
       if (Date.now() > deadline) throw new Error("the condition did not hold in time")
       await new Promise((resolve) => setTimeout(resolve, 50))
-    }
-  }
-
-  function runningReminderSchedulers(): number {
-    const database = new DatabaseSync(join(directory, "tickets.sqlite3"))
-    try {
-      const row = database
-        .prepare(
-          "SELECT COUNT(*) AS count FROM solid_objects_processes WHERE kind = 'reminder_scheduler' AND shutdown_state = 'running'",
-        )
-        .get()
-      return Number(row?.count)
-    } finally {
-      database.close()
     }
   }
 
@@ -220,24 +243,19 @@ describe("README ticket-sale.mjs", () => {
   }, 30_000)
 
   it("runs the reminder when a worker stops before the deadline and restarts after it", async () => {
-    const holdMilliseconds = 6_000
     expect(example).toContain(tenMinuteHold)
-    await saveExample(
-      example.replace(tenMinuteHold, `const HOLD_MILLISECONDS = ${holdMilliseconds}`),
-    )
-
-    const holdStarted = Date.now()
-    expect(occurrences(await hold(), winningHold)).toBe(1)
-    const latestDeadline = Date.now() + holdMilliseconds
+    await saveExample(example.replace(tenMinuteHold, "const HOLD_MILLISECONDS = 3_000"))
 
     const firstWorker = startWorker()
     await waitFor(() => runningReminderSchedulers() === 1, 15_000)
+    expect(occurrences(await hold(), winningHold)).toBe(1)
+    const deadline = scheduledReminderDeadline()
     expect(await stopWorker(firstWorker)).toBe(0)
-    expect(Date.now()).toBeLessThan(holdStarted + holdMilliseconds)
+    expect(Date.now()).toBeLessThan(deadline)
     expect(runningReminderSchedulers()).toBe(0)
     expect(pendingWork()).toBe(1)
 
-    await sleepUntil(latestDeadline + 200)
+    await sleepUntil(deadline + 200)
     expect(occurrences(await hold(), winningHold)).toBe(0)
 
     const secondWorker = startWorker()
