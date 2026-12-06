@@ -1,4 +1,5 @@
 import { execFile, spawn, type ChildProcess } from "node:child_process"
+import { once } from "node:events"
 import { existsSync, readFileSync } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -24,6 +25,7 @@ const tenMinuteHold = "const HOLD_MILLISECONDS = 10 * 60 * 1000"
 const winningHold = "{ held: true, available: 0 }"
 const losingHold = "{ held: false, available: 0 }"
 const fitCheckCopy = /when to use|choose solid objects|when a transaction is better|fit check/i
+const probeBusyTimeoutMilliseconds = 5_000
 
 function section(heading: string): string {
   const start = readme.indexOf(`\n## ${heading}\n`)
@@ -47,6 +49,22 @@ function codeBlocks(markdown: string, language: string): string[] {
 
 function occurrences(text: string, fragment: string): number {
   return text.split(fragment).length - 1
+}
+
+function count(database: DatabaseSync, sql: string): number {
+  return Number(database.prepare(sql).get()?.count)
+}
+
+function readDatabase<Result>(path: string, read: (database: DatabaseSync) => Result): Result {
+  const database = new DatabaseSync(path, {
+    readOnly: true,
+    timeout: probeBusyTimeoutMilliseconds,
+  })
+  try {
+    return read(database)
+  } finally {
+    database.close()
+  }
 }
 
 const installation = section("Installation")
@@ -124,6 +142,50 @@ describe("README ticket hold walkthrough", () => {
   })
 })
 
+describe("README database probe", () => {
+  let directory: string
+
+  beforeEach(async () => {
+    directory = await mkdtemp(join(tmpdir(), "readme-database-probe-"))
+  })
+
+  afterEach(async () => {
+    await rm(directory, { recursive: true, force: true })
+  })
+
+  it("waits for a lock that another process holds instead of failing at once", async () => {
+    const path = join(directory, "locked.sqlite3")
+    const setup = new DatabaseSync(path)
+    setup.exec("CREATE TABLE seats (id INTEGER)")
+    setup.close()
+    const locker = spawn(
+      process.execPath,
+      [
+        "--disable-warning=ExperimentalWarning",
+        "--input-type=module",
+        "--eval",
+        `import { DatabaseSync } from "node:sqlite"
+        const database = new DatabaseSync(process.argv[1])
+        database.exec("BEGIN EXCLUSIVE")
+        process.stdout.write("locked\\n")
+        setTimeout(() => {
+          database.exec("COMMIT")
+          database.close()
+        }, 500)`,
+        path,
+      ],
+      { stdio: ["ignore", "pipe", "inherit"] },
+    )
+    const exit = once(locker, "exit")
+    await once(locker.stdout, "data")
+
+    expect(
+      readDatabase(path, (database) => count(database, "SELECT COUNT(*) AS count FROM seats")),
+    ).toBe(0)
+    expect((await exit)[0]).toBe(0)
+  }, 15_000)
+})
+
 describe("README ticket-sale.mjs", () => {
   let directory: string
   const workers: ChildProcess[] = []
@@ -162,21 +224,8 @@ describe("README ticket-sale.mjs", () => {
     return join(directory, "tickets.sqlite3")
   }
 
-  function count(database: DatabaseSync, sql: string): number {
-    return Number(database.prepare(sql).get()?.count)
-  }
-
-  function readDatabase<Result>(read: (database: DatabaseSync) => Result): Result {
-    const database = new DatabaseSync(databasePath(), { readOnly: true })
-    try {
-      return read(database)
-    } finally {
-      database.close()
-    }
-  }
-
   function pendingWork(): number {
-    return readDatabase((database) =>
+    return readDatabase(databasePath(), (database) =>
       count(
         database,
         `SELECT
@@ -188,7 +237,7 @@ describe("README ticket-sale.mjs", () => {
   }
 
   function scheduledReminderDeadline(): number {
-    return readDatabase((database) =>
+    return readDatabase(databasePath(), (database) =>
       Number(
         database
           .prepare("SELECT run_at_ms FROM solid_objects_reminders WHERE status = 'scheduled'")
@@ -199,7 +248,7 @@ describe("README ticket-sale.mjs", () => {
 
   function runningReminderSchedulers(): number {
     if (!existsSync(databasePath())) return 0
-    return readDatabase((database) => {
+    return readDatabase(databasePath(), (database) => {
       const tables = count(
         database,
         "SELECT COUNT(*) AS count FROM sqlite_master WHERE name = 'solid_objects_processes'",
