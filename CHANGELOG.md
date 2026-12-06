@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.2 - 2026-12-05
+
 - Documentation only. The README, the agent guide, the category guide, the
   system comparisons, the race-conditions guide, and the Restate, DBOS,
   RivetKit, and Graphile Worker comparison pages no longer carry "when to use"
