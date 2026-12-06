@@ -152,9 +152,10 @@ node ticket-sale.mjs hold
 On the first run, with a new or empty `tickets.sqlite3`, the hold command
 prints two results, one for `ada` and one for `grace`. Exactly one of them is
 `{ held: true, available: 0 }`; the other is `{ held: false, available: 0 }`.
-Either buyer may get the hold. A second run of hold on the same database prints
-`{ held: false, available: 0 }` for both buyers; delete `tickets.sqlite3` to
-start over. The hold runs in the caller; the worker only runs the reminder.
+Either buyer may get the hold. A second run of hold on the same database,
+before the reminder runs, prints `{ held: false, available: 0 }` for both
+buyers; delete `tickets.sqlite3` to start over. The hold runs in the caller;
+the worker only runs the reminder.
 The successful hold stores the seat and its ten-minute expiry together. Stop
 the worker process before the deadline and restart it afterwards; the reminder
 is still in `tickets.sqlite3` and runs when the process returns. After the

@@ -93,7 +93,7 @@ describe("README ticket hold walkthrough", () => {
     )
     expect(text).toContain("Either buyer may get the hold.")
     expect(text).toContain(
-      `A second run of hold on the same database prints \`${losingHold}\` for both buyers`,
+      `A second run of hold on the same database, before the reminder runs, prints \`${losingHold}\` for both buyers`,
     )
     expect(text).toContain("delete `tickets.sqlite3` to start over")
   })
@@ -183,8 +183,28 @@ describe("README ticket-sale.mjs", () => {
     }
   }
 
-  function exitCode(worker: ChildProcess): Promise<number | null> {
-    return new Promise((resolve) => worker.once("exit", resolve))
+  function runningReminderSchedulers(): number {
+    const database = new DatabaseSync(join(directory, "tickets.sqlite3"))
+    try {
+      const row = database
+        .prepare(
+          "SELECT COUNT(*) AS count FROM solid_objects_processes WHERE kind = 'reminder_scheduler' AND shutdown_state = 'running'",
+        )
+        .get()
+      return Number(row?.count)
+    } finally {
+      database.close()
+    }
+  }
+
+  function stopWorker(worker: ChildProcess): Promise<number | null> {
+    const exit = new Promise<number | null>((resolve) => worker.once("exit", resolve))
+    worker.kill("SIGTERM")
+    return exit
+  }
+
+  function sleepUntil(time: number): Promise<void> {
+    return new Promise((resolve) => setTimeout(resolve, Math.max(0, time - Date.now())))
   }
 
   it("prints one winning and one losing hold, then two losing holds on the same database", async () => {
@@ -199,21 +219,31 @@ describe("README ticket-sale.mjs", () => {
     expect(occurrences(secondRun, losingHold)).toBe(2)
   }, 30_000)
 
-  it("runs a stored reminder when the worker starts after the deadline", async () => {
+  it("runs the reminder when a worker stops before the deadline and restarts after it", async () => {
+    const holdMilliseconds = 6_000
     expect(example).toContain(tenMinuteHold)
-    await saveExample(example.replace(tenMinuteHold, "const HOLD_MILLISECONDS = 200"))
+    await saveExample(
+      example.replace(tenMinuteHold, `const HOLD_MILLISECONDS = ${holdMilliseconds}`),
+    )
 
+    const holdStarted = Date.now()
     expect(occurrences(await hold(), winningHold)).toBe(1)
+    const latestDeadline = Date.now() + holdMilliseconds
+
+    const firstWorker = startWorker()
+    await waitFor(() => runningReminderSchedulers() === 1, 15_000)
+    expect(await stopWorker(firstWorker)).toBe(0)
+    expect(Date.now()).toBeLessThan(holdStarted + holdMilliseconds)
+    expect(runningReminderSchedulers()).toBe(0)
     expect(pendingWork()).toBe(1)
-    await new Promise((resolve) => setTimeout(resolve, 300))
+
+    await sleepUntil(latestDeadline + 200)
     expect(occurrences(await hold(), winningHold)).toBe(0)
 
-    const worker = startWorker()
-    const workerExit = exitCode(worker)
+    const secondWorker = startWorker()
     await waitFor(() => pendingWork() === 0, 15_000)
-    worker.kill("SIGTERM")
-    expect(await workerExit).toBe(0)
+    expect(await stopWorker(secondWorker)).toBe(0)
 
     expect(occurrences(await hold(), winningHold)).toBe(1)
-  }, 30_000)
+  }, 60_000)
 })
