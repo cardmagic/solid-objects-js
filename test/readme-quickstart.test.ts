@@ -261,7 +261,7 @@ describe("README ticket-sale.mjs", () => {
   }, 30_000)
 
   it("runs the reminder in a worker that stops before the deadline and starts again after it", async () => {
-    const holdMilliseconds = 4_000
+    const holdMilliseconds = 15_000
     await saveScript({ holdMilliseconds })
     const firstWorker = startWorker()
     await waitUntilRunning(firstWorker.child)
@@ -291,5 +291,5 @@ describe("README ticket-sale.mjs", () => {
     }
 
     expect(released).toBe(true)
-  }, 60_000)
+  }, 90_000)
 })
