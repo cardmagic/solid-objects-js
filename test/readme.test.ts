@@ -113,13 +113,21 @@ describe("README ticket hold walkthrough", () => {
     expect(text).toContain(
       `A second run of hold on the same database, before the reminder runs, prints \`${losingHold}\` for both buyers`,
     )
-    expect(text).toContain("delete `tickets.sqlite3` to start over")
   })
 
-  it("says where the hold and the reminder run", () => {
+  it("tells the reader to stop the worker before deleting the database", () => {
     expect(prose(ticketHold)).toContain(
-      "The hold runs in the caller; the worker only runs the reminder.",
+      "To start over, stop the worker, delete `tickets.sqlite3`, and start the worker again.",
     )
+  })
+
+  it("says that only the reminder needs the worker, which can also run the hold", () => {
+    const text = prose(ticketHold)
+
+    expect(text).toContain(
+      "The hold runs in the caller and does not need the worker. Only the reminder needs the worker. While the worker runs, either process can run the hold.",
+    )
+    expect(text).not.toContain("the worker only runs the reminder")
   })
 
   it("says that a restarted worker runs the reminder and frees the seat", () => {
@@ -290,6 +298,24 @@ describe("README ticket-sale.mjs", () => {
     expect(occurrences(secondRun, winningHold)).toBe(0)
     expect(occurrences(secondRun, losingHold)).toBe(2)
   }, 30_000)
+
+  it("starts over when the worker stops, the database is deleted, and the worker starts again", async () => {
+    await saveExample(example)
+
+    const firstWorker = startWorker()
+    await waitFor(() => runningReminderSchedulers() === 1, 15_000)
+    expect(occurrences(await hold(), winningHold)).toBe(1)
+    expect(await stopWorker(firstWorker)).toBe(0)
+
+    await rm(databasePath())
+
+    const secondWorker = startWorker()
+    await waitFor(() => runningReminderSchedulers() === 1, 15_000)
+    const freshRun = await hold()
+    expect(occurrences(freshRun, winningHold)).toBe(1)
+    expect(occurrences(freshRun, losingHold)).toBe(1)
+    expect(await stopWorker(secondWorker)).toBe(0)
+  }, 60_000)
 
   it("runs the reminder when a worker stops before the deadline and restarts after it", async () => {
     expect(example).toContain(tenMinuteHold)
