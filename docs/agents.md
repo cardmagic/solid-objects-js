@@ -4,32 +4,9 @@ This guide is for a coding agent that evaluates or adds Solid Objects in a
 TypeScript or Node.js application. It gives the facts and steps in a fixed
 order. Each step links to the maintained documentation for more detail.
 
-## 1. Check the fit first
+## 1. Guides
 
-Use Solid Objects only if you can answer yes to most of these questions:
-
-1. Does one identity, such as a room, cart, account, device, or document, own
-   the state?
-2. Must writes for that identity happen one at a time across requests and
-   processes?
-3. Must some work happen later or continue after a process exits?
-4. Is the state a bounded JSON document, not a large relational dataset?
-5. Can the application run `runtime.run(signal)` in at least one process for
-   reminders, effects, and realtime delivery?
-
-Select a simpler tool in these cases:
-
-| Requirement                                    | Use instead                                                                        |
-| ---------------------------------------------- | ---------------------------------------------------------------------------------- |
-| The invariant fits in one request              | A transaction, a constraint, or `SELECT ... FOR UPDATE`                            |
-| CPU-intensive or parallel work                 | `worker_threads` or a worker pool. An actor serializes work                        |
-| Thousands of writes for each second to one key | A counter column, a cache, or Solid Objects Pro, which ships for Node.js and Rails |
-| One atomic change across two actor identities  | One SQL transaction on normal tables                                               |
-| Exactly-once calls to an external API          | Not available from any actor library. Use provider idempotency keys                |
-| Replay of named workflow steps from a step log | A durable execution engine, such as DBOS or Temporal                               |
-
-The full list is in [Choosing Solid Objects](fit.md). The category guide is
-[Virtual actors in TypeScript and Node.js](virtual-actors.md).
+The category guide is [Virtual actors in TypeScript and Node.js](virtual-actors.md).
 
 Problem guides start from a failure and show the fix without an actor first:
 [race conditions](guides/race-conditions.md),
@@ -370,18 +347,6 @@ The [correctness contract](correctness.md) is the source for each guarantee.
 The same `Actor` classes run in a browser module worker. The database is SQLite
 WASM. Persistent state is in the origin private file system (OPFS), so it
 survives a page reload.
-
-Use the browser runtime when one identity in the browser, such as a draft, a
-game, or a form, must keep its state across reloads and tabs. It also fits
-writes that must wait on the device until the network returns. Select a simpler
-tool in these cases:
-
-| Requirement                              | Use instead                                     |
-| ---------------------------------------- | ----------------------------------------------- |
-| A preference or another small value      | `localStorage`                                  |
-| A cache of server responses              | The Cache API or IndexedDB                      |
-| State that must be correct for all users | A server runtime. The user controls the browser |
-| Live updates from a server runtime only  | `solid-objects/browser`, the WebSocket client   |
 
 ### Install
 

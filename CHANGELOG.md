@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Documentation only. The README, the agent guide, the category guide, the
+  system comparisons, the race-conditions guide, and the Restate, DBOS,
+  RivetKit, and Graphile Worker comparison pages no longer carry "when to use"
+  or "choose" sections. The tested examples, guarantees, limits, and API
+  reference are unchanged. No runtime change.
+
 ## 1.2.1 - 2026-12-05
 
 - Message pruning is faster on large tables.

@@ -1,6 +1,6 @@
 # DBOS Transact and Solid Objects: durable checkout and state for each cart on PostgreSQL
 
-DBOS Transact is a TypeScript library that checkpoints workflows and steps in a PostgreSQL system database. It has no object with its own state for each key. Its docs recommend "storing long-lived objects directly in your database" and using partitioned queues for concurrency and order. Solid Objects (the `solid-objects` npm package) gives each key, for example each shopping cart, an actor with an ordered mailbox, durable state, and reminders, in the SQLite, PostgreSQL, or MySQL database that the app already uses. Choose DBOS when the work is a workflow of steps that must not repeat after they complete. Choose Solid Objects when one thing has state that many requests change in order, and that thing must wake up later.
+DBOS Transact is a TypeScript library that checkpoints workflows and steps in a PostgreSQL system database. It has no object with its own state for each key. Its docs recommend "storing long-lived objects directly in your database" and using partitioned queues for concurrency and order. Solid Objects (the `solid-objects` npm package) gives each key, for example each shopping cart, an actor with an ordered mailbox, durable state, and reminders, in the SQLite, PostgreSQL, or MySQL database that the app already uses.
 
 Solid Objects is an independent project. It is not affiliated with DBOS.
 
@@ -33,20 +33,6 @@ Two DBOS pages differ on more than one process. The FAQ says "Conductor is requi
 - With `delaySeconds` on enqueue, the workflow "is initially placed in `DELAYED` status and transitions to `ENQUEUED` after the delay expires" ([DBOS methods reference](https://docs.dbos.dev/typescript/reference/methods)).
 - A partitioned queue with `partitionConcurrency: 1` runs one workflow at a time for each `queuePartitionKey`.
 - In Solid Objects, a message to the actor replaces `send` and `recv`, and a reminder (`this.schedule({ at, key }).operation(input)`) replaces a durable sleep. Solid Objects has no durable wait inside a turn. The turn that stores the reminder ends, so other messages for the same cart run before the reminder runs.
-
-## Choose DBOS when
-
-- The work is a sequence of steps, and a completed step must not run again after a crash.
-- You want a workflow ID as the idempotency key for the whole sequence.
-- You want a workflow dashboard and managed recovery from Conductor.
-- An agent loop waits for days for a person, with `recv` and `setEvent`.
-
-## Choose Solid Objects when
-
-- One thing, such as a cart, has state that many requests change, and the requests must apply in order.
-- The idle timer must move in the same transaction as the state change, for example to release stock after 30 minutes with no activity.
-- You want the state change and its effects and reminders to commit in one SQL transaction.
-- You use SQLite or MySQL, or you do not want DBOS system tables in PostgreSQL.
 
 ## The same terms in each
 
@@ -365,8 +351,6 @@ How it works:
 - [Maintenance and continuity](../maintenance.md) tells you who maintains the project and how a release is made.
 - One first-party application with more than 100,000 users runs it in production. That is a count of users, not a measure of load.
 - The [benchmarks](../benchmarks.md) are development measurements. [Versioning](../versioning.md) states what version 1.0 does not claim.
-
-DBOS has a company, a hosted service, and a longer history. If those matter more than state for each cart, choose DBOS.
 
 **Why Node.js 24.4 or newer?** The SQLite adapter reads integer columns as `BigInt`. Node.js 24.4.0 is the first release that accepts `readBigInts` on the built-in SQLite module. See [support](../support.md).
 

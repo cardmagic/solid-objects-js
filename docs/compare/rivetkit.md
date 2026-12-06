@@ -1,6 +1,6 @@
 # RivetKit actors and Solid Objects: chat rooms with ordered state on PostgreSQL in Node.js
 
-RivetKit is the TypeScript SDK for Rivet Actors: long-lived processes with durable state, queues, realtime connections, and scheduling. A Rivet control plane schedules the actors and stores their state. Solid Objects (the `solid-objects` npm package) gives each key an actor with an ordered mailbox, durable state, and reminders, in the SQLite, PostgreSQL, or MySQL database that the app already uses. It has no control plane. Choose RivetKit when you want built-in WebSocket connections, many actors that keep state in memory, and a platform that runs them for you. Choose Solid Objects when each change must commit to your own SQL database with its follow-up work, in order, without a new service to operate.
+RivetKit is the TypeScript SDK for Rivet Actors: long-lived processes with durable state, queues, realtime connections, and scheduling. A Rivet control plane schedules the actors and stores their state. Solid Objects (the `solid-objects` npm package) gives each key an actor with an ordered mailbox, durable state, and reminders, in the SQLite, PostgreSQL, or MySQL database that the app already uses. It has no control plane.
 
 Solid Objects is an independent project. It is not affiliated with Rivet.
 
@@ -20,21 +20,6 @@ Solid Objects is an independent project. It is not affiliated with Rivet.
 | Licence                 | Apache-2.0. The FoundationDB storage backend "requires an enterprise license"                                                                                                                        | MIT. The optional Solid Objects Pro package is commercial                                       |
 
 The RivetKit facts come from the [Rivet documentation](https://rivet.dev/docs/) (checked October 15, 2026).
-
-## Choose RivetKit when
-
-- You want realtime WebSocket connections to each actor, built in.
-- You want state in memory with fast access, and a throttled save is acceptable.
-- You want a per-actor SQLite database, or you want Rivet to run the actors for you.
-- You expect very many active actors and can use the storage backend that suits that scale.
-
-## Choose Solid Objects when
-
-- Each change must be saved before the call returns, together with its effects and reminders.
-- Changes to one key must apply in order without a separate queue loop.
-- A failed change must hold its place and run again.
-- You do not want to depend on a control plane, self-hosted or on Rivet Cloud.
-- You want the state in the SQL database that you already back up and query.
 
 ## The same terms in each
 

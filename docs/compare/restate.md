@@ -1,6 +1,6 @@
 # Restate virtual objects and Solid Objects: state and delayed calls for each key in TypeScript
 
-Restate is a durable execution runtime. A Restate virtual object keeps state for each key, runs one write handler at a time for each key, and records each step in a journal on the Restate server. Solid Objects (the `solid-objects` npm package) gives each key an actor with an ordered mailbox, durable state, and reminders, stored in the SQLite, PostgreSQL, or MySQL database that the app already uses. It needs no separate server. Choose Restate when you want a journal of every step and you can run the Restate server or use Restate Cloud. Choose Solid Objects when you want the state and the order in your own SQL database, with no new server to operate.
+Restate is a durable execution runtime. A Restate virtual object keeps state for each key, runs one write handler at a time for each key, and records each step in a journal on the Restate server. Solid Objects (the `solid-objects` npm package) gives each key an actor with an ordered mailbox, durable state, and reminders, stored in the SQLite, PostgreSQL, or MySQL database that the app already uses. It needs no separate server.
 
 Solid Objects is an independent project. It is not affiliated with Restate.
 
@@ -28,20 +28,6 @@ Restate names two ways to schedule work later in TypeScript. You can send a dela
 - "If you sleep in an exclusive handler in a Virtual Object, all other calls to this object will be queued."
 - The SDK pages, the TypeScript pages included, call this a delayed message. Some operations pages, such as versioning and managing invocations, call it a delayed call.
 - In Solid Objects, `this.schedule({ at, key }).operation(input)` stores a reminder in the same SQL transaction as the turn. The turn ends at once, so other messages do not wait. One operation and key hold one alarm, and you can [cancel a reminder](../api.md#cancelling-a-reminder).
-
-## Choose Restate when
-
-- You want a journal of each step, so that a retry resumes after the last completed step.
-- You can run the Restate server, or you can use Restate Cloud.
-- You want workflows, service calls, and virtual objects in one runtime.
-- You use an agent framework that Restate integrates with in TypeScript, such as the Vercel AI SDK.
-
-## Choose Solid Objects when
-
-- You want the state and the mailbox in the SQL database that you already operate, back up, and query.
-- You do not want to run another server.
-- You want a state change and its effects, reminders, and broadcasts to commit in one SQL transaction.
-- You also have a Rails app. The `solid_objects` gem has the same model.
 
 ## The same terms in each
 
@@ -265,8 +251,6 @@ A model call can run again after a crash, because effects run at least once. If 
 - [Maintenance and continuity](../maintenance.md) tells you who maintains the project and how a release is made.
 - One first-party application with more than 100,000 users runs it in production. That is a count of users, not a measure of load.
 - The [benchmarks](../benchmarks.md) are development measurements. [Versioning](../versioning.md) states what version 1.0 does not claim.
-
-Restate reached 1.0 in June 2024. If a longer history matters more than keeping the state in your own database, choose Restate.
 
 **Why Node.js 24.4 or newer?** The SQLite adapter reads integer columns as `BigInt`. Node.js 24.4.0 is the first release that accepts `readBigInts` on the built-in SQLite module. See [support](../support.md).
 
