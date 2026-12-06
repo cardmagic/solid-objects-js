@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- The README now has a quickstart that starts from an empty directory.
+  Installation creates a package with `npm init -y`, sets `type` to `module`,
+  and installs `solid-objects@1.2.1`. The expiring ticket hold example now
+  gives the output of `node ticket-sale.mjs hold`: on a new `tickets.sqlite3`,
+  one buyer gets `{ held: true, available: 0 }` and the other gets
+  `{ held: false, available: 0 }`. The README no longer starts with
+  `npx solid-objects quickstart`. The command still works. Documentation only.
+  No runtime change.
+
 ## 1.2.2 - 2026-12-05
 
 - Documentation only. The README, the agent guide, the category guide, the
