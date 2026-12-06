@@ -125,7 +125,7 @@ describe("README ticket hold walkthrough", () => {
     const text = prose(ticketHold)
 
     expect(text).toContain(
-      "The hold runs in the caller and does not need the worker. Only the reminder needs the worker. While the worker runs, either process can run the hold.",
+      "The hold runs in the caller when no worker runs, so the hold does not need the worker. Only the reminder needs the worker. A running worker can also run the hold, and the caller still prints the result.",
     )
     expect(text).not.toContain("the worker only runs the reminder")
   })

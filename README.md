@@ -157,12 +157,13 @@ before the reminder runs, prints `{ held: false, available: 0 }` for both
 buyers. To start over, stop the worker, delete `tickets.sqlite3`, and start
 the worker again.
 
-The hold runs in the caller and does not need the worker. Only the reminder
-needs the worker. While the worker runs, either process can run the hold.
-The successful hold stores the seat and its ten-minute expiry together. Stop
-the worker process before the deadline and restart it afterwards; the reminder
-is still in `tickets.sqlite3` and runs when the process returns. After the
-reminder runs, available is `1` again.
+The hold runs in the caller when no worker runs, so the hold does not need the
+worker. Only the reminder needs the worker. A running worker can also run the
+hold, and the caller still prints the result. The successful hold stores the
+seat and its ten-minute expiry together. Stop the worker process before the
+deadline and restart it afterwards; the reminder is still in `tickets.sqlite3`
+and runs when the process returns. After the reminder runs, available is `1`
+again.
 
 The authorization callbacks above are for this local example only. Production
 policies must bind actor IDs and operations to the authenticated user or tenant.
