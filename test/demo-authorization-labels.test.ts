@@ -256,6 +256,11 @@ describe("demo label placement in Markdown", () => {
 const browserTypePolicies = [
   { documentation: "docs/agents.md", policy: "allowNoteDrafts" },
   { documentation: "docs/guides/offline-first.md", policy: "allowInspections" },
+  { documentation: "examples/browser/draft-worker.js", policy: "allowNoteDrafts" },
+  {
+    documentation: "examples/guides/offline-first/inspection-worker.js",
+    policy: "allowInspections",
+  },
 ]
 
 describe("browser policies that check only the actor type", () => {
@@ -263,12 +268,14 @@ describe("browser policies that check only the actor type", () => {
     it(`${documentation} limits ${policy} to the browser user and asks for an actor binding`, () => {
       const lines = readFileSync(join(repositoryRoot, documentation), "utf8").split("\n")
       const definition = lines.findIndex((line) => line.startsWith(`const ${policy} = `))
-      const caveat = paragraphAfter(lines, definition)
+      const caveat = documentation.endsWith(".md")
+        ? paragraphAfter(lines, definition)
+        : commentAbove(lines, definition, new Set())
 
       expect(definition).toBeGreaterThan(-1)
       expect(caveat).toMatch(/only the actor type/)
-      expect(caveat).toMatch(/same browser user/)
-      expect(caveat).toMatch(/bind the actor ID to the authenticated principal/)
+      expect(caveat).toMatch(/(?:same|one) browser user/)
+      expect(caveat).toMatch(/bind the actor ID to the authenticated principal/i)
     })
   }
 })

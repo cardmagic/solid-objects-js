@@ -60,6 +60,9 @@ class Inspection extends Actor {
   }
 }
 
+// Checks only the actor type: acceptable only because the page and its local database belong to
+// one browser user. Bind the actor ID to the authenticated principal before the app accepts actor
+// IDs from another caller.
 const allowInspections = ({ actorType }) => actorType === "Inspection"
 
 const runtime = configure({
