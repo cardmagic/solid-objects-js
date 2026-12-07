@@ -238,15 +238,15 @@ async function waitForFile(path: string): Promise<void> {
 The recipe changes two timing settings. Production values differ: keep the
 defaults, or size the lease for your slowest handler and database call.
 
-| Setting                                | Recipe    | Default  | Why                                                                                              |
-| -------------------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------ |
-| `singleOwner`                          | `false`   | `false`  | It must stay off. With `singleOwner: true`, the second `run()` fails with `SingleOwnerConflict`. |
-| `leaseDurationMilliseconds`            | `500`     | `30_000` | The second process takes over in less than a second, not after 30 seconds.                       |
-| `leaseRenewalIntervalMilliseconds`     | `100`     | `10_000` | It must be shorter than the lease. A stall longer than 400 ms in a live process ends its turn.   |
-| `processHeartbeatIntervalMilliseconds` | unchanged | `15_000` | The pause is shorter than the alive threshold, so the takeover comes from lease expiry alone.    |
-| `processAliveThresholdMilliseconds`    | unchanged | `60_000` | A shorter threshold lets stale-process cleanup release the claim, which is a different path.     |
-| `sqlite({ timeoutMilliseconds })`      | unchanged | `5_000`  | The lock check below makes sure that no lock wait comes from the paused process.                 |
-| `sqlite({ lockRetryAttempts })`        | unchanged | `10`     | The same lock check makes the default retries sufficient.                                        |
+| Setting                                | Recipe    | Default  | Why                                                                                               |
+| -------------------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------- |
+| `singleOwner`                          | `false`   | `false`  | It must stay off. With `singleOwner: true`, the second `run()` fails with `SingleOwnerConflict`.  |
+| `leaseDurationMilliseconds`            | `500`     | `30_000` | The second process takes over in less than a second, not after 30 seconds.                        |
+| `leaseRenewalIntervalMilliseconds`     | `100`     | `10_000` | It must be shorter than the lease. A stall longer than 400 ms in a live process can end its turn. |
+| `processHeartbeatIntervalMilliseconds` | unchanged | `15_000` | The pause is shorter than the alive threshold, so the takeover comes from lease expiry alone.     |
+| `processAliveThresholdMilliseconds`    | unchanged | `60_000` | A shorter threshold lets stale-process cleanup release the claim, which is a different path.      |
+| `sqlite({ timeoutMilliseconds })`      | unchanged | `5_000`  | The lock check below makes sure that no lock wait comes from the paused process.                  |
+| `sqlite({ lockRetryAttempts })`        | unchanged | `10`     | The same lock check makes the default retries sufficient.                                         |
 
 The recipe allows every message and query. Keep the authorization policies of
 your application.
