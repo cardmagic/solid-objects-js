@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- New recipe: [Prove fencing with two processes](docs/correctness.md#prove-fencing-with-two-processes).
+  Two processes call `runtime.run(signal)` on one SQLite file. The recipe
+  pauses the first process past its lease, lets the second take over, and
+  resumes the first. The late turn emits `solid_objects.activation.lost`, and
+  each message applies once. Run it with `pnpm run test:fencing`, or copy
+  `examples/fencing/process.ts` and `examples/fencing/demo.ts` for your own
+  actor. The recipe lists each setting it changes, keeps `singleOwner: false`,
+  and proves SQLite behavior only. No runtime change.
 - Documentation only. The README now starts from an empty directory:
   `mkdir ticket-demo && cd ticket-demo`, `npm init -y`,
   `npm pkg set type=module`, and `npm install solid-objects@1.2.2`. The first

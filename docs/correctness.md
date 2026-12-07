@@ -18,6 +18,8 @@
   does not upgrade a shared lock and the enqueue does not deadlock.
 - A retryable failure rolls state and staged intents back and blocks later work.
 - A stale activation may finish JavaScript but cannot commit.
+  [Prove fencing with two processes](#prove-fencing-with-two-processes) shows
+  this with two `runtime.run(signal)` processes on one SQLite file.
 - Effects can execute more than once and must deduplicate by their stable id.
 - Destruction creates an incarnation boundary; old leases cannot address a
   recreated actor. A caller authorized before destruction receives
@@ -115,6 +117,166 @@ The guarantee has these limits:
   example after an actor setup failure, the role retries after 1 ms and then
   doubles the wait up to its polling interval. Stuck work is then retried at
   the polling interval, as it is without the option.
+
+## Prove fencing with two processes
+
+This recipe proves the stale-activation rule on one SQLite file. Two processes
+call `runtime.run(signal)` on the same file, as during a deploy overlap or with
+more than one worker process. Copy the recipe, put your own actor in place of
+`FencedLedger`, and keep the assertions.
+
+Run it from a clone of this repository:
+
+```sh
+pnpm install
+pnpm run test:fencing
+```
+
+The command builds the package and runs
+[`examples/fencing/demo.ts`](../examples/fencing/demo.ts). The script asserts
+the results and prints them as JSON. The default SQLite CI job runs the same
+script in `test/fencing-recipe.test.ts`.
+
+### Steps
+
+1. The script creates a temporary SQLite file and calls `runtime.install()`. It
+   sends two messages to one `FencedLedger` actor: `first`, then `second`.
+2. The script starts the first process. The process calls `runtime.run(signal)`
+   and claims `first`. On attempt 1, the handler waits for a gate file, so the
+   turn stays open.
+3. The script pauses the first process with `SIGSTOP`. A paused process does
+   not renew its lease and does not write its heartbeat. A slow handler is not
+   the same, because the runtime renews the lease while the process runs.
+4. The script starts the second process, which also calls `runtime.run(signal)`.
+   When the lease of the first process expires, the second process claims
+   `first` as attempt 2 and `second` as attempt 1. It commits both.
+5. The script opens the gate and resumes the first process with `SIGCONT`. The
+   handler finishes, but the turn cannot commit. The worker catches
+   `LostActivation` and emits `solid_objects.activation.lost`. The lease
+   renewal or the commit fence rejects the turn, and both discard its state.
+6. The script stops both processes with `SIGTERM` and an `AbortController`. It
+   reads the actor state and the two message outcomes, calls `runtime.close()`,
+   and deletes the temporary directory.
+
+The script asserts these results:
+
+- The first process emits `solid_objects.activation.lost` once for `first`. It
+  completes no message.
+- The second process completes both messages.
+- The actor state is `entries: ["first", "second"]`, and `writer` is the
+  process ID of the second process. A late commit from the first process would
+  leave `entries: ["first"]` and its own process ID.
+- `first` is `completed` after 2 attempts, and `second` is `completed` after 1
+  attempt. Each entry occurs once, so each message applied once.
+
+Each process runs this script. The first argument is the SQLite file:
+
+```typescript
+import { createRuntime } from "solid-objects"
+import { sqlite } from "solid-objects/database/sqlite"
+import { FencedLedger } from "./ledger.ts"
+
+const databasePath = process.argv[2]
+if (!databasePath) throw new TypeError("pass the SQLite file path as the first argument")
+
+const runtime = createRuntime({
+  database: sqlite({ path: databasePath }),
+  singleOwner: false,
+  leaseDurationMilliseconds: 500,
+  leaseRenewalIntervalMilliseconds: 100,
+  authorizeMessage: () => true,
+  authorizeQuery: () => true,
+  instrumentation: ({ name, attributes }) => {
+    if (process.connected) process.send?.({ name, attributes })
+  },
+})
+runtime.register(FencedLedger)
+await runtime.install()
+
+const controller = new AbortController()
+process.once("SIGTERM", () => controller.abort())
+process.once("disconnect", () => controller.abort())
+await runtime.run(controller.signal)
+await runtime.close()
+if (process.connected) process.disconnect?.()
+```
+
+The actor holds attempt 1 of a message that carries a gate path:
+
+```typescript
+import { access } from "node:fs/promises"
+import { Actor } from "solid-objects"
+
+export class FencedLedger extends Actor {
+  static override readonly actorType = "FencedLedger"
+
+  entries: string[] = []
+  writer: number | null = null
+
+  async record({ entry, gate }: { entry: string; gate?: string }): Promise<number> {
+    if (gate && this.currentMessage?.attempt === 1) await waitForFile(gate)
+    this.entries = [...this.entries, entry]
+    this.writer = process.pid
+    return this.entries.length
+  }
+}
+
+async function waitForFile(path: string): Promise<void> {
+  for (;;) {
+    try {
+      await access(path)
+      return
+    } catch {
+      await new Promise((resolve) => setTimeout(resolve, 10))
+    }
+  }
+}
+```
+
+### Settings
+
+The recipe changes two timing settings. Production values differ: keep the
+defaults, or size the lease for your slowest handler and database call.
+
+| Setting                                | Recipe    | Default  | Why                                                                                              |
+| -------------------------------------- | --------- | -------- | ------------------------------------------------------------------------------------------------ |
+| `singleOwner`                          | `false`   | `false`  | It must stay off. With `singleOwner: true`, the second `run()` fails with `SingleOwnerConflict`. |
+| `leaseDurationMilliseconds`            | `500`     | `30_000` | The second process takes over in less than a second, not after 30 seconds.                       |
+| `leaseRenewalIntervalMilliseconds`     | `100`     | `10_000` | It must be shorter than the lease. A stall longer than 400 ms in a live process ends its turn.   |
+| `processHeartbeatIntervalMilliseconds` | unchanged | `15_000` | The pause is shorter than the alive threshold, so the takeover comes from lease expiry alone.    |
+| `processAliveThresholdMilliseconds`    | unchanged | `60_000` | A shorter threshold lets stale-process cleanup release the claim, which is a different path.     |
+| `sqlite({ timeoutMilliseconds })`      | unchanged | `5_000`  | The lock check below makes sure that no lock wait comes from the paused process.                 |
+| `sqlite({ lockRetryAttempts })`        | unchanged | `10`     | The same lock check makes the default retries sufficient.                                        |
+
+The recipe allows every message and query. Keep the authorization policies of
+your application.
+
+A process that stops inside a SQLite write transaction keeps the write lock.
+Then no other process can write, and the recipe proves nothing. After each
+pause, the script opens the file with `node:sqlite` and runs `BEGIN IMMEDIATE`
+with no busy timeout, then `ROLLBACK`. If the lock is held, the script resumes
+the process and pauses it again, at most 50 times. It reads the process state
+with `ps` to make sure that the pause took effect.
+
+The scenario has no fixed sleep. Each wait stops after 10 seconds with an error
+that names the step. The script stops both processes and deletes the temporary
+directory on success and on failure.
+
+### What the recipe proves
+
+- It proves fencing on SQLite: after a takeover, a process that lost its lease
+  cannot commit, and each message applies once.
+- It does not prove the same timing on PostgreSQL or MySQL. Those adapters have
+  their own lock waits and deadlines.
+- It does not prove that external work runs once. The fence protects only the
+  Solid Objects commit. See [Limitations and non-goals](#limitations-and-non-goals).
+- `SIGSTOP` and `ps` exist on Linux and macOS, not on Windows.
+
+The recipe uses only public behavior: `createRuntime`, `sqlite()`,
+`runtime.install()`, `runtime.run(signal)`, `AbortController`,
+`runtime.close()`, the `instrumentation` callback, `snapshot()`, and
+`outcome()`. The lock check reads the SQLite file directly and uses no
+internal Solid Objects interface.
 
 ## Limitations and non-goals
 

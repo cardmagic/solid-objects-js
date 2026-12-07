@@ -310,7 +310,10 @@ Do these checks before you report that the work is complete:
 
 The repository runs the same proofs. `pnpm run test:recovery` stops a worker
 process and recovers its work. `pnpm run test:at-least-once` shows a repeated
-effect and its deduplication.
+effect and its deduplication. `pnpm run test:fencing` pauses one of two
+`runtime.run(signal)` processes past its lease and shows that its late commit
+fails. To run that proof for your own actor, see
+[Prove fencing with two processes](correctness.md#prove-fencing-with-two-processes).
 
 ## 10. Troubleshooting
 

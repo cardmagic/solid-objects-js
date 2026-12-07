@@ -68,6 +68,16 @@ const embeddedExamples = [
     language: "javascript",
   },
   {
+    documentation: "docs/correctness.md",
+    example: "examples/fencing/process.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/correctness.md",
+    example: "examples/fencing/ledger.ts",
+    language: "typescript",
+  },
+  {
     documentation: "docs/guides/race-conditions.md",
     example: "examples/guides/race-conditions/seat-inventory.ts",
     language: "typescript",
