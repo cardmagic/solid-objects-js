@@ -122,21 +122,18 @@ function paragraphBefore(lines: readonly string[], index: number): string {
   return paragraph.join(" ")
 }
 
-function proseAfter(lines: readonly string[], index: number): string {
+function paragraphAfter(lines: readonly string[], index: number): string {
   let cursor = index + 1
   while (cursor < lines.length && !fence.test(lines[cursor] ?? "")) cursor += 1
   cursor += 1
-  const prose: string[] = []
-  let insideCode = false
-  for (; cursor < lines.length && !heading.test(lines[cursor] ?? ""); cursor += 1) {
+  while (cursor < lines.length && (lines[cursor] ?? "").trim() === "") cursor += 1
+  const paragraph: string[] = []
+  for (; cursor < lines.length; cursor += 1) {
     const line = lines[cursor] ?? ""
-    if (fence.test(line)) {
-      insideCode = !insideCode
-      continue
-    }
-    if (!insideCode) prose.push(line)
+    if (line.trim() === "" || fence.test(line) || heading.test(line)) break
+    paragraph.push(line)
   }
-  return prose.join(" ")
+  return paragraph.join(" ")
 }
 
 function isLabeled(
@@ -147,7 +144,7 @@ function isLabeled(
 ): boolean {
   if (isDemoLabel(commentAbove(lines, index, allowAll))) return true
   if (!path.endsWith(".md")) return false
-  return isDemoLabel(paragraphBefore(lines, index)) || isDemoLabel(proseAfter(lines, index))
+  return isDemoLabel(paragraphBefore(lines, index)) || isDemoLabel(paragraphAfter(lines, index))
 }
 
 function allowAllSites(): AllowAllSite[] {
@@ -222,6 +219,58 @@ describe("allow-all callback detector", () => {
 
     expect(detectedLines(source)).toEqual([])
   })
+})
+
+function unlabeledLines(path: string, source: string): number[] {
+  const lines = source.split("\n")
+  const allowAll = allowAllLines(lines)
+  return [...allowAll]
+    .filter((index) => !isLabeled(path, lines, index, allowAll))
+    .map((index) => index + 1)
+}
+
+describe("demo label placement in Markdown", () => {
+  const snippet = ["```javascript", "configure({ authorizeMessage: () => true })", "```"]
+
+  it("accepts a demo label in the first paragraph after the code block", () => {
+    const source = ["## Demo", "", ...snippet, "", "These callbacks are for a local demo only."]
+
+    expect(unlabeledLines("demo.md", source.join("\n"))).toEqual([])
+  })
+
+  it("rejects a demo label that comes after a later paragraph", () => {
+    const source = [
+      "## Demo",
+      "",
+      ...snippet,
+      "",
+      "Run the demo.",
+      "",
+      "These callbacks are for a local demo only.",
+    ]
+
+    expect(unlabeledLines("demo.md", source.join("\n"))).toEqual([4])
+  })
+})
+
+const browserTypePolicies = [
+  { documentation: "docs/agents.md", policy: "allowNoteDrafts" },
+  { documentation: "docs/guides/offline-first.md", policy: "allowInspections" },
+]
+
+describe("browser policies that check only the actor type", () => {
+  for (const { documentation, policy } of browserTypePolicies) {
+    it(`${documentation} limits ${policy} to the browser user and asks for an actor binding`, () => {
+      const lines = readFileSync(join(repositoryRoot, documentation), "utf8").split("\n")
+      const definition = lines.findIndex((line) => line.startsWith(`const ${policy} = `))
+      const caveat = paragraphAfter(lines, definition)
+
+      expect(definition).toBeGreaterThan(-1)
+      expect(caveat).toMatch(/only the actor type/)
+      expect(caveat).toMatch(/same browser user/)
+      expect(caveat).toMatch(/bind the actor ID to the authenticated principal/)
+    })
+  }
 })
 
 describe("allow-all authorization callbacks in README.md, docs, and examples", () => {

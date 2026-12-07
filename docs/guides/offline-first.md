@@ -103,6 +103,11 @@ self.onmessage = async (event) => {
 }
 ```
 
+`allowInspections` checks only the actor type. This is acceptable here only because the
+page, the worker, and the local database belong to the same browser user. Before
+the app accepts actor IDs from another caller, bind the actor ID to the
+authenticated principal, as [Authorization](../authorization.md) shows.
+
 The runtime runs in a module worker and imports its APIs from `solid-objects/browser/host`. Each inspection has one `Inspection` actor identity. Its `findings` field holds the local state.
 
 The `sharedSqliteWasm` adapter stores that state in OPFS and shares one database between tabs. One tab holds the database. Other tabs send their SQL to that tab. Another tab takes over when the holder tab closes.

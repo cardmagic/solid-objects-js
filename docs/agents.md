@@ -424,6 +424,11 @@ self.onmessage = async (event) => {
 }
 ```
 
+`allowNoteDrafts` checks only the actor type. This is acceptable here only because the
+page, the worker, and the local database belong to the same browser user. Before
+the app accepts actor IDs from another caller, bind the actor ID to the
+authenticated principal, as [Authorization](authorization.md) shows.
+
 The page sends messages to the worker. It does not hold actor references:
 
 ```javascript

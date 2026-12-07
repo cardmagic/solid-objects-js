@@ -9,9 +9,12 @@
   the grant of that principal, so it denies the actor of a different tenant.
   Each example in the README, `docs/`, and `examples/` that allows every call
   now says next to it that it is for a local demo only. It also says to replace
-  the callbacks before the app accepts actor IDs from a caller. The callbacks
-  allow the same calls as before, and the default policies still deny every
-  call. No runtime change.
+  the callbacks before the app accepts actor IDs from a caller. The agent guide
+  and the offline-first guide now say that the browser policies
+  `allowNoteDrafts` and `allowInspections` check only the actor type, which is
+  acceptable only because the page and its local database belong to one
+  browser user. The callbacks allow the same calls as before, and the default
+  policies still deny every call. No runtime change.
 - Documentation only. The README now starts from an empty directory:
   `mkdir ticket-demo && cd ticket-demo`, `npm init -y`,
   `npm pkg set type=module`, and `npm install solid-objects@1.2.2`. The first
