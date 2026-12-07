@@ -10,6 +10,19 @@
   `examples/fencing` directory for your own actor. The recipe lists each
   setting it changes, keeps `singleOwner: false`, and proves SQLite behavior
   only. No runtime change.
+- Documentation only. `docs/authorization.md` now has a worked policy for a
+  service or background-job caller. The `authorizeService` example gets a
+  principal object through `.with({ authorizationContext: principal })`. It
+  allows a call only when the actor type, the actor ID, and the operation match
+  the grant of that principal, so it denies the actor of a different tenant.
+  Each example in the README, `docs/`, and `examples/` that allows every call
+  now says next to it that it is for a local demo only. It also says to replace
+  the callbacks before the app accepts actor IDs from a caller. The agent guide
+  and the offline-first guide now say that the browser policies
+  `allowNoteDrafts` and `allowInspections` check only the actor type, which is
+  acceptable only because the page and its local database belong to one
+  browser user. The callbacks allow the same calls as before, and the default
+  policies still deny every call. No runtime change.
 - Documentation only. The README now starts from an empty directory:
   `mkdir ticket-demo && cd ticket-demo`, `npm init -y`,
   `npm pkg set type=module`, and `npm install solid-objects@1.2.2`. The first
@@ -19,6 +32,21 @@
   `{ held: false, available: 0 }`. The README no longer points to
   `npx solid-objects quickstart`. The command still works as before. No
   runtime change.
+- Documentation only. The README no longer lists a catalog of uses. The
+  `Good uses` section now has three entries: concurrency, crash recovery, and
+  fencing. Each entry links to a proof that CI runs: the race-conditions guide
+  and its test, and `proveCrashRecovery` and `proveFencing` in
+  `examples/failure-recovery/demo.ts`, which `pnpm run test:recovery` runs. No
+  runtime change.
+
+- Documentation only. The new page `docs/database-schema.md` lists every table
+  that `runtime.install()` creates, with its columns, constraints, and indexes.
+  It says which tables an actor owns through `ON DELETE CASCADE` to
+  `instances`, and which tables it does not own: `schema_migrations`,
+  `processes`, `administration_events`, and `redrives`. It describes
+  `instances.completed_idempotency_keys`, `reminders.last_run_at_ms`, and the
+  `latest`, `all`, and `skip` values of `missed_policy`. The README "Read more"
+  list links to it. No runtime or schema change.
 
 ## 1.2.2 - 2026-12-05
 

@@ -77,6 +77,8 @@ export class TicketSale extends Actor {
 
 const runtime = configure({
   database: sqlite({ path: process.env.TICKET_DATABASE ?? "tickets.sqlite3" }),
+  // Local demo only: these callbacks allow every call, so replace them before the app
+  // accepts actor IDs from a caller.
   authorizeMessage: () => true,
   authorizeQuery: () => true,
 })
