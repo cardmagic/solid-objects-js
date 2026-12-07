@@ -24,6 +24,12 @@
   `{ held: false, available: 0 }`. The README no longer points to
   `npx solid-objects quickstart`. The command still works as before. No
   runtime change.
+- Documentation only. The README no longer lists a catalog of uses. The
+  `Good uses` section now has three entries: concurrency, crash recovery, and
+  fencing. Each entry links to a proof that CI runs: the race-conditions guide
+  and its test, and `proveCrashRecovery` and `proveFencing` in
+  `examples/failure-recovery/demo.ts`, which `pnpm run test:recovery` runs. No
+  runtime change.
 
 - Documentation only. The new page `docs/database-schema.md` lists every table
   that `runtime.install()` creates, with its columns, constraints, and indexes.
