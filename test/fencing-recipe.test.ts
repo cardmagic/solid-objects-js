@@ -74,7 +74,7 @@ it("rejects the late commit of a paused runtime.run() process", { timeout: 60_00
 })
 
 function processesUsing(path: string): string[] {
-  return execFileSync("ps", ["-ax", "-o", "command="], { encoding: "utf8" })
+  return execFileSync("ps", ["-ax", "-ww", "-o", "command="], { encoding: "utf8" })
     .split("\n")
     .filter((command) => command.includes(path))
 }
