@@ -135,7 +135,8 @@ For more setup, use one of these guides:
 
 This table compares coordination models for a Node.js application. It does
 not rank the projects. Facts about other projects were checked on
-October 7, 2026, against the sources in [System comparisons](comparisons.md).
+October 7, 2026, except the Cloudflare Durable Objects row, checked on
+December 7, 2026, against the sources in [System comparisons](comparisons.md).
 
 | Approach                                   | Unit of order                    | Durable state                                     | Delayed work                                         | Extra service                                                                                            |
 | ------------------------------------------ | -------------------------------- | ------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
