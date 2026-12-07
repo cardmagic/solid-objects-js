@@ -4,8 +4,30 @@ import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
 const repositoryRoot = fileURLToPath(new URL("..", import.meta.url))
-const allowAllCallback =
-  /\bauthorize(?:Message|Query|Administration|Destroy|Subscription)\s*:\s*(?:async\s*)?(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*(?:true\b|\{\s*return\s+true\b)/
+const callbackName = String.raw`authorize(?:Message|Query|Administration|Destroy|Subscription)`
+const identifier = String.raw`[A-Za-z_$][\w$]*`
+const returnType = String.raw`(?:\s*:\s*[^{=\n]+)?`
+const trueValue = String.raw`(?:true(?![\w$])|Promise\.resolve\(\s*true\s*\))`
+const returnsTrue = String.raw`\{\s*return\s+${trueValue}`
+const arrowToTrue = String.raw`(?:async\s*)?(?:\([^)]*\)|${identifier})${returnType}\s*=>\s*(?:${trueValue}|${returnsTrue})`
+const functionToTrue = String.raw`(?:async\s+)?function\s*(?:${identifier})?\s*\([^)]*\)${returnType}\s*${returnsTrue}`
+const inlineAllowAll = new RegExp(
+  String.raw`^[^\n]*\b${callbackName}\s*:\s*(?:${arrowToTrue}|${functionToTrue})`,
+)
+const methodAllowAll = new RegExp(
+  String.raw`^[^\n]*\b${callbackName}\s*\([^)]*\)${returnType}\s*${returnsTrue}`,
+)
+const namedAllowAll = [
+  new RegExp(
+    String.raw`^\s*(?:export\s+)?(?:const|let|var)\s+(${identifier})(?:\s*:\s*[^=\n]+)?\s*=\s*(?:${arrowToTrue}|${functionToTrue})`,
+  ),
+  new RegExp(
+    String.raw`^\s*(?:export\s+)?(?:async\s+)?function\s+(${identifier})\s*\([^)]*\)${returnType}\s*${returnsTrue}`,
+  ),
+]
+const namedCallback = new RegExp(String.raw`\b${callbackName}\s*:\s*(${identifier})\s*(?:[,}]|$)`)
+const shorthandCallback = new RegExp(String.raw`^\s*(${callbackName})\s*,?\s*$`)
+const lookaheadLines = 4
 const fence = /^\s*```/
 const heading = /^#{1,6}\s/
 const comment = /^\s*(?:\/\/|\/\*|\*)/
@@ -44,9 +66,41 @@ function isDemoLabel(text: string): boolean {
     )
 }
 
-function commentAbove(lines: readonly string[], index: number): string {
+function textFrom(lines: readonly string[], index: number): string {
+  return lines.slice(index, index + lookaheadLines).join("\n")
+}
+
+function allowAllNames(lines: readonly string[]): ReadonlySet<string> {
+  return new Set(
+    lines.flatMap((_line, index) =>
+      namedAllowAll.flatMap((pattern) => pattern.exec(textFrom(lines, index))?.[1] ?? []),
+    ),
+  )
+}
+
+function namesAllowAll(line: string, names: ReadonlySet<string>): boolean {
+  const name = namedCallback.exec(line)?.[1] ?? shorthandCallback.exec(line)?.[1]
+  return name !== undefined && names.has(name)
+}
+
+function allowAllLines(lines: readonly string[]): ReadonlySet<number> {
+  const names = allowAllNames(lines)
+  return new Set(
+    lines.flatMap((line, index) => {
+      const text = textFrom(lines, index)
+      if (inlineAllowAll.test(text) || methodAllowAll.test(text)) return [index]
+      return namesAllowAll(line, names) ? [index] : []
+    }),
+  )
+}
+
+function commentAbove(
+  lines: readonly string[],
+  index: number,
+  allowAll: ReadonlySet<number>,
+): string {
   let cursor = index - 1
-  while (cursor >= 0 && allowAllCallback.test(lines[cursor] ?? "")) cursor -= 1
+  while (cursor >= 0 && allowAll.has(cursor)) cursor -= 1
   const commentLines: string[] = []
   while (cursor >= 0 && comment.test(lines[cursor] ?? "")) {
     commentLines.unshift(lines[cursor] ?? "")
@@ -85,8 +139,13 @@ function proseAfter(lines: readonly string[], index: number): string {
   return prose.join(" ")
 }
 
-function isLabeled(path: string, lines: readonly string[], index: number): boolean {
-  if (isDemoLabel(commentAbove(lines, index))) return true
+function isLabeled(
+  path: string,
+  lines: readonly string[],
+  index: number,
+  allowAll: ReadonlySet<number>,
+): boolean {
+  if (isDemoLabel(commentAbove(lines, index, allowAll))) return true
   if (!path.endsWith(".md")) return false
   return isDemoLabel(paragraphBefore(lines, index)) || isDemoLabel(proseAfter(lines, index))
 }
@@ -94,13 +153,76 @@ function isLabeled(path: string, lines: readonly string[], index: number): boole
 function allowAllSites(): AllowAllSite[] {
   return scannedPaths().flatMap((path) => {
     const lines = readFileSync(join(repositoryRoot, path), "utf8").split("\n")
-    return lines.flatMap((line, index) =>
-      allowAllCallback.test(line)
-        ? [{ path, line: index + 1, labeled: isLabeled(path, lines, index) }]
-        : [],
-    )
+    const allowAll = allowAllLines(lines)
+    return [...allowAll].map((index) => ({
+      path,
+      line: index + 1,
+      labeled: isLabeled(path, lines, index, allowAll),
+    }))
   })
 }
+
+function detectedLines(source: string): number[] {
+  return [...allowAllLines(source.split("\n"))].map((index) => index + 1)
+}
+
+describe("allow-all callback detector", () => {
+  it("finds an inline arrow that returns true", () => {
+    expect(detectedLines("configure({\n  authorizeMessage: () => true,\n})")).toEqual([2])
+    expect(detectedLines("configure({\n  authorizeQuery: async (input) => true,\n})")).toEqual([2])
+  })
+
+  it("finds an arrow that resolves to true", () => {
+    expect(
+      detectedLines("configure({\n  authorizeQuery: async () => Promise.resolve(true),\n})"),
+    ).toEqual([2])
+  })
+
+  it("finds a method or function expression that returns true", () => {
+    expect(detectedLines("configure({\n  authorizeMessage() {\n    return true\n  },\n})")).toEqual(
+      [2],
+    )
+    expect(
+      detectedLines("configure({\n  async authorizeQuery({ actorType }) { return true },\n})"),
+    ).toEqual([2])
+    expect(
+      detectedLines("configure({\n  authorizeAdministration: function () { return true },\n})"),
+    ).toEqual([2])
+  })
+
+  it("finds a callback that names a function which returns true", () => {
+    const source = [
+      "const allowAll = () => true",
+      "function allowEverything(): boolean {",
+      "  return true",
+      "}",
+      "configure({",
+      "  authorizeMessage: allowAll,",
+      "  authorizeQuery: allowEverything,",
+      "})",
+    ].join("\n")
+
+    expect(detectedLines(source)).toEqual([6, 7])
+  })
+
+  it("finds a shorthand property that names a function which returns true", () => {
+    const source = "const authorizeQuery = () => true\nconfigure({\n  authorizeQuery,\n})"
+
+    expect(detectedLines(source)).toEqual([3])
+  })
+
+  it("ignores a policy that checks the caller", () => {
+    const source = [
+      "const ownsCart = ({ actorId, authorizationContext }) => actorId === authorizationContext",
+      "configure({",
+      "  authorizeMessage: ownsCart,",
+      '  authorizeQuery: ({ actorType }) => actorType === "Cart" && true,',
+      "})",
+    ].join("\n")
+
+    expect(detectedLines(source)).toEqual([])
+  })
+})
 
 describe("allow-all authorization callbacks in README.md, docs, and examples", () => {
   it("finds the allow-all callbacks that the examples use", () => {
