@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Documentation only. `docs/authorization.md` now has a worked policy for a
+  service or background-job caller. The `authorizeService` example gets a
+  principal object through `.with({ authorizationContext: principal })`. It
+  allows a call only when the actor type, the actor ID, and the operation match
+  the grant of that principal, so it denies the actor of a different tenant.
+  Each example in the README, `docs/`, and `examples/` that allows every call
+  now says next to it that it is for a local demo only. It also says to replace
+  the callbacks before the app accepts actor IDs from a caller. The callbacks
+  allow the same calls as before, and the default policies still deny every
+  call. No runtime change.
 - Documentation only. The README now starts from an empty directory:
   `mkdir ticket-demo && cd ticket-demo`, `npm init -y`,
   `npm pkg set type=module`, and `npm install solid-objects@1.2.2`. The first

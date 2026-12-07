@@ -102,6 +102,8 @@ export async function runQuickstart(
     reminderSchedulerCount: 0,
     retentionIntervalMilliseconds: 0,
     deadProcessCleanupIntervalMilliseconds: 0,
+    // Local demo only: these callbacks allow every call, so replace them before the app
+    // accepts actor IDs from a caller.
     authorizeMessage: () => true,
     authorizeQuery: () => true,
   })

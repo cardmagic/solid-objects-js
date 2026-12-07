@@ -53,6 +53,11 @@ for (const documentationPath of documentationPaths) {
 
 const embeddedExamples = [
   {
+    documentation: "docs/authorization.md",
+    example: "examples/authorization/tenant-billing.ts",
+    language: "typescript",
+  },
+  {
     documentation: "docs/virtual-actors.md",
     example: "examples/ticket-sale.ts",
     language: "typescript",
