@@ -64,6 +64,12 @@ describe("database schema reference comparison", () => {
     )
   })
 
+  it("names a table that has two sections", () => {
+    expect(() =>
+      documentedTables("# Schema\n\n## Tables\n\n### `widgets`\n\n### `widgets`\n"),
+    ).toThrow(`${referencePath} has two sections for widgets`)
+  })
+
   it("names a table that installSchema creates and the page does not list", () => {
     expect(
       tableProblems({
@@ -150,6 +156,7 @@ function documentedTables(reference: string): Map<string, string> {
       const heading = `### ${part.split("\n", 1)[0]}`
       throw new Error(`${referencePath} has a table heading without a table name: ${heading}`)
     }
+    if (sections.has(name)) throw new Error(`${referencePath} has two sections for ${name}`)
     sections.set(name, part)
   }
   return sections

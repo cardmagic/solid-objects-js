@@ -174,10 +174,13 @@ Constraints and indexes:
 | `completed_at_ms` | The time the message completed, was rejected, or became dead. Null before that.          |
 | `created_at_ms`   | The time the message was created.                                                        |
 | `updated_at_ms`   | The time of the last change to the row.                                                  |
-| `idempotency_key` | The idempotency key of the message. Rows from before schema version 3 use `request_id`.  |
+| `idempotency_key` | The idempotency key of the message. Null when the caller gave no idempotency key.        |
 
 The runtime makes `internal` messages itself, for example for a reminder or an
 effect callback.
+
+Schema version 3 added `idempotency_key`. The upgrade copied `request_id` into
+it for the rows that existed then.
 
 ### `ready_messages`
 
