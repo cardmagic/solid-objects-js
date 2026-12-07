@@ -13,7 +13,9 @@ with this page. The test fails when a table or a column is on one side only.
 Each table name on this page is a base name. The runtime puts the
 `tableNamePrefix` setting before it. The default prefix is `solid_objects_`, so
 the `instances` table is `solid_objects_instances` in the database. The index
-and constraint names on this page get the same prefix.
+names on this page get the same prefix. So does the `reminders_missed_policy`
+constraint, which the PostgreSQL and MySQL upgrade adds. The other constraints
+have no name in the installer, so the database names them.
 
 ```typescript
 configure({ database, tableNamePrefix: "billing_actors_" })
@@ -27,9 +29,13 @@ configure({ database, tableNamePrefix: "billing_actors_" })
 - Actor state, arguments, results, rejections, errors, and the other
   structured values are JSON text.
 - A flag such as `instances.paused` is an integer, `0` or `1`.
-- PostgreSQL and MySQL store integer columns as `BIGINT`. MySQL stores the
-  large JSON columns as `LONGTEXT` and the other text columns as
-  `VARCHAR(255)`. SQLite tables are `STRICT`, and MySQL tables use InnoDB.
+- PostgreSQL and MySQL store integer columns as `BIGINT`. The exception is
+  `effects.position`, which is `INTEGER`.
+- MySQL stores `state`, `arguments`, `result`, `rejection`, `error`,
+  `observables`, `metadata`, `invalidations`, and `completed_idempotency_keys`
+  as `LONGTEXT`. It stores the other text columns as `VARCHAR(255)`. This
+  includes the JSON `filters` columns.
+- SQLite tables are `STRICT`, and MySQL tables use InnoDB.
 
 ## Ownership
 
@@ -130,8 +136,9 @@ message that has an idempotency key. Each entry holds the `key`, the
 `operation`, and the original `arguments`. The runtime keeps the newest entries
 and drops the oldest when the list is larger than `retainedIdempotencyKeys` or
 `retainedIdempotencyKeysBytes`. `reference.findBy({ idempotencyKey })` reads
-the list after message retention removed the message, and throws
-`MessagePruned` for a key in it. Enqueue does not read the list. Schema version
+the list after message retention removed the message. It throws
+`MessagePruned` for a key in the list when the caller can read the remembered
+operation. Otherwise it returns `undefined`. Enqueue does not read the list. Schema version
 13 added the column, so rows from an older install start with null.
 
 ### `messages`

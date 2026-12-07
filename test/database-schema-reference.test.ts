@@ -24,7 +24,7 @@ describe("database schema reference", () => {
       tableProblems({
         prefix: installed.prefix,
         installed: [...installed.tables.keys()],
-        documented: [...documentedTables().keys()],
+        documented: [...documentedTables(readReference()).keys()],
       }),
     ).toEqual([])
   })
@@ -34,7 +34,7 @@ describe("database schema reference", () => {
     { label: "a configured prefix", tableNamePrefix: configuredPrefix },
   ])("lists the columns installSchema gives each table with $label", async (options) => {
     const installed = await installedSchema(options)
-    const documented = documentedTables()
+    const documented = documentedTables(readReference())
 
     const problems = [...installed.tables].flatMap(([table, columns]) =>
       columnProblems({
@@ -49,6 +49,21 @@ describe("database schema reference", () => {
 })
 
 describe("database schema reference comparison", () => {
+  it("reads table and column names that contain digits", () => {
+    const sections = documentedTables(
+      "# Schema\n\n## Tables\n\n### `queue2`\n\n| `slot3` | A slot. |\n",
+    )
+
+    expect([...sections.keys()]).toEqual(["queue2"])
+    expect(documentedColumns(sections.get("queue2") ?? "")).toEqual(["slot3"])
+  })
+
+  it("names the heading text of a table heading without a table name", () => {
+    expect(() => documentedTables("# Schema\n\n## Tables\n\n### `widgets` table\n")).toThrow(
+      `${referencePath} has a table heading without a table name: ### \`widgets\` table`,
+    )
+  })
+
   it("names a table that installSchema creates and the page does not list", () => {
     expect(
       tableProblems({
@@ -119,23 +134,29 @@ async function installedSchema(options: { tableNamePrefix: string | undefined })
   return { prefix, tables }
 }
 
-function documentedTables(): Map<string, string> {
-  const reference = readFileSync(new URL(`../${referencePath}`, import.meta.url), "utf8")
+function readReference(): string {
+  return readFileSync(new URL(`../${referencePath}`, import.meta.url), "utf8")
+}
+
+function documentedTables(reference: string): Map<string, string> {
   const start = reference.indexOf("\n## Tables\n")
   if (start === -1) throw new Error(`${referencePath} has no "Tables" section`)
   const end = reference.indexOf("\n## ", start + 1)
   const tablesSection = reference.slice(start, end === -1 ? undefined : end)
   const sections = new Map<string, string>()
   for (const part of tablesSection.split(/^### /m).slice(1)) {
-    const name = /^`([a-z_]+)`\n/.exec(part)?.[1]
-    if (name === undefined) throw new Error(`${referencePath} has a table heading without a name`)
+    const name = /^`([a-z0-9_]+)`\n/.exec(part)?.[1]
+    if (name === undefined) {
+      const heading = `### ${part.split("\n", 1)[0]}`
+      throw new Error(`${referencePath} has a table heading without a table name: ${heading}`)
+    }
     sections.set(name, part)
   }
   return sections
 }
 
 function documentedColumns(section: string): string[] {
-  return [...section.matchAll(/^\|\s*`([a-z_]+)`\s*\|/gm)].map((match) => match[1] ?? "")
+  return [...section.matchAll(/^\|\s*`([a-z0-9_]+)`\s*\|/gm)].map((match) => match[1] ?? "")
 }
 
 function tableProblems(options: {
