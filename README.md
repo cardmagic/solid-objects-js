@@ -30,19 +30,6 @@ To deal with this safely, you often need logic scattered between 7-10 files like
 
 With Solid Objects, one actor in one file owns each shopping cart's full state and recovery work. Method calls on that object run one at a time, state lives in your existing SQL database, and scheduled recovery resume after restarts.
 
-Solid Object JavaScript Actors elegantly fit anything where one identifiable thing must remember state, handle competing requests in order, or wake up later:
-
-- Ticket holds and reservations
-- Multiplayer games and shared rooms
-- Shopping carts and checkout recovery
-- Low-rate quotas and account limits
-- Session expiration
-- Job leases and workflows
-- Connected devices
-- Collaborative documents
-
-And so much more.
-
 Deploying on Cloudflare? The [Durable Objects backend](docs/cloudflare.md) runs
 the same actor API on Workers, with durable mailboxes, alarms, and browser
 subscriptions. Start with the [Cloudflare example](examples/cloudflare/README.md).
@@ -184,12 +171,9 @@ optional wake-up plumbing, not durable state.
 
 ## Good uses
 
-- Multiplayer rooms, collaborative sessions, and documents with ordered edits.
-- Carts, reservations, and inventory holds with durable expiry.
-- Accounts, devices, and long-lived jobs whose next action depends on committed state.
-- Realtime multi-user state where publications must follow committed revisions.
-
-Different identities can run concurrently. One global identity serializes everything.
+- **Concurrency.** Two processes hold seats for one event at the same time. Commands on one actor run one at a time, so the holds never take more seats than exist. Proof: the [race-conditions guide](docs/guides/race-conditions.md) and its test, `test/guide-race-conditions.test.ts`, which the default CI test job runs.
+- **Crash recovery.** A `SIGKILL` stops a worker in the middle of an operation. The work stays in SQL, and the next worker finishes it and changes the actor state once. Proof: `proveCrashRecovery` in [examples/failure-recovery/demo.ts](examples/failure-recovery/demo.ts), which CI runs with `pnpm run test:recovery`.
+- **Fencing.** A paused worker resumes after a second worker finished the same message. The paused worker lost its activation lease, so the runtime rejects its late commit and the actor state changes once. Proof: `proveFencing` in [examples/failure-recovery/demo.ts](examples/failure-recovery/demo.ts), which `pnpm run test:recovery` also runs. The demo uses `runtime.worker()`, not `runtime.run(signal)`.
 
 ## Solid Objects in the browser
 

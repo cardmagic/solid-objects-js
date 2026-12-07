@@ -14,7 +14,23 @@ const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
 const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf8")
 const packageDefinition = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-) as { engines: { node: string } }
+) as { engines: { node: string }; scripts: Record<string, string> }
+const continuousIntegration = readFileSync(
+  new URL("../.github/workflows/ci.yml", import.meta.url),
+  "utf8",
+)
+const recoveryDemo = readFileSync(
+  new URL("../examples/failure-recovery/demo.ts", import.meta.url),
+  "utf8",
+)
+const recoveryWorker = readFileSync(
+  new URL("../examples/failure-recovery/worker.ts", import.meta.url),
+  "utf8",
+)
+const raceConditionsTest = readFileSync(
+  new URL("./guide-race-conditions.test.ts", import.meta.url),
+  "utf8",
+)
 const nodeArguments = [
   "--experimental-transform-types",
   "--disable-warning=ExperimentalWarning",
@@ -25,6 +41,19 @@ const tenMinuteHold = "const HOLD_MILLISECONDS = 10 * 60 * 1000"
 const winningHold = "{ held: true, available: 0 }"
 const losingHold = "{ held: false, available: 0 }"
 const fitCheckCopy = /when to use|choose solid objects|when a transaction is better|fit check/i
+const competitorNames = /Restate|DBOS|RivetKit|Graphile|Temporal|BullMQ|Orleans|Akka|Dapr/
+const removedCatalog = [
+  "elegantly fit anything",
+  "Ticket holds and reservations",
+  "Multiplayer games and shared rooms",
+  "Shopping carts and checkout recovery",
+  "Low-rate quotas and account limits",
+  "Session expiration",
+  "Job leases and workflows",
+  "Connected devices",
+  "Collaborative documents",
+  "And so much more",
+]
 const probeBusyTimeoutMilliseconds = 5_000
 
 function section(heading: string): string {
@@ -45,6 +74,13 @@ function codeBlocks(markdown: string, language: string): string[] {
   return [...markdown.matchAll(new RegExp(`^\`\`\`${language}\\n([\\s\\S]*?)^\`\`\`$`, "gm"))].map(
     (match) => match[1] ?? "",
   )
+}
+
+function workflowJob(name: string): string {
+  const start = continuousIntegration.indexOf(`\n  ${name}:\n`)
+  if (start === -1) throw new Error(`ci.yml has no "${name}" job`)
+  const next = continuousIntegration.slice(start + 1).search(/\n {2}[\w-]+:\n/)
+  return continuousIntegration.slice(start, next === -1 ? undefined : start + 1 + next)
 }
 
 function occurrences(text: string, fragment: string): number {
@@ -69,6 +105,94 @@ function readDatabase<Result>(path: string, read: (database: DatabaseSync) => Re
 
 const installation = section("Installation")
 const ticketHold = section("An expiring ticket hold")
+const goodUses = section("Good uses")
+const goodUseEntries = goodUses.split("\n").filter((line) => line.startsWith("- "))
+
+function goodUse(label: string): string {
+  const entry = goodUseEntries.find((line) => line.startsWith(`- **${label}.** `))
+  if (entry === undefined) throw new Error(`README.md has no "${label}" good use`)
+  return entry
+}
+
+describe("README introduction", () => {
+  it("goes from the shopping-cart story to the Cloudflare paragraph", () => {
+    const paragraphs = readme.slice(0, readme.indexOf("\n## Contents\n")).split("\n\n")
+    const cartStory = paragraphs.findIndex((paragraph) =>
+      paragraph.startsWith("With Solid Objects, one actor in one file owns each shopping cart"),
+    )
+
+    expect(cartStory).toBeGreaterThan(-1)
+    expect(paragraphs[cartStory + 1]).toMatch(/^Deploying on Cloudflare\?/)
+  })
+
+  it("does not list the old catalog of uses", () => {
+    for (const fragment of removedCatalog) expect(readme).not.toContain(fragment)
+  })
+})
+
+describe("README good uses", () => {
+  it("has exactly three entries: concurrency, crash recovery, and fencing", () => {
+    const lines = goodUses
+      .split("\n")
+      .filter((line) => line.trim() !== "" && !line.startsWith("## "))
+
+    expect(lines).toEqual(goodUseEntries)
+    expect(goodUseEntries.map((entry) => entry.match(/^- \*\*([^*]+)\.\*\* /)?.[1])).toEqual([
+      "Concurrency",
+      "Crash recovery",
+      "Fencing",
+    ])
+  })
+
+  it("links the concurrency entry to the race-conditions guide and its two-process test", () => {
+    const entry = goodUse("Concurrency")
+
+    expect(entry).toContain("](docs/guides/race-conditions.md)")
+    expect(entry).toContain("`test/guide-race-conditions.test.ts`")
+    expect(raceConditionsTest).toContain(
+      'it("keeps the seat count when two processes hold seats at the same time"',
+    )
+    expect(workflowJob("floor")).toContain("- run: pnpm run test\n")
+  })
+
+  it("links the crash-recovery entry to proveCrashRecovery in the recovery demo", () => {
+    const entry = goodUse("Crash recovery")
+
+    expect(entry).toContain("`proveCrashRecovery`")
+    expect(entry).toContain("](examples/failure-recovery/demo.ts)")
+    expect(entry).toContain("`pnpm run test:recovery`")
+    expect(recoveryDemo).toContain("await proveCrashRecovery()")
+    expect(recoveryDemo).toContain('kill("SIGKILL")')
+  })
+
+  it("links the fencing entry to proveFencing and names the worker API of the demo", () => {
+    const entry = goodUse("Fencing")
+
+    expect(entry).toContain("`proveFencing`")
+    expect(entry).toContain("](examples/failure-recovery/demo.ts)")
+    expect(entry).toContain("`pnpm run test:recovery`")
+    expect(entry).toContain("uses `runtime.worker()`, not `runtime.run(signal)`")
+    expect(entry).not.toMatch(/two `?runtime\.run/i)
+    expect(recoveryDemo).toContain("await proveFencing()")
+    expect(recoveryDemo).toContain('"solid_objects.activation.lost"')
+    expect(recoveryWorker).toContain("runtime.worker()")
+    expect(recoveryWorker).not.toContain("runtime.run(")
+  })
+
+  it("names a recovery demo that the quality and floor CI jobs run", () => {
+    expect(packageDefinition.scripts["test:recovery"]).toContain(
+      "node examples/failure-recovery/demo.ts",
+    )
+    expect(workflowJob("quality")).toContain("- run: pnpm run test:recovery\n")
+    expect(workflowJob("floor")).toContain("- run: pnpm run test:recovery\n")
+  })
+
+  it("names no competitor and has no fit-check copy", () => {
+    expect(goodUses).not.toMatch(competitorNames)
+    expect(goodUses).not.toMatch(fitCheckCopy)
+    expect(goodUses).not.toMatch(/fit anything|when not to use/i)
+  })
+})
 
 describe("README installation", () => {
   it("starts from an empty directory and installs one released version", () => {
