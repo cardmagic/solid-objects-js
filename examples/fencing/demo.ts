@@ -32,6 +32,8 @@ const gatePath = join(directory, "open-first-attempt")
 const processes: RecipeProcess[] = []
 const runtime = createRuntime({
   database: sqlite({ path: databasePath }),
+  // Local demo only: these callbacks allow every call, so replace them before the app
+  // accepts actor IDs from a caller.
   authorizeMessage: () => true,
   authorizeQuery: () => true,
 })
