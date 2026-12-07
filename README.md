@@ -119,6 +119,8 @@ class TicketSale extends Actor {
 
 const runtime = configure({
   database: sqlite({ path: "tickets.sqlite3" }),
+  // Local demo only: these callbacks allow every call, so replace them before the app
+  // accepts actor IDs from a caller.
   authorizeMessage: () => true,
   authorizeQuery: () => true,
 })
@@ -228,6 +230,9 @@ await runtime.install()
 
 await Counter.ref("page-hits").increment()
 ```
+
+The authorization callbacks above are for a local demo only: they allow every
+call, so replace them before the app accepts actor IDs from a caller.
 
 That code runs identically in every tab. `sharedSqliteWasm` elects one database
 holder per origin through the Web Locks API, carries the other tabs' SQL to it
