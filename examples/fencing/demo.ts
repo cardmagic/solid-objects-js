@@ -1,5 +1,6 @@
 import assert from "node:assert/strict"
 import { execFileSync, fork, type ChildProcess } from "node:child_process"
+import { rmSync } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -22,6 +23,7 @@ interface RecipeProcess {
 }
 
 const EVENT_TIMEOUT_MILLISECONDS = 10_000
+const RUN_TIMEOUT_MILLISECONDS = 40_000
 const SQLITE_BUSY = 5
 
 const directory = await mkdtemp(join(tmpdir(), "solid-objects-fencing-"))
@@ -33,9 +35,12 @@ const runtime = createRuntime({
   authorizeMessage: () => true,
   authorizeQuery: () => true,
 })
-process.once("exit", () => {
-  for (const { child } of processes) child.kill("SIGKILL")
-})
+process.once("SIGTERM", () => abandon("the fencing recipe received SIGTERM"))
+process.once("SIGINT", () => abandon("the fencing recipe received SIGINT"))
+setTimeout(
+  () => abandon(`the fencing recipe did not finish within ${RUN_TIMEOUT_MILLISECONDS} ms`),
+  RUN_TIMEOUT_MILLISECONDS,
+).unref()
 
 try {
   runtime.register(FencedLedger)
@@ -210,9 +215,23 @@ function sqliteErrorCode(error: unknown): unknown {
   return "errcode" in error ? error.errcode : undefined
 }
 
+function abandon(reason: string): never {
+  for (const { child } of processes.filter(isRunning)) {
+    child.kill("SIGCONT")
+    child.kill("SIGKILL")
+  }
+  rmSync(directory, { recursive: true, force: true, maxRetries: 5 })
+  process.stderr.write(`${reason}\n`)
+  process.exit(1)
+}
+
+function isRunning({ child }: RecipeProcess): boolean {
+  return child.exitCode === null && child.signalCode === null
+}
+
 async function stopProcess(recipeProcess: RecipeProcess): Promise<void> {
   const { child, exited } = recipeProcess
-  if (child.exitCode !== null || child.signalCode !== null) return
+  if (!isRunning(recipeProcess)) return
   child.kill("SIGCONT")
   child.kill("SIGTERM")
   const timer = setTimeout(() => child.kill("SIGKILL"), EVENT_TIMEOUT_MILLISECONDS)

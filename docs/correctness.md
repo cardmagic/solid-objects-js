@@ -258,9 +258,11 @@ with no busy timeout, then `ROLLBACK`. If the lock is held, the script resumes
 the process and pauses it again, at most 50 times. It reads the process state
 with `ps` to make sure that the pause took effect.
 
-The scenario has no fixed sleep. Each wait stops after 10 seconds with an error
-that names the step. The script stops both processes and deletes the temporary
-directory on success and on failure.
+The takeover has no fixed sleep. Each wait for a process event stops after 10
+seconds with an error that names the step. A pause retry waits 20 ms before it
+pauses again. The whole run stops after 40 seconds. The script stops both
+processes and deletes the temporary directory on success, on failure, at the
+40-second limit, and on `SIGTERM` or `SIGINT`.
 
 ### What the recipe proves
 
