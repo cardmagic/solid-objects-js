@@ -8,7 +8,7 @@ identity, durable state, ordered operations, and automatic activation.
 
 The actor runtime runs in your Node.js processes. State and mailboxes live in
 SQLite, PostgreSQL, or MySQL. It needs no separate actor service, no broker,
-no Cloudflare account, and no new datastore. A process of your application
+no new datastore, and no new runtime to operate. A process of your application
 calls `runtime.run(signal)` to run reminders, effects, and queued messages.
 Redis is optional and only shortens wake-up latency.
 
@@ -137,21 +137,22 @@ This table compares coordination models for a Node.js application. It does
 not rank the projects. Facts about other projects were checked on
 October 7, 2026, against the sources in [System comparisons](comparisons.md).
 
-| Approach                                   | Unit of order                    | Durable state                                     | Delayed work                                         | Extra service                                                                              |
-| ------------------------------------------ | -------------------------------- | ------------------------------------------------- | ---------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| SQL transaction or row lock                | Rows in one transaction          | Application tables                                | None                                                 | No                                                                                         |
-| Job queue, such as BullMQ or pg-boss       | A job or a queue                 | Owned by the application                          | Scheduled jobs                                       | Redis for BullMQ; PostgreSQL for pg-boss                                                   |
-| `worker_threads` or a pool such as Piscina | None                             | None                                              | None                                                 | No                                                                                         |
-| Solid Objects                              | Actor class and ID               | JSON state in SQLite, PostgreSQL, or MySQL        | Durable per-actor reminders                          | No                                                                                         |
-| Cloudflare Durable Objects                 | Object class and ID              | Per-object storage                                | One alarm for each object                            | Cloudflare's network. The open-source `workerd` runtime hosts objects on one instance only |
-| Dapr actors (`@dapr/dapr`)                 | Actor type and ID                | A transactional Dapr state store                  | Durable reminders through the Dapr Scheduler service | A Dapr sidecar, plus the placement and Scheduler services                                  |
-| Rivet Actors                               | Actor key                        | Actor state, plus per-actor SQLite and KV storage | Scheduled actions                                    | The Rivet Engine, self-hosted or Rivet Cloud                                               |
-| Restate virtual objects                    | Object key, one writer at a time | Restate's state store                             | Durable timers                                       | A Restate server                                                                           |
-| DBOS                                       | A workflow and its steps         | Checkpoints in PostgreSQL                         | Durable sleeps                                       | No server; PostgreSQL is required                                                          |
-| Temporal                                   | A workflow execution             | Temporal event history                            | Durable timers                                       | A Temporal Service, self-hosted or Temporal Cloud                                          |
+| Approach                                   | Unit of order                    | Durable state                                     | Delayed work                                         | Extra service                                                                                            |
+| ------------------------------------------ | -------------------------------- | ------------------------------------------------- | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
+| SQL transaction or row lock                | Rows in one transaction          | Application tables                                | None                                                 | No                                                                                                       |
+| Job queue, such as BullMQ or pg-boss       | A job or a queue                 | Owned by the application                          | Scheduled jobs                                       | Redis for BullMQ; PostgreSQL for pg-boss                                                                 |
+| `worker_threads` or a pool such as Piscina | None                             | None                                              | None                                                 | No                                                                                                       |
+| Solid Objects                              | Actor class and ID               | JSON state in SQLite, PostgreSQL, or MySQL        | Durable per-actor reminders                          | No                                                                                                       |
+| Cloudflare Durable Objects                 | Object class and ID              | Per-object storage                                | One alarm for each object                            | Cloudflare's network, or a self-hosted `workerd` cluster sharing an object-storage bucket (experimental) |
+| Dapr actors (`@dapr/dapr`)                 | Actor type and ID                | A transactional Dapr state store                  | Durable reminders through the Dapr Scheduler service | A Dapr sidecar, plus the placement and Scheduler services                                                |
+| Rivet Actors                               | Actor key                        | Actor state, plus per-actor SQLite and KV storage | Scheduled actions                                    | The Rivet Engine, self-hosted or Rivet Cloud                                                             |
+| Restate virtual objects                    | Object key, one writer at a time | Restate's state store                             | Durable timers                                       | A Restate server                                                                                         |
+| DBOS                                       | A workflow and its steps         | Checkpoints in PostgreSQL                         | Durable sleeps                                       | No server; PostgreSQL is required                                                                        |
+| Temporal                                   | A workflow execution             | Temporal event history                            | Durable timers                                       | A Temporal Service, self-hosted or Temporal Cloud                                                        |
 
 [System comparisons](comparisons.md) has the full table, with primary
-references for each row.
+references for each row. The Durable Objects row cites the
+[Cloudflare changelog, Dec 3, 2026](https://developers.cloudflare.com/changelog/post/2026-12-03-workerd-self-hosted-durable-objects/).
 
 ### Orleans concept map
 

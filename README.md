@@ -176,8 +176,9 @@ that must agree with the write. The original transaction now depends on four oth
 
 Solid Objects makes the application-defined identity the coordination boundary.
 Its state, mailbox, retries, reminders, and staged consequences live in SQLite,
-PostgreSQL, or MySQL. No separate actor service, broker, Cloudflare account, or
-new datastore is required. A process of your application calls
+PostgreSQL, or MySQL, inside the app and database you already run. No separate
+actor service, broker, or new datastore is required, and there is no new runtime
+to operate: a process of your application calls
 `runtime.run(signal)` to run reminders, effects, and queued messages. Redis is
 optional wake-up plumbing, not durable state.
 
