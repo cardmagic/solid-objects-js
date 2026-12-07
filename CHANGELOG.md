@@ -12,6 +12,15 @@
   `npx solid-objects quickstart`. The command still works as before. No
   runtime change.
 
+- Documentation only. The new page `docs/database-schema.md` lists every table
+  that `runtime.install()` creates, with its columns, constraints, and indexes.
+  It says which tables an actor owns through `ON DELETE CASCADE` to
+  `instances`, and which tables it does not own: `schema_migrations`,
+  `processes`, `administration_events`, and `redrives`. It describes
+  `instances.completed_idempotency_keys`, `reminders.last_run_at_ms`, and the
+  `latest`, `all`, and `skip` values of `missed_policy`. The README "Read more"
+  list links to it. No runtime or schema change.
+
 ## 1.2.2 - 2026-12-05
 
 - Documentation only. The README, the agent guide, the category guide, the
