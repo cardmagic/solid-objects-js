@@ -1,5 +1,5 @@
 import assert from "node:assert/strict"
-import { execFileSync, fork, type ChildProcess } from "node:child_process"
+import { fork, type ChildProcess } from "node:child_process"
 import { rmSync } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url"
 import { createRuntime } from "solid-objects"
 import { sqlite } from "solid-objects/database/sqlite"
 import { FencedLedger } from "./ledger.ts"
+import { isRunning, waitUntilStopped } from "./stop.ts"
 import { writeLockIsFree } from "./write-lock.ts"
 
 interface RuntimeEvent {
@@ -173,26 +174,12 @@ function waitForEvent(options: {
 async function pauseOutsideWriteLock(recipeProcess: RecipeProcess): Promise<void> {
   for (let attempt = 1; attempt <= 50; attempt += 1) {
     recipeProcess.child.kill("SIGSTOP")
-    await waitUntilStopped(recipeProcess.child)
+    await waitUntilStopped({ recipeProcess, timeoutMilliseconds: EVENT_TIMEOUT_MILLISECONDS })
     if (writeLockIsFree(databasePath)) return
     recipeProcess.child.kill("SIGCONT")
     await delay(20)
   }
   throw new Error("the first process held the SQLite write lock at every pause")
-}
-
-async function waitUntilStopped(child: ChildProcess): Promise<void> {
-  const deadline = Date.now() + EVENT_TIMEOUT_MILLISECONDS
-  while (processState(child) !== "T") {
-    if (Date.now() > deadline) throw new Error("the first process did not stop after SIGSTOP")
-    await delay(5)
-  }
-}
-
-function processState(child: ChildProcess): string {
-  return execFileSync("ps", ["-o", "stat=", "-p", String(child.pid)], { encoding: "utf8" })
-    .trim()
-    .charAt(0)
 }
 
 function abandon(reason: string): never {
@@ -203,10 +190,6 @@ function abandon(reason: string): never {
   rmSync(directory, { recursive: true, force: true, maxRetries: 5 })
   process.stderr.write(`${reason}\n`)
   process.exit(1)
-}
-
-function isRunning({ child }: RecipeProcess): boolean {
-  return child.exitCode === null && child.signalCode === null
 }
 
 async function stopProcess(recipeProcess: RecipeProcess): Promise<void> {
