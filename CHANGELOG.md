@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- New recipe: [Prove fencing with two processes](docs/correctness.md#prove-fencing-with-two-processes).
+  Two processes call `runtime.run(signal)` on one SQLite file. The recipe
+  pauses the first process past its lease, lets the second take over, and
+  resumes the first. The late turn emits `solid_objects.activation.lost`, and
+  each message applies once. Run it with `pnpm run test:fencing`, or copy the
+  `examples/fencing` directory for your own actor. The recipe lists each
+  setting it changes, keeps `singleOwner: false`, and proves SQLite behavior
+  only. No runtime change.
 - Documentation only. `docs/authorization.md` now has a worked policy for a
   service or background-job caller. The `authorizeService` example gets a
   principal object through `.with({ authorizationContext: principal })`. It
