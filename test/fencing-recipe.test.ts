@@ -92,12 +92,12 @@ it(
   { timeout: 60_000 },
   async () => {
     const temporaryRoot = await mkdtemp(join(tmpdir(), "fencing-recipe-signal-"))
+    const child = spawn(process.execPath, demoArguments, {
+      stdio: ["ignore", "ignore", "ignore"],
+      env: { ...process.env, TMPDIR: temporaryRoot },
+    })
+    const closed = new Promise<void>((resolve) => child.once("close", () => resolve()))
     try {
-      const child = spawn(process.execPath, demoArguments, {
-        stdio: ["ignore", "ignore", "ignore"],
-        env: { ...process.env, TMPDIR: temporaryRoot },
-      })
-      const closed = new Promise<void>((resolve) => child.once("close", () => resolve()))
       await waitUntil(
         () => processesUsing(temporaryRoot).length > 0,
         "the demo did not start a recipe process",
@@ -112,6 +112,8 @@ it(
 
       expect(await readdir(temporaryRoot)).toEqual([])
     } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill("SIGTERM")
+      await closed
       await rm(temporaryRoot, { recursive: true, force: true })
     }
   },
