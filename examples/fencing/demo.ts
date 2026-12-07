@@ -13,7 +13,7 @@ import { writeLockIsFree } from "./write-lock.ts"
 
 interface RuntimeEvent {
   name: string
-  attributes: { messageId?: string; attempt?: number }
+  attributes: { messageId?: string }
 }
 
 interface RecipeProcess {
