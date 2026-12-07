@@ -4,11 +4,11 @@ import { rmSync } from "node:fs"
 import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath } from "node:url"
 import { createRuntime } from "solid-objects"
 import { sqlite } from "solid-objects/database/sqlite"
 import { FencedLedger } from "./ledger.ts"
+import { writeLockIsFree } from "./write-lock.ts"
 
 interface RuntimeEvent {
   name: string
@@ -24,7 +24,6 @@ interface RecipeProcess {
 
 const EVENT_TIMEOUT_MILLISECONDS = 10_000
 const RUN_TIMEOUT_MILLISECONDS = 40_000
-const SQLITE_BUSY = 5
 
 const directory = await mkdtemp(join(tmpdir(), "solid-objects-fencing-"))
 const databasePath = join(directory, "fencing.sqlite3")
@@ -175,7 +174,7 @@ async function pauseOutsideWriteLock(recipeProcess: RecipeProcess): Promise<void
   for (let attempt = 1; attempt <= 50; attempt += 1) {
     recipeProcess.child.kill("SIGSTOP")
     await waitUntilStopped(recipeProcess.child)
-    if (writeLockIsFree()) return
+    if (writeLockIsFree(databasePath)) return
     recipeProcess.child.kill("SIGCONT")
     await delay(20)
   }
@@ -194,25 +193,6 @@ function processState(child: ChildProcess): string {
   return execFileSync("ps", ["-o", "stat=", "-p", String(child.pid)], { encoding: "utf8" })
     .trim()
     .charAt(0)
-}
-
-function writeLockIsFree(): boolean {
-  const database = new DatabaseSync(databasePath, { timeout: 0 })
-  try {
-    database.exec("BEGIN IMMEDIATE")
-    database.exec("ROLLBACK")
-    return true
-  } catch (error) {
-    if (sqliteErrorCode(error) === SQLITE_BUSY) return false
-    throw error
-  } finally {
-    database.close()
-  }
-}
-
-function sqliteErrorCode(error: unknown): unknown {
-  if (typeof error !== "object" || error === null) return undefined
-  return "errcode" in error ? error.errcode : undefined
 }
 
 function abandon(reason: string): never {
