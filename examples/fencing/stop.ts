@@ -15,18 +15,15 @@ export async function waitUntilStopped(options: {
 }): Promise<void> {
   const { recipeProcess, timeoutMilliseconds } = options
   const deadline = Date.now() + timeoutMilliseconds
-  while (processState(recipeProcess) !== "T") {
+  for (;;) {
+    if (!isRunning(recipeProcess)) {
+      throw new Error(`the first process exited before it stopped\n${recipeProcess.output()}`)
+    }
+    const state = execFileSync("ps", ["-o", "stat=", "-p", String(recipeProcess.child.pid)], {
+      encoding: "utf8",
+    })
+    if (state.trim().startsWith("T")) return
     if (Date.now() > deadline) throw new Error("the first process did not stop after SIGSTOP")
     await new Promise((resolve) => setTimeout(resolve, 5))
   }
-}
-
-function processState(recipeProcess: StoppableProcess): string {
-  const { child } = recipeProcess
-  if (!isRunning(recipeProcess)) {
-    throw new Error(`the first process exited before it stopped\n${recipeProcess.output()}`)
-  }
-  return execFileSync("ps", ["-o", "stat=", "-p", String(child.pid)], { encoding: "utf8" })
-    .trim()
-    .charAt(0)
 }

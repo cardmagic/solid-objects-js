@@ -177,7 +177,7 @@ async function pauseOutsideWriteLock(recipeProcess: RecipeProcess): Promise<void
     await waitUntilStopped({ recipeProcess, timeoutMilliseconds: EVENT_TIMEOUT_MILLISECONDS })
     if (writeLockIsFree(databasePath)) return
     recipeProcess.child.kill("SIGCONT")
-    await delay(20)
+    await new Promise((resolve) => setTimeout(resolve, 20))
   }
   throw new Error("the first process held the SQLite write lock at every pause")
 }
@@ -200,8 +200,4 @@ async function stopProcess(recipeProcess: RecipeProcess): Promise<void> {
   const timer = setTimeout(() => child.kill("SIGKILL"), EVENT_TIMEOUT_MILLISECONDS)
   await exited
   clearTimeout(timer)
-}
-
-async function delay(milliseconds: number): Promise<void> {
-  await new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
