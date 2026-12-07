@@ -302,6 +302,7 @@ then shows a tested Solid Objects version with its limits:
 - [Guide for coding agents](docs/agents.md)
 - [Comparisons with Restate, DBOS, RivetKit, and Graphile Worker](docs/comparisons.md)
 - [Public API](docs/api.md)
+- [Database schema](docs/database-schema.md)
 - [Versioned benchmark results](https://github.com/cardmagic/solid-objects-js/blob/main/docs/benchmarks.md)
 - [Versioning](docs/versioning.md)
 - [Operations and recovery](docs/operations.md)
