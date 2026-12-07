@@ -255,24 +255,28 @@ One row for each effect that a committed turn emitted. An effect worker claims
 the row and runs the effect handler. The `effects_poll` index on
 `(status, available_at_ms, id)` serves the effect worker poll.
 
-| Column              | Meaning                                                               |
-| ------------------- | --------------------------------------------------------------------- |
-| `id`                | The effect id. The primary key.                                       |
-| `message_id`        | The message whose turn emitted the effect.                            |
-| `instance_id`       | The actor that emitted the effect.                                    |
-| `name`              | The effect handler name.                                              |
-| `arguments`         | The effect arguments, as JSON.                                        |
-| `success_operation` | The actor operation that gets the result. Null when there is none.    |
-| `failure_operation` | The actor operation that gets the failure. Null when there is none.   |
-| `status`            | `pending`, `processing`, `completed`, or `dead`.                      |
-| `attempt_count`     | The number of attempts. It starts at 0.                               |
-| `max_attempts`      | The attempt limit.                                                    |
-| `available_at_ms`   | The earliest time of the next attempt.                                |
-| `claimed_by`        | The effect worker process that holds the effect now.                  |
-| `result`            | The handler result, as JSON.                                          |
-| `error`             | The last error, as JSON.                                              |
-| `failed_at_ms`      | The time the effect became dead. Null for an effect that is not dead. |
-| `position`          | The order of the effect in the turn that emitted it. It starts at 0.  |
+| Column              | Meaning                                                                 |
+| ------------------- | ----------------------------------------------------------------------- |
+| `id`                | The effect id. The primary key.                                         |
+| `message_id`        | The message whose turn emitted the effect.                              |
+| `instance_id`       | The actor that emitted the effect.                                      |
+| `name`              | The effect handler name.                                                |
+| `arguments`         | The effect arguments, as JSON.                                          |
+| `success_operation` | The actor operation that gets the result. Null when there is none.      |
+| `failure_operation` | The actor operation that gets the failure. Null when there is none.     |
+| `status`            | `pending`, `processing`, `completed`, or `dead`.                        |
+| `attempt_count`     | The number of attempts. It starts at 0.                                 |
+| `max_attempts`      | The attempt limit.                                                      |
+| `available_at_ms`   | The earliest time of the next attempt.                                  |
+| `claimed_by`        | The effect worker process that holds the effect now.                    |
+| `result`            | The handler result, as JSON.                                            |
+| `error`             | The last error, as JSON.                                                |
+| `failed_at_ms`      | The time the effect last became dead. Null until it first becomes dead. |
+| `position`          | The order of the effect in the turn that emitted it. It starts at 0.    |
+
+A dead-letter retry or a redrive puts a dead effect back to `pending` and does
+not clear `failed_at_ms`. Use `status`, not `failed_at_ms`, to find dead
+effects.
 
 ### `broadcasts`
 
@@ -282,22 +286,26 @@ worker delivers it to subscribers. The `broadcasts_poll` index on
 `broadcasts_instance_revision` index on `(instance_id, state_revision, status)`
 finds the broadcasts of one actor in revision order.
 
-| Column            | Meaning                                                                    |
-| ----------------- | -------------------------------------------------------------------------- |
-| `id`              | The broadcast id. The primary key.                                         |
-| `message_id`      | The message whose turn made the broadcast.                                 |
-| `instance_id`     | The actor of the broadcast.                                                |
-| `actor_type`      | The actor type, copied from the instance.                                  |
-| `actor_id`        | The actor id, copied from the instance.                                    |
-| `state_revision`  | The state revision that the broadcast carries.                             |
-| `observables`     | A JSON object of observable names and their values.                        |
-| `status`          | `pending`, `processing`, `delivered`, or `dead`.                           |
-| `attempt_count`   | The number of attempts. It starts at 0.                                    |
-| `available_at_ms` | The earliest time of the next attempt.                                     |
-| `claimed_by`      | The broadcast worker process that holds the broadcast now.                 |
-| `error`           | The last error, as JSON.                                                   |
-| `invalidations`   | A JSON list of observable names that subscribers must read again.          |
-| `failed_at_ms`    | The time the broadcast became dead. Null for a broadcast that is not dead. |
+| Column            | Meaning                                                           |
+| ----------------- | ----------------------------------------------------------------- |
+| `id`              | The broadcast id. The primary key.                                |
+| `message_id`      | The message whose turn made the broadcast.                        |
+| `instance_id`     | The actor of the broadcast.                                       |
+| `actor_type`      | The actor type, copied from the instance.                         |
+| `actor_id`        | The actor id, copied from the instance.                           |
+| `state_revision`  | The state revision that the broadcast carries.                    |
+| `observables`     | A JSON object of observable names and their values.               |
+| `status`          | `pending`, `processing`, `delivered`, or `dead`.                  |
+| `attempt_count`   | The number of attempts. It starts at 0.                           |
+| `available_at_ms` | The earliest time of the next attempt.                            |
+| `claimed_by`      | The broadcast worker process that holds the broadcast now.        |
+| `error`           | The last error, as JSON.                                          |
+| `invalidations`   | A JSON list of observable names that subscribers must read again. |
+| `failed_at_ms`    | The time of the last failed attempt. Null until an attempt fails. |
+
+The broadcast worker sets `failed_at_ms` on each failed attempt, also when the
+broadcast goes back to `pending` for a retry. A dead-letter retry or a redrive
+does not clear it. Use `status`, not `failed_at_ms`, to find dead broadcasts.
 
 ### `dead_letters`
 
@@ -334,20 +342,36 @@ operations that check and recover an effect whose worker became stale. See
 
 ### `administration_events`
 
-One row for each authorized administration action, such as a dead-letter retry
-or a redrive transition. The `admin_events_occurred` index on
-`(occurred_at_ms, id)` serves reads in time order. See
-[Operations](operations.md).
+One row for each dead-letter retry and each redrive transition. The runtime
+writes the row in the same transaction as the change. Other administration
+calls, such as `runtime.deadLetters.all()` or `runtime.redrives.find()`, write
+no row. This table is not a full history of administration access. The
+`admin_events_occurred` index on `(occurred_at_ms, id)` serves reads in time
+order. See [Operations](operations.md).
 
-| Column           | Meaning                                                                    |
-| ---------------- | -------------------------------------------------------------------------- |
-| `id`             | The event id. The primary key.                                             |
-| `action`         | The action, for example `dead_letter.retry`.                               |
-| `kind`           | The kind of row that the action applies to.                                |
-| `subject_id`     | The id of the row or the task that the action applies to, if there is one. |
-| `filters`        | The redrive filters, as JSON. Null when the action has no filters.         |
-| `actor`          | The identity from `administrationIdentity` that asked for the action.      |
-| `occurred_at_ms` | The time of the action.                                                    |
+The `action` column has one of these values:
+
+- `dead_letter.retry`: an operator retried a dead message, effect, or
+  broadcast. A repeated retry of the same dead letter writes another row.
+- `redrive.start`: an operator started a redrive task.
+- `redrive.cancel`: an operator cancelled a running redrive task.
+- `redrive.finish`: the redrive poll closed the task, because no rows were left
+  to move or the task reached its `move_limit`.
+
+| Column           | Meaning                                                                      |
+| ---------------- | ---------------------------------------------------------------------------- |
+| `id`             | The event id. The primary key.                                               |
+| `action`         | The action. See the list above.                                              |
+| `kind`           | `message`, `effect`, or `broadcast`. A redrive has `effect` or `broadcast`.  |
+| `subject_id`     | The dead-letter id, the effect id, the broadcast id, or the redrive task id. |
+| `filters`        | The redrive filters, as JSON. Null for `dead_letter.retry`.                  |
+| `actor`          | The identity from `administrationIdentity`. See the note below.              |
+| `occurred_at_ms` | The time of the action.                                                      |
+
+For `dead_letter.retry` and `redrive.start`, `actor` is the identity of the
+caller. For `redrive.cancel` and `redrive.finish`, `actor` is the identity that
+started the task, copied from `redrives.actor`. `actor` is null when
+`administrationIdentity` gives no identity.
 
 ### `redrives`
 
