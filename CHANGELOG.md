@@ -57,6 +57,11 @@
   `instances.completed_idempotency_keys`, `reminders.last_run_at_ms`, and the
   `latest`, `all`, and `skip` values of `missed_policy`. The README "Read more"
   list links to it. No runtime or schema change.
+- Documentation only. The README and `docs/virtual-actors.md` now say that Solid
+  Objects runs inside the app and SQL database you already run, with no new
+  runtime to operate. `docs/comparisons.md` and `docs/virtual-actors.md` update
+  the Cloudflare Durable Objects row for Cloudflare's experimental self-hosted
+  `workerd` clustering. No runtime change.
 
 ## 1.2.2 - 2026-12-05
 
