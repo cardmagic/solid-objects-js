@@ -44,18 +44,32 @@ The browser runtime has different requirements. See
 
 ## 4. Install
 
+From an empty directory:
+
 ```bash
-npm install solid-objects
-npx solid-objects quickstart --yes
+mkdir ticket-demo && cd ticket-demo
+npm init -y
+npm pkg set type=module
+npm install solid-objects@1.2.2
 ```
 
-The quickstart runs 25 concurrent calls against one identity on a temporary
-SQLite database. It proves that no update is lost. Add `pg` or `mysql2` when
-you use PostgreSQL or MySQL.
+These are the commands of the README installation, with the same version pin.
+Then follow [An expiring ticket hold](../README.md#an-expiring-ticket-hold) in
+the README. It saves `ticket-sale.mjs` and runs `node ticket-sale.mjs hold`.
+On the first run, with a new or empty `tickets.sqlite3`, the command prints two
+results. Exactly one of `ada` and `grace` gets `{ held: true, available: 0 }`;
+the other gets `{ held: false, available: 0 }`. Either buyer may get the hold.
 
-Install the current release. `npm install solid-objects` selects it. Do not
-use an API that you remember from a 0.x release; the API changed between 0.x
-releases. From version 1.0, the public API follows
+The walkthrough uses the `node:sqlite` module. Add `pg` or `mysql2` when you
+use PostgreSQL or MySQL.
+
+The packaged `npx solid-objects quickstart --yes` command is an optional proof
+of concurrent calls, not an install step. It runs 25 concurrent calls against
+one identity on a temporary SQLite database and shows that no update is lost.
+
+In an existing application, `npm install solid-objects` selects the current
+release. Do not use an API that you remember from a 0.x release; the API
+changed between 0.x releases. From version 1.0, the public API follows
 [semantic versioning](versioning.md). The current version is on
 <https://www.npmjs.com/package/solid-objects>.
 

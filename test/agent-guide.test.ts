@@ -2,9 +2,63 @@ import { readFileSync } from "node:fs"
 import { describe, expect, it } from "vitest"
 
 const guide = readFileSync(new URL("../docs/agents.md", import.meta.url), "utf8")
+const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
 const packageDefinition = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ) as { exports: Record<string, { types: string; import: string }> }
+const ticketHoldWalkthrough = "(../README.md#an-expiring-ticket-hold)"
+const quickstartCommand = "solid-objects quickstart"
+
+function section(markdown: string, heading: string): string {
+  const start = markdown.indexOf(`\n## ${heading}\n`)
+  if (start === -1) throw new Error(`The page has no "${heading}" section`)
+  const end = markdown.indexOf("\n## ", start + 1)
+  return markdown.slice(start, end === -1 ? undefined : end)
+}
+
+function bashBlocks(markdown: string): string[] {
+  return [...markdown.matchAll(/^```bash\n([\s\S]*?)^```$/gm)].map((match) => match[1] ?? "")
+}
+
+const install = section(guide, "4. Install")
+const readmeInstallation = section(readme, "Installation")
+
+describe("agent guide install step", () => {
+  it("gives the same empty-directory commands and version pin as the README installation", () => {
+    const readmeCommands = bashBlocks(readmeInstallation)
+
+    expect(readmeCommands).toHaveLength(1)
+    expect(readmeCommands[0]).toMatch(
+      /^mkdir ticket-demo && cd ticket-demo\nnpm init -y\nnpm pkg set type=module\nnpm install solid-objects@\d+\.\d+\.\d+\n$/,
+    )
+    expect(bashBlocks(install)[0]).toBe(readmeCommands[0])
+  })
+
+  it("points to the README ticket hold walkthrough and its first-run output", () => {
+    const text = install.replace(/\s+/g, " ")
+
+    expect(install).toContain(ticketHoldWalkthrough)
+    expect(text).toContain("`node ticket-sale.mjs hold`")
+    expect(text).toContain(
+      "Exactly one of `ada` and `grace` gets `{ held: true, available: 0 }`; the other gets `{ held: false, available: 0 }`.",
+    )
+  })
+
+  it("does not make the counter quickstart the install step", () => {
+    for (const commands of bashBlocks(install)) expect(commands).not.toContain(quickstartCommand)
+
+    const walkthroughStart = install.indexOf(ticketHoldWalkthrough)
+    expect(walkthroughStart).toBeGreaterThan(-1)
+    expect(install.slice(0, walkthroughStart)).not.toContain(quickstartCommand)
+    expect(install.split(quickstartCommand).length - 1).toBeLessThanOrEqual(1)
+  })
+
+  it("keeps the driver note for PostgreSQL and MySQL", () => {
+    expect(install.replace(/\s+/g, " ")).toContain(
+      "Add `pg` or `mysql2` when you use PostgreSQL or MySQL.",
+    )
+  })
+})
 
 describe("agent guide", () => {
   it("names the import path of each server database adapter", () => {
