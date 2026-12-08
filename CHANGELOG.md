@@ -32,6 +32,14 @@
   `{ held: false, available: 0 }`. The README no longer points to
   `npx solid-objects quickstart`. The command still works as before. No
   runtime change.
+- Documentation only. Step 4 of the agent guide, `docs/agents.md`, now gives
+  the same empty-directory commands as the README, with the same version pin.
+  It then points to the README walkthrough "An expiring ticket hold" and gives
+  its first-run output: exactly one of `ada` and `grace` gets
+  `{ held: true, available: 0 }`. The guide no longer gives
+  `npx solid-objects quickstart --yes` as the install step. It names the
+  command as an optional proof of concurrent calls, and the command still
+  works as before. No runtime change.
 - Documentation only. The README no longer lists a catalog of uses. The
   `Good uses` section now has three entries: concurrency, crash recovery, and
   fencing. Each entry links to a proof that CI runs: the race-conditions guide
