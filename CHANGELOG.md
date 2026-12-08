@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.2.3 - 2026-12-08
+
 - New recipe: [Prove fencing with two processes](docs/correctness.md#prove-fencing-with-two-processes).
   Two processes call `runtime.run(signal)` on one SQLite file. The recipe
   pauses the first process past its lease, lets the second take over, and
