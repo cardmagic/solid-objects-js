@@ -58,7 +58,7 @@ From an empty directory:
 mkdir ticket-demo && cd ticket-demo
 npm init -y
 npm pkg set type=module
-npm install solid-objects@1.2.2
+npm install solid-objects@1.2.3
 ```
 
 The walkthrough below uses Node's built-in SQLite driver. No extra database
