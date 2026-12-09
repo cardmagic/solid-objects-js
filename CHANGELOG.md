@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Documentation only. New guide: [Save an order and call an outside service
+  together](docs/guides/transactional-outbox.md). An application that saves an
+  order row and then calls a provider can lose the call or repeat it when the
+  process stops in between. The guide shows that failure, the plain outbox fix
+  (an outbox row in the same SQL transaction and a relay loop), and an actor
+  version. One turn writes the actor state, writes the order row through
+  `runtime.registerCommitAction()` and `this.commitAction()`, and stages the
+  shipment with `this.emit()`. The effect handler uses `context.id` as the
+  provider idempotency key. The guide states the scope of
+  `guardApplicationDatabase()`, the rerun of a commit action after a rollback,
+  the Cloudflare and browser limits, and that delivery is at least once. A test
+  runs each case. No runtime change and no new public API.
 - Documentation only. New guide: [Re-dispatch stored inbox rows to actors after a
   crash](docs/guides/inbox-redispatch.md). An application that stores each inbound
   item in its own table before it delivers the item to an actor can lose or repeat

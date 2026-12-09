@@ -10,8 +10,9 @@ The category guide is [Virtual actors in TypeScript and Node.js](virtual-actors.
 
 Problem guides start from a failure and show the fix without an actor first:
 [race conditions](guides/race-conditions.md),
-[turn-based rooms](guides/persistent-rooms.md), and
-[offline-first browser state](guides/offline-first.md).
+[turn-based rooms](guides/persistent-rooms.md),
+[offline-first browser state](guides/offline-first.md), and
+[saving an order and calling an outside service together](guides/transactional-outbox.md).
 
 ## 2. Package identity
 
