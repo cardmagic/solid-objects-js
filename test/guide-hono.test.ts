@@ -24,9 +24,11 @@ type Statement = {
 let directory: string
 let service: AccountService
 let started: AccountService | undefined
+let failingRuntime: SolidObjectsRuntime | undefined
 
 beforeEach(async () => {
   started = undefined
+  failingRuntime = undefined
   directory = await mkdtemp(join(tmpdir(), "guide-hono-"))
   service = await startAccountService({ path: join(directory, "accounts.sqlite3") })
   started = service
@@ -34,12 +36,19 @@ beforeEach(async () => {
 
 afterEach(async () => {
   vi.restoreAllMocks()
-  try {
-    await started?.stop()
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
+  const results = await Promise.allSettled([started?.stop(), failingRuntime?.close()])
+  await rm(directory, { recursive: true, force: true })
+  const failure = results.find(
+    (result): result is PromiseRejectedResult => result.status === "rejected",
+  )
+  if (failure !== undefined) throw failure.reason
 })
+
+async function startFailingService(): Promise<AccountService> {
+  const failing = await startAccountService({ path: join(directory, "failing.sqlite3") })
+  failingRuntime = failing.runtime
+  return failing
+}
 
 function post(path: string, options: { session?: string; amountCents?: unknown }) {
   const headers: Record<string, string> = { "content-type": "application/json" }
@@ -294,7 +303,7 @@ describe("the Hono example on SQLite", () => {
     )
     const close = vi.spyOn(SolidObjectsRuntime.prototype, "close")
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
-    const failing = await startAccountService({ path: join(directory, "failing.sqlite3") })
+    const failing = await startFailingService()
 
     await expect(failing.stop()).rejects.toBe(failure)
     expect(close.mock.contexts).toEqual([failing.runtime])
@@ -305,7 +314,7 @@ describe("the Hono example on SQLite", () => {
     const failure = new Error("a component failed while the service ran")
     vi.spyOn(SolidObjectsRuntime.prototype, "run").mockRejectedValue(failure)
     const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
-    const failing = await startAccountService({ path: join(directory, "failing.sqlite3") })
+    const failing = await startFailingService()
     await new Promise((resolve) => setImmediate(resolve))
 
     expect(consoleError).toHaveBeenCalledWith(failure)
