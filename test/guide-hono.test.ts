@@ -92,6 +92,11 @@ describe("the Hono page", () => {
     expect(page).toMatch(/replace[^.]*with your own authentication/i)
   })
 
+  it("explains that onError skips the log for Unauthorized and the middleware returns 403", () => {
+    expect(page).toContain("`onError` returns 500 and logs every error except `Unauthorized`.")
+    expect(page).not.toContain("Because `onError` runs first, it does not log")
+  })
+
   it("shows where runtime.run(signal) starts and stops with the server", () => {
     expect(page).toContain("runtime.run(signal)")
     expect(page).toContain('from "@hono/node-server"')

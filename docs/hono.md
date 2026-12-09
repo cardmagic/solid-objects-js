@@ -185,7 +185,7 @@ Message, query, destruction, subscription, and administration policies deny by d
 
 The URL names the account, and the session names the account that the caller owns. When they differ, the runtime throws `Unauthorized` before it writes a message. The actor state does not change, and the runtime records no turn.
 
-Hono passes an error from a route handler to `onError`, and then the middleware continues after `await next()` with the error in `c.error`. The middleware replaces the response with 403 when `c.error` is `Unauthorized`. Because `onError` runs first, it does not log `Unauthorized`.
+Hono passes an error from a route handler to `onError` first. `onError` returns 500 and logs every error except `Unauthorized`. Then the middleware continues after `await next()` with the error in `c.error`. When `c.error` is `Unauthorized`, the middleware replaces the 500 response with 403.
 
 Read [Authorization](authorization.md) for the other entry points.
 
