@@ -306,6 +306,21 @@ describe("authorization", () => {
 
 describe("the rules that test actors break on purpose", () => {
   let shop: Database
+  let laterStepFailures = 0
+  let ordersSeenBeforeFailure: string[][] = []
+
+  class FailsAfterSavingOrder extends Actor {
+    static override readonly actorType = "FailsAfterSavingOrder"
+
+    status = "new"
+
+    place({ sku, quantity }: { sku: string; quantity: number }): void {
+      this.status = "placed"
+      this.commitAction("save_order", { sku, quantity })
+      this.commitAction("later_step", {})
+      this.emit("request_shipment", { arguments: { orderId: this.actorId, sku, quantity } })
+    }
+  }
 
   class RejectedAfterStagingOrder extends Actor {
     static override readonly actorType = "RejectedAfterStagingOrder"
@@ -335,23 +350,64 @@ describe("the rules that test actors break on purpose", () => {
   }
 
   async function startTestActors(): Promise<SolidObjectsRuntime> {
+    laterStepFailures = 0
+    ordersSeenBeforeFailure = []
     const runtime = createRuntime({
       database: sqlite({ path }),
+      retryDelayMilliseconds: () => 250,
       authorizeMessage: ({ actorId, authorizationContext }) =>
         ownsOrder({ actorId, authorizationContext }),
       authorizeQuery: ({ actorId, authorizationContext }) =>
         ownsOrder({ actorId, authorizationContext }),
     })
     runtimes.push(runtime)
+    runtime.register(FailsAfterSavingOrder)
     runtime.register(RejectedAfterStagingOrder)
     runtime.register(DirectWriteOrder)
     runtime.registerCommitAction("save_order", saveOrder)
+    runtime.registerCommitAction("later_step", async (_argumentsValue, context) => {
+      if (laterStepFailures === 0) return
+      laterStepFailures -= 1
+      const orders = await context.connection.all<{ id: string }>("SELECT id FROM orders")
+      ordersSeenBeforeFailure.push(orders.map((order) => order.id))
+      throw new Error("a later step of the turn failed")
+    })
     runtime.registerEffect("request_shipment", requestShipment({ provider }))
     await runtime.install()
     shop = await openShop({ path })
     shops.push(shop)
     return runtime
   }
+
+  it("rolls back the saved order row when a later step of the turn fails, then writes once on the rerun", async () => {
+    const runtime = await startTestActors()
+    laterStepFailures = 1
+
+    const message = await runtime.ref(FailsAfterSavingOrder, lamp.id).send.with(asAda).place(lamp)
+    await runtime.testing.drain({ roles: ["actors"], maxPasses: 1 })
+    await runtime.testing.drain({ roles: ["effects"] })
+
+    expect(ordersSeenBeforeFailure).toEqual([[lamp.id]])
+    expect(await message.status(asAda)).toBe("ready")
+    expect(await ordersIn(shop)).toEqual([])
+    expect(provider.shipments.size).toBe(0)
+    expect(await runtime.ref(FailsAfterSavingOrder, lamp.id).snapshot(asAda)).toMatchObject({
+      status: "new",
+    })
+
+    await runUntil(
+      runtime,
+      async () => provider.shipments.size > 0,
+      "the rerun did not ship the order within 10 seconds of runtime.run(signal)",
+    )
+
+    expect(await message.status(asAda)).toBe("completed")
+    expect(await ordersIn(shop)).toEqual([lamp])
+    expect(provider.calls).toHaveLength(1)
+    expect(await runtime.ref(FailsAfterSavingOrder, lamp.id).snapshot(asAda)).toMatchObject({
+      status: "placed",
+    })
+  })
 
   it("leaves no order row and delivers no effect when the turn is rejected after it staged both", async () => {
     const runtime = await startTestActors()

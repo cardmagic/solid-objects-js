@@ -359,6 +359,8 @@ The [parity ledger](../parity.md) marks this isolation as Partial, because the g
 
 A commit action runs inside the same SQL transaction as the actor state. If the transaction rolls back, for example because a later write fails or the worker loses its lease, the writes it made through `context.connection` roll back too. The message then runs again, and the commit action runs again. Make the write safe to repeat: key the row on the actor ID or `context.messageId`. A write through any other handle is not part of the transaction and stays after a rollback.
 
+The message runs again only while it has attempts left. The `maxAttempts` option of `createRuntime()` sets the limit, which is 5 by default. A `NonRetryableError` from a commit action stops the retries at once. When the retries stop, the message becomes a dead letter, and the order row and the shipment wait for an operator. The operator retries the message with `runtime.deadLetters.retry()`, as [Dead letters, retry, and redrive](../operations.md#dead-letters-retry-and-redrive) shows. A lost lease alone never makes a dead letter.
+
 ## Authorize every caller
 
 The runtime denies every call by default. In this example, an order ID starts with the ID of the customer who owns it, for example `ada/1001`. The `ownsOrder` policy compares the part before the first `/` with the `customerId` of the caller. It refuses an ID with no customer part. The application sets `customerId` from the session after it authenticates the caller.
@@ -405,6 +407,7 @@ The [guide tests](../../test/guide-transactional-outbox.test.ts) run the code on
 - The plain outbox fix: a stop between the order insert and the outbox insert leaves neither row. A relay that sends and loses the mark-sent update sends twice, and the provider holds one shipment.
 - One successful turn leaves the actor state, one order row, and one effect. The provider gets one call, with the effect ID as the key.
 - A turn that fails in the commit action leaves no order row and delivers no effect. The rerun writes the order once and ships once.
+- A turn that fails after the commit action wrote the order row rolls that row back with the actor state and delivers no effect. The rerun writes the order once and ships once.
 - A turn that stages the commit action and the effect and then rejects leaves no order row and delivers no effect.
 - `place` does not call the provider. The effect runs when a process calls `runtime.run(signal)`.
 - An effect that runs twice with the same `context.id` leaves one shipment, and the actor records one shipment ID.

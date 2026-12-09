@@ -12,7 +12,8 @@
   shipment with `this.emit()`. The effect handler uses `context.id` as the
   provider idempotency key. The guide states the scope of
   `guardApplicationDatabase()`, the rerun of a commit action after a rollback,
-  the Cloudflare and browser limits, and that delivery is at least once. A test
+  the dead letter that the message becomes when its retries stop, the
+  Cloudflare and browser limits, and that delivery is at least once. A test
   runs each case. No runtime change and no new public API.
 - Documentation only. New guide: [Re-dispatch stored inbox rows to actors after a
   crash](docs/guides/inbox-redispatch.md). An application that stores each inbound
