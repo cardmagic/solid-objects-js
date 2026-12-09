@@ -151,6 +151,19 @@ describe("the plain outbox fix", () => {
     expect(countRows(store, "outbox")).toBe(0)
   })
 
+  it("reports the original error when SQLite rolls back the transaction by itself", () => {
+    const store = plainStore()
+    createOutbox({ database: store })
+    store.exec(
+      "CREATE TRIGGER full_disk BEFORE INSERT ON outbox BEGIN SELECT RAISE(ROLLBACK, 'the disk is full'); END",
+    )
+
+    expect(() => placeOrder({ database: store, order: lamp })).toThrow("the disk is full")
+
+    expect(countRows(store, "orders")).toBe(0)
+    expect(countRows(store, "outbox")).toBe(0)
+  })
+
   it("ships once when the relay loses the mark-sent update and sends again", async () => {
     const store = plainStore()
     createOutbox({ database: store })

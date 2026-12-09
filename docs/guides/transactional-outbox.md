@@ -153,7 +153,7 @@ export function placeOrder({ database, order }: { database: DatabaseSync; order:
       .run(order.id, order.sku, order.quantity)
     database.exec("COMMIT")
   } catch (error) {
-    database.exec("ROLLBACK")
+    if (database.isTransaction) database.exec("ROLLBACK")
     throw error
   }
 }
@@ -190,7 +190,7 @@ export async function relayOutbox({
 }
 ```
 
-**The process stops between the two inserts.** The transaction rolls back, and neither row stays. The customer can send the request again.
+**The process stops between the two inserts.** The transaction rolls back, and neither row stays. The customer can send the request again. SQLite can also roll back the transaction by itself, for example when the disk is full. `placeOrder` then skips its own `ROLLBACK`, so the caller gets the original error.
 
 **The relay calls the provider and stops before it marks the row.** The row is still unsent, so the next run calls the provider again with the same key. The provider keeps one shipment for that key. Delivery is therefore at least once, and the idempotency key makes the repeat harmless.
 
@@ -404,7 +404,7 @@ In tests, `runtime.testing.drain()` runs the queued work without a wait.
 The [guide tests](../../test/guide-transactional-outbox.test.ts) run the code on this page and check these cases:
 
 - The plain code: a stop between the save and the call leaves one order and zero shipments. A call before the save ships an order that was never saved.
-- The plain outbox fix: a stop between the order insert and the outbox insert leaves neither row. A relay that sends and loses the mark-sent update sends twice, and the provider holds one shipment.
+- The plain outbox fix: a stop between the order insert and the outbox insert leaves neither row. When SQLite rolls back the transaction by itself, the caller gets the original error. A relay that sends and loses the mark-sent update sends twice, and the provider holds one shipment.
 - One successful turn leaves the actor state, one order row, and one effect. The provider gets one call, with the effect ID as the key.
 - A turn that fails in the commit action leaves no order row and delivers no effect. The rerun writes the order once and ships once.
 - A turn that fails after the commit action wrote the order row rolls that row back with the actor state and delivers no effect. The rerun writes the order once and ships once.
