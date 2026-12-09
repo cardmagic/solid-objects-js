@@ -299,6 +299,8 @@ describe("authorization", () => {
       ownsOrder({ actorId: "ada/1001/2", authorizationContext: { customerId: "ada/1001" } }),
     ).toBe(false)
     expect(ownsOrder({ actorId: "ada/1001", authorizationContext: undefined })).toBe(false)
+    expect(ownsOrder({ actorId: "ada", authorizationContext: { customerId: "ada" } })).toBe(false)
+    expect(ownsOrder({ actorId: "/1001", authorizationContext: { customerId: "" } })).toBe(false)
   })
 })
 

@@ -20,10 +20,9 @@ export function ownsOrder({
 }): boolean {
   if (typeof authorizationContext !== "object" || authorizationContext === null) return false
   if (!("customerId" in authorizationContext)) return false
-  const owner = actorId.split("/")[0]
-  return (
-    typeof authorizationContext.customerId === "string" && authorizationContext.customerId === owner
-  )
+  const separator = actorId.indexOf("/")
+  if (separator < 1) return false
+  return authorizationContext.customerId === actorId.slice(0, separator)
 }
 
 export async function saveOrder(

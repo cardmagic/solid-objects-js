@@ -294,10 +294,9 @@ export function ownsOrder({
 }): boolean {
   if (typeof authorizationContext !== "object" || authorizationContext === null) return false
   if (!("customerId" in authorizationContext)) return false
-  const owner = actorId.split("/")[0]
-  return (
-    typeof authorizationContext.customerId === "string" && authorizationContext.customerId === owner
-  )
+  const separator = actorId.indexOf("/")
+  if (separator < 1) return false
+  return authorizationContext.customerId === actorId.slice(0, separator)
 }
 
 export async function saveOrder(
@@ -362,7 +361,7 @@ A commit action runs inside the same SQL transaction as the actor state. If the 
 
 ## Authorize every caller
 
-The runtime denies every call by default. In this example, an order ID starts with the ID of the customer who owns it, for example `ada/1001`. The `ownsOrder` policy compares the part before the first `/` with the `customerId` of the caller. The application sets `customerId` from the session after it authenticates the caller.
+The runtime denies every call by default. In this example, an order ID starts with the ID of the customer who owns it, for example `ada/1001`. The `ownsOrder` policy compares the part before the first `/` with the `customerId` of the caller. It refuses an ID with no customer part. The application sets `customerId` from the session after it authenticates the caller.
 
 A caller can send only `place`. The effect callback `shipmentStarted` comes from the runtime, so a caller cannot send it. Pass the context on each call:
 
