@@ -1,18 +1,34 @@
-import { openInbox } from "../../examples/guides/inbox-redispatch/inbox.js"
+import { once } from "node:events"
+import {
+  markDispatched,
+  openInbox,
+  pendingInboxRows,
+} from "../../examples/guides/inbox-redispatch/inbox.js"
 import { inboxRuntime } from "../../examples/guides/inbox-redispatch/inbox-runtime.js"
-import { redispatchPending } from "../../examples/guides/inbox-redispatch/redispatch.js"
+import {
+  dispatchRow,
+  redispatchPending,
+} from "../../examples/guides/inbox-redispatch/redispatch.js"
 
 type Instructions = { runtimePath: string; inboxPath: string }
 
-process.once("message", async (instructions: Instructions) => {
-  const runtime = inboxRuntime({ path: instructions.runtimePath })
-  const database = openInbox({ path: instructions.inboxPath })
-  await runtime.install()
-  process.send?.({ event: "ready" })
-  process.once("message", async () => {
-    const marked = await redispatchPending({ runtime, database, batchSize: 1 })
-    database.close()
-    await runtime.close()
-    process.send?.({ event: "done", marked })
-  })
-})
+const [instructions] = (await once(process, "message")) as [Instructions]
+const runtime = inboxRuntime({ path: instructions.runtimePath })
+const database = openInbox({ path: instructions.inboxPath })
+await runtime.install()
+process.send?.({ event: "ready" })
+
+await once(process, "message")
+const rows = pendingInboxRows({ database, limit: 100 })
+process.send?.({ event: "read", ids: rows.map((row) => row.id) })
+
+await once(process, "message")
+let marked = 0
+for (const row of rows) {
+  await dispatchRow({ runtime, row })
+  if (markDispatched({ database, id: row.id })) marked += 1
+}
+marked += await redispatchPending({ runtime, database })
+database.close()
+await runtime.close()
+process.send?.({ event: "done", marked })

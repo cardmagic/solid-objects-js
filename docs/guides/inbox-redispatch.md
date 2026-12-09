@@ -37,7 +37,7 @@ export class Account extends Actor {
 }
 ```
 
-The application stores each item in its own SQLite table. The loop reads pending rows in batches, oldest first, and marks a row dispatched only after `send` returned.
+The application stores each item in its own SQLite table. A partial index on the pending rows keeps each batch query cheap while dispatched rows pile up. The loop reads pending rows in batches, oldest first, and marks a row dispatched only after `send` returned.
 
 ```typescript
 import { DatabaseSync } from "node:sqlite"
@@ -52,7 +52,8 @@ export function openInbox({ path }: { path: string }): DatabaseSync {
       actor_id TEXT NOT NULL,
       payload TEXT NOT NULL,
       dispatched_at INTEGER
-    )
+    );
+    CREATE INDEX IF NOT EXISTS inbox_rows_pending ON inbox_rows (id) WHERE dispatched_at IS NULL;
   `)
   return database
 }
@@ -171,6 +172,12 @@ export async function redispatchPending({
 
 `redispatchPending` returns the number of rows that this call marked. Run it again and it returns `0`. A batch size bounds how many rows one query reads. If `send` throws, for example because the mailbox is full, the loop stops, the row stays pending, and the next run tries it again.
 
+## Run the runtime process
+
+`send` only stores the message in SQL. An actor runs `credit` later, in a process that has called `runtime.install()` once and then calls `runtime.run(signal)`. Register each actor class before `run`. The `inboxRuntime` function registers `Account`. The loop needs a runtime that registered `Account` and installed the schema, but it does not need to run actors, so the process that runs the loop and the process that runs the actors can be different processes on the same database. When no process runs the actors, the messages wait in SQL, and the rows are already marked dispatched. The balances change when a runtime process starts. See [step 7 of the agent guide](../agents.md#7-run-the-background-roles).
+
+In tests, `runtime.testing.drain({ roles: ["actors"] })` runs the queued actor work without a wait.
+
 ## The two crash points
 
 **The process stops after the store and before the dispatch.** The row is pending and the runtime holds no message. The next run of the loop dispatches it and marks it. The actor applies the item once.
@@ -215,7 +222,7 @@ The [guide tests](../../test/guide-inbox-redispatch.test.ts) run the code on thi
 - Rows stored before a crash and never dispatched each get one message with the expected arguments, and the loop marks each row dispatched.
 - A row dispatched before a crash and not marked yet gets no second message. The loop marks it, and the actor state shows one application.
 - A second run of the loop returns `0` and adds no message.
-- Two processes that run the loop at once leave one message per row and one application per item.
+- Two processes that both read the same pending rows, and then dispatch them, leave one message per row and one application per item.
 - The same key with the same arguments returns the stored message. The same key with different arguments throws `IdempotencyConflict`.
 - After retention pruned a message, `findBy` throws `MessagePruned`, and a send with the same key applies the item again.
 

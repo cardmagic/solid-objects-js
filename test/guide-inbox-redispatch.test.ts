@@ -84,9 +84,11 @@ function startProcess(): ChildProcess {
   return child
 }
 
-async function nextMessage(child: ChildProcess): Promise<{ event: string; marked?: number }> {
+async function nextMessage(
+  child: ChildProcess,
+): Promise<{ event: string; marked?: number; ids?: number[] }> {
   const [message] = await once(child, "message", { signal: AbortSignal.timeout(20_000) })
-  return message as { event: string; marked?: number }
+  return message as { event: string; marked?: number; ids?: number[] }
 }
 
 describe("the inbox recipe", () => {
@@ -131,9 +133,13 @@ describe("the inbox recipe", () => {
     expect(await account("acct-1")).toMatchObject({ credits: 1 })
   })
 
-  it("sends one message per row when two processes run the loop at once", async () => {
+  it("sends one message per row when two processes dispatch the same pending rows", async () => {
     for (let index = 1; index <= 6; index += 1) {
-      storeInboxRow({ database: inbox, actorId: `acct-${index % 2}`, item: { amountCents: 100 } })
+      storeInboxRow({
+        database: inbox,
+        actorId: `acct-${index % 2}`,
+        item: { amountCents: 100 },
+      })
     }
     const instructions = {
       runtimePath: join(directory, "runtime.sqlite3"),
@@ -146,9 +152,16 @@ describe("the inbox recipe", () => {
     second.send(instructions)
     await Promise.all(ready)
 
+    const read = [nextMessage(first), nextMessage(second)]
+    first.send("read")
+    second.send("read")
+    const [firstRead, secondRead] = await Promise.all(read)
+    expect(firstRead?.ids).toEqual([1, 2, 3, 4, 5, 6])
+    expect(secondRead?.ids).toEqual([1, 2, 3, 4, 5, 6])
+
     const done = [nextMessage(first), nextMessage(second)]
-    first.send("go")
-    second.send("go")
+    first.send("dispatch")
+    second.send("dispatch")
     const results = await Promise.all(done)
 
     expect(results.reduce((total, result) => total + (result.marked ?? 0), 0)).toBe(6)

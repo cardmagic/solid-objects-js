@@ -10,7 +10,8 @@ export function openInbox({ path }: { path: string }): DatabaseSync {
       actor_id TEXT NOT NULL,
       payload TEXT NOT NULL,
       dispatched_at INTEGER
-    )
+    );
+    CREATE INDEX IF NOT EXISTS inbox_rows_pending ON inbox_rows (id) WHERE dispatched_at IS NULL;
   `)
   return database
 }
