@@ -103,6 +103,13 @@ describe("the Hono page", () => {
     expect(page).toMatch(/wait in SQL/)
   })
 
+  it("says that stop() throws when run or close fails, without a claim about which error", () => {
+    expect(page).toContain(
+      "`stop()` aborts the signal, waits until `run` returns, and always closes the runtime. It throws when `run` or `close` fails.",
+    )
+    expect(page).not.toContain("then it throws the error from `run`")
+  })
+
   it("handles a stop() failure in the serve snippet with a failing exit code", () => {
     expect(page).toContain("service.stop().catch((error: unknown) => {")
     expect(page).toContain("process.exitCode = 1")
@@ -286,10 +293,23 @@ describe("the Hono example on SQLite", () => {
         }),
     )
     const close = vi.spyOn(SolidObjectsRuntime.prototype, "close")
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
     const failing = await startAccountService({ path: join(directory, "failing.sqlite3") })
 
     await expect(failing.stop()).rejects.toBe(failure)
     expect(close.mock.contexts).toEqual([failing.runtime])
+    expect(consoleError).not.toHaveBeenCalled()
+  })
+
+  it("logs a runtime.run failure while the service runs and throws it again from stop", async () => {
+    const failure = new Error("a component failed while the service ran")
+    vi.spyOn(SolidObjectsRuntime.prototype, "run").mockRejectedValue(failure)
+    const consoleError = vi.spyOn(console, "error").mockImplementation(() => undefined)
+    const failing = await startAccountService({ path: join(directory, "failing.sqlite3") })
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(consoleError).toHaveBeenCalledWith(failure)
+    await expect(failing.stop()).rejects.toBe(failure)
   })
 
   it("runs queued work while the service runs", async () => {

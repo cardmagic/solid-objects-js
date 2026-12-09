@@ -141,6 +141,9 @@ export async function startAccountService({ path }: { path: string }): Promise<A
   }
   const shutdown = new AbortController()
   const running = runtime.run(shutdown.signal)
+  running.catch((error: unknown) => {
+    if (!shutdown.signal.aborted) console.error(error)
+  })
   return {
     app: accountApp({ runtime }),
     runtime,
