@@ -13,6 +13,10 @@ import { sqlite } from "solid-objects/database/sqlite"
 
 type Entry = { kind: "deposit" | "withdrawal"; amountCents: number }
 
+function isPositiveCents(amountCents: unknown): amountCents is number {
+  return typeof amountCents === "number" && Number.isSafeInteger(amountCents) && amountCents > 0
+}
+
 export class Account extends Actor {
   static override readonly actorType = "Account"
 
@@ -27,7 +31,7 @@ export class Account extends Actor {
     deposited: boolean
     balanceCents: number
   } {
-    if (!Number.isSafeInteger(this.balanceCents + amountCents)) {
+    if (!isPositiveCents(amountCents) || !Number.isSafeInteger(this.balanceCents + amountCents)) {
       return { deposited: false, balanceCents: this.balanceCents }
     }
     this.entries = [...this.entries, { kind: "deposit", amountCents }]
@@ -39,7 +43,7 @@ export class Account extends Actor {
     withdrawn: boolean
     balanceCents: number
   } {
-    if (amountCents > this.balanceCents) {
+    if (!isPositiveCents(amountCents) || amountCents > this.balanceCents) {
       return { withdrawn: false, balanceCents: this.balanceCents }
     }
     this.entries = [...this.entries, { kind: "withdrawal", amountCents }]
@@ -87,8 +91,7 @@ async function requestedCents(c: Context): Promise<number | undefined> {
   const body: unknown = await c.req.json().catch(() => undefined)
   if (typeof body !== "object" || body === null || !("amountCents" in body)) return undefined
   const { amountCents } = body
-  if (typeof amountCents !== "number" || !Number.isSafeInteger(amountCents)) return undefined
-  return amountCents > 0 ? amountCents : undefined
+  return isPositiveCents(amountCents) ? amountCents : undefined
 }
 
 export function accountApp({ runtime }: { runtime: SolidObjectsRuntime }): Hono<AccountRoutes> {

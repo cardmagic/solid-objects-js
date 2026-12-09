@@ -183,6 +183,26 @@ describe("the Hono example on SQLite", () => {
     })
   })
 
+  it("refuses an amount that is not a positive whole number of cents in the actor itself", async () => {
+    const account = service.runtime.ref(Account, "acme").with({ authorizationContext: ada })
+    await account.deposit({ amountCents: 1_000 })
+
+    for (const amountCents of [-500, 0, 1.5]) {
+      await expect(account.deposit({ amountCents })).resolves.toEqual({
+        deposited: false,
+        balanceCents: 1_000,
+      })
+      await expect(account.withdraw({ amountCents })).resolves.toEqual({
+        withdrawn: false,
+        balanceCents: 1_000,
+      })
+    }
+    expect(await account.statement).toEqual({
+      balanceCents: 1_000,
+      entries: [{ kind: "deposit", amountCents: 1_000 }],
+    })
+  })
+
   it("keeps separate state for two accounts", async () => {
     await Promise.all([
       post("/accounts/acme/deposits", { session: "ada", amountCents: 2_500 }),

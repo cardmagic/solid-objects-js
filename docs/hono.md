@@ -12,7 +12,7 @@ Solid Objects is an independent project. It is not affiliated with Hono.
 
 ## The example
 
-Each account has one `Account` actor, and its actor ID is the account ID. The actor keeps a balance and a list of entries. Its invariant is that the balance never goes below zero and always equals the deposits minus the withdrawals in `entries`. A deposit that would make the balance larger than `Number.MAX_SAFE_INTEGER` returns `deposited: false`, so the balance never loses a cent to rounding. Save this module as `account-app.ts`:
+Each account has one `Account` actor, and its actor ID is the account ID. The actor keeps a balance and a list of entries. Its invariant is that the balance never goes below zero and always equals the deposits minus the withdrawals in `entries`. The actor itself refuses an amount that is not a positive whole number of cents, so the invariant holds for every caller, not only for the routes. A deposit that would make the balance larger than `Number.MAX_SAFE_INTEGER` returns `deposited: false`, so the balance never loses a cent to rounding. Save this module as `account-app.ts`:
 
 ```typescript
 import { Hono, type Context } from "hono"
@@ -30,6 +30,10 @@ import { sqlite } from "solid-objects/database/sqlite"
 
 type Entry = { kind: "deposit" | "withdrawal"; amountCents: number }
 
+function isPositiveCents(amountCents: unknown): amountCents is number {
+  return typeof amountCents === "number" && Number.isSafeInteger(amountCents) && amountCents > 0
+}
+
 export class Account extends Actor {
   static override readonly actorType = "Account"
 
@@ -44,7 +48,7 @@ export class Account extends Actor {
     deposited: boolean
     balanceCents: number
   } {
-    if (!Number.isSafeInteger(this.balanceCents + amountCents)) {
+    if (!isPositiveCents(amountCents) || !Number.isSafeInteger(this.balanceCents + amountCents)) {
       return { deposited: false, balanceCents: this.balanceCents }
     }
     this.entries = [...this.entries, { kind: "deposit", amountCents }]
@@ -56,7 +60,7 @@ export class Account extends Actor {
     withdrawn: boolean
     balanceCents: number
   } {
-    if (amountCents > this.balanceCents) {
+    if (!isPositiveCents(amountCents) || amountCents > this.balanceCents) {
       return { withdrawn: false, balanceCents: this.balanceCents }
     }
     this.entries = [...this.entries, { kind: "withdrawal", amountCents }]
@@ -104,8 +108,7 @@ async function requestedCents(c: Context): Promise<number | undefined> {
   const body: unknown = await c.req.json().catch(() => undefined)
   if (typeof body !== "object" || body === null || !("amountCents" in body)) return undefined
   const { amountCents } = body
-  if (typeof amountCents !== "number" || !Number.isSafeInteger(amountCents)) return undefined
-  return amountCents > 0 ? amountCents : undefined
+  return isPositiveCents(amountCents) ? amountCents : undefined
 }
 
 export function accountApp({ runtime }: { runtime: SolidObjectsRuntime }): Hono<AccountRoutes> {
