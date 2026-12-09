@@ -407,10 +407,10 @@ The [guide tests](../../test/guide-transactional-outbox.test.ts) run the code on
 - One successful turn leaves the actor state, one order row, and one effect. The provider gets one call, with the effect ID as the key.
 - A turn that fails in the commit action leaves no order row and delivers no effect. The rerun writes the order once and ships once.
 - A turn that stages the commit action and the effect and then rejects leaves no order row and delivers no effect.
-- The effect runs only while a process calls `runtime.run(signal)`.
+- `place` does not call the provider. The effect runs when a process calls `runtime.run(signal)`.
 - An effect that runs twice with the same `context.id` leaves one shipment, and the actor records one shipment ID.
 - The same idempotency key, operation, and arguments sent twice apply once and write one order row. Different arguments throw `IdempotencyConflict`.
 - A caller who does not own the order gets `Unauthorized` and writes nothing.
 - A direct write to the `orders` table from an operation through the wrapped handle fails with `ApplicationWriteForbidden` and writes nothing. A write through a handle that the application did not wrap is not stopped.
 
-Run them from a clone of the repository with `pnpm install` and then `pnpm exec vitest run test/guide-transactional-outbox.test.ts`. These tests use SQLite. They do not check PostgreSQL or MySQL, and they do not kill a process in the middle of a turn.
+Run them from a clone of the repository with `pnpm install --frozen-lockfile` and then `pnpm exec vitest run test/guide-transactional-outbox.test.ts`. These tests use SQLite. They do not check PostgreSQL or MySQL, and they do not kill a process in the middle of a turn.
