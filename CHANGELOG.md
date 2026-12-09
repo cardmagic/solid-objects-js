@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Documentation only. New guide: [Re-dispatch stored inbox rows to actors after a
+  crash](docs/guides/inbox-redispatch.md). An application that stores each inbound
+  item in its own table before it delivers the item to an actor can lose or repeat
+  an item when the process stops in between. The guide gives a loop that selects
+  pending rows in batches, dispatches each with `send.with({ idempotencyKey })`
+  and a key derived from the row ID, and marks the row. It shows both crash
+  points, states the idempotency rule (the runtime compares the operation and the
+  arguments after a JSON round-trip, and different arguments for the same key
+  throw `IdempotencyConflict`), and states the window in terms of
+  `messageRetentionMilliseconds` and `retainedIdempotencyKeys`. A test runs the
+  loop, including two processes at once. No runtime change and no new public API.
+
 ## 1.2.3 - 2026-12-08
 
 - New recipe: [Prove fencing with two processes](docs/correctness.md#prove-fencing-with-two-processes).

@@ -283,6 +283,7 @@ then shows a tested Solid Objects version with its limits:
 - [Prevent race conditions in Node.js](docs/guides/race-conditions.md)
 - [Keep turn-based room state through restarts](docs/guides/persistent-rooms.md)
 - [Offline-first state in the browser with SQLite WASM](docs/guides/offline-first.md)
+- [Re-dispatch stored inbox rows to actors after a crash](docs/guides/inbox-redispatch.md)
 
 ## Read more
 

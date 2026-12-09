@@ -158,6 +158,26 @@ const embeddedExamples = [
     language: "typescript",
   },
   {
+    documentation: "docs/guides/inbox-redispatch.md",
+    example: "examples/guides/inbox-redispatch/account.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/guides/inbox-redispatch.md",
+    example: "examples/guides/inbox-redispatch/inbox.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/guides/inbox-redispatch.md",
+    example: "examples/guides/inbox-redispatch/inbox-runtime.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/guides/inbox-redispatch.md",
+    example: "examples/guides/inbox-redispatch/redispatch.ts",
+    language: "typescript",
+  },
+  {
     documentation: "docs/compare/restate.md",
     example: "examples/compare/agent-session.ts",
     language: "typescript",
