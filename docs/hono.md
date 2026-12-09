@@ -160,8 +160,11 @@ export async function startAccountService({ path }: { path: string }): Promise<A
     runtime,
     async stop() {
       shutdown.abort()
-      await running
-      await runtime.close()
+      try {
+        await running
+      } finally {
+        await runtime.close()
+      }
     },
   }
 }
@@ -203,7 +206,7 @@ The actor applies the calls for one account one at a time. In the test, two conc
 
 ## Start and stop the runtime with the server
 
-`startAccountService` installs the schema and then starts `runtime.run(signal)` in the same process. Direct calls do not need it. Reminders, queued messages from `send`, and effects need it. `stop()` aborts the signal, waits until `run` returns, and closes the runtime.
+`startAccountService` installs the schema and then starts `runtime.run(signal)` in the same process. Direct calls do not need it. Reminders, queued messages from `send`, and effects need it. `stop()` aborts the signal, waits until `run` returns, and closes the runtime. It closes the runtime also when `run` fails, and then it throws the error from `run`.
 
 If no process runs `runtime.run(signal)`, reminders and queued work wait in SQL. They run when a process starts `runtime.run(signal)` again.
 

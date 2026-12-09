@@ -143,8 +143,11 @@ export async function startAccountService({ path }: { path: string }): Promise<A
     runtime,
     async stop() {
       shutdown.abort()
-      await running
-      await runtime.close()
+      try {
+        await running
+      } finally {
+        await runtime.close()
+      }
     },
   }
 }

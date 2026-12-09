@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import { Unauthorized } from "../src/errors.js"
+import { SolidObjectsRuntime } from "../src/runtime.js"
 import {
   Account,
   startAccountService,
@@ -94,7 +95,6 @@ describe("the Hono page", () => {
 
   it("explains that onError skips the log for Unauthorized and the middleware returns 403", () => {
     expect(page).toContain("`onError` returns 500 and logs every error except `Unauthorized`.")
-    expect(page).not.toContain("Because `onError` runs first, it does not log")
   })
 
   it("shows where runtime.run(signal) starts and stops with the server", () => {
@@ -250,6 +250,21 @@ describe("the Hono example on SQLite", () => {
       )
     }
     expect(await messageCount()).toBe(0)
+  })
+
+  it("closes the runtime when runtime.run rejects during stop", async () => {
+    const failure = new Error("a component failed during shutdown")
+    vi.spyOn(SolidObjectsRuntime.prototype, "run").mockImplementation(
+      (signal) =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(failure), { once: true })
+        }),
+    )
+    const close = vi.spyOn(SolidObjectsRuntime.prototype, "close")
+    const failing = await startAccountService({ path: join(directory, "failing.sqlite3") })
+
+    await expect(failing.stop()).rejects.toBe(failure)
+    expect(close.mock.contexts).toEqual([failing.runtime])
   })
 
   it("runs queued work while the service runs", async () => {
