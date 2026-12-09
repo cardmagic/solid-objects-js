@@ -220,11 +220,16 @@ const service = await startAccountService({ path: "accounts.sqlite3" })
 const server = serve({ fetch: service.app.fetch, port: 3000 })
 
 process.once("SIGTERM", () => {
-  server.close(async () => {
-    await service.stop()
+  server.close(() => {
+    service.stop().catch((error: unknown) => {
+      console.error(error)
+      process.exitCode = 1
+    })
   })
 })
 ```
+
+When `stop()` throws, the snippet logs the error and sets a failing exit code.
 
 ## Run the test
 

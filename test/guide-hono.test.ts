@@ -103,6 +103,11 @@ describe("the Hono page", () => {
     expect(page).toMatch(/wait in SQL/)
   })
 
+  it("handles a stop() failure in the serve snippet with a failing exit code", () => {
+    expect(page).toContain("service.stop().catch((error: unknown) => {")
+    expect(page).toContain("process.exitCode = 1")
+  })
+
   it("is listed in the README Read more list", () => {
     const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
     const readMore = readme.slice(readme.indexOf("## Read more"))
