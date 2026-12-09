@@ -22,16 +22,22 @@ type Statement = {
 
 let directory: string
 let service: AccountService
+let started: AccountService | undefined
 
 beforeEach(async () => {
+  started = undefined
   directory = await mkdtemp(join(tmpdir(), "guide-hono-"))
   service = await startAccountService({ path: join(directory, "accounts.sqlite3") })
+  started = service
 })
 
 afterEach(async () => {
   vi.restoreAllMocks()
-  await service.stop()
-  await rm(directory, { recursive: true, force: true })
+  try {
+    await started?.stop()
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
 })
 
 function post(path: string, options: { session?: string; amountCents?: unknown }) {
