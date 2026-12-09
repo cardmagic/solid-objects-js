@@ -12,7 +12,7 @@ Solid Objects is an independent project. It is not affiliated with Hono.
 
 ## The example
 
-Each account has one `Account` actor, and its actor ID is the account ID. The actor keeps a balance and a list of entries. Its invariant is that the balance never goes below zero and always equals the deposits minus the withdrawals in `entries`. Save this module as `account-app.ts`:
+Each account has one `Account` actor, and its actor ID is the account ID. The actor keeps a balance and a list of entries. Its invariant is that the balance never goes below zero and always equals the deposits minus the withdrawals in `entries`. A deposit that would make the balance larger than `Number.MAX_SAFE_INTEGER` returns `deposited: false`, so the balance never loses a cent to rounding. Save this module as `account-app.ts`:
 
 ```typescript
 import { Hono, type Context } from "hono"
@@ -40,10 +40,16 @@ export class Account extends Actor {
     return { balanceCents: this.balanceCents, entries: this.entries }
   }
 
-  deposit({ amountCents }: { amountCents: number }): { balanceCents: number } {
+  deposit({ amountCents }: { amountCents: number }): {
+    deposited: boolean
+    balanceCents: number
+  } {
+    if (!Number.isSafeInteger(this.balanceCents + amountCents)) {
+      return { deposited: false, balanceCents: this.balanceCents }
+    }
     this.entries = [...this.entries, { kind: "deposit", amountCents }]
     this.balanceCents += amountCents
-    return { balanceCents: this.balanceCents }
+    return { deposited: true, balanceCents: this.balanceCents }
   }
 
   withdraw({ amountCents }: { amountCents: number }): {
@@ -230,5 +236,6 @@ The test checks these results:
 
 - Two concurrent withdrawals for one account both apply, one at a time, and the ledger stays equal to the balance.
 - Two accounts keep separate state.
+- A deposit that would push the balance past `Number.MAX_SAFE_INTEGER` returns `deposited: false`, and the state does not change.
 - A session for one account that names another account in the URL gets 403. The state does not change, and the runtime records no message for that account.
 - A request without a known session gets 401, and the runtime records no message.

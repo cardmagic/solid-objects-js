@@ -23,10 +23,16 @@ export class Account extends Actor {
     return { balanceCents: this.balanceCents, entries: this.entries }
   }
 
-  deposit({ amountCents }: { amountCents: number }): { balanceCents: number } {
+  deposit({ amountCents }: { amountCents: number }): {
+    deposited: boolean
+    balanceCents: number
+  } {
+    if (!Number.isSafeInteger(this.balanceCents + amountCents)) {
+      return { deposited: false, balanceCents: this.balanceCents }
+    }
     this.entries = [...this.entries, { kind: "deposit", amountCents }]
     this.balanceCents += amountCents
-    return { balanceCents: this.balanceCents }
+    return { deposited: true, balanceCents: this.balanceCents }
   }
 
   withdraw({ amountCents }: { amountCents: number }): {

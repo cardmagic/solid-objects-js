@@ -159,6 +159,25 @@ describe("the Hono example on SQLite", () => {
     expect(ledgerTotal(persisted.entries)).toBe(persisted.balanceCents)
   })
 
+  it("refuses a deposit that would push the balance past the safe integer limit", async () => {
+    await post("/accounts/acme/deposits", {
+      session: "ada",
+      amountCents: Number.MAX_SAFE_INTEGER,
+    })
+
+    const response = await post("/accounts/acme/deposits", { session: "ada", amountCents: 2 })
+
+    expect(response.status).toBe(200)
+    expect(await response.json()).toEqual({
+      deposited: false,
+      balanceCents: Number.MAX_SAFE_INTEGER,
+    })
+    expect(await statement("/accounts/acme", "ada")).toEqual({
+      balanceCents: Number.MAX_SAFE_INTEGER,
+      entries: [{ kind: "deposit", amountCents: Number.MAX_SAFE_INTEGER }],
+    })
+  })
+
   it("keeps separate state for two accounts", async () => {
     await Promise.all([
       post("/accounts/acme/deposits", { session: "ada", amountCents: 2_500 }),
@@ -211,7 +230,7 @@ describe("the Hono example on SQLite", () => {
         .ref(Account, "acme")
         .with({ authorizationContext: ada })
         .deposit({ amountCents: 900 }),
-    ).resolves.toEqual({ balanceCents: 900 })
+    ).resolves.toEqual({ deposited: true, balanceCents: 900 })
   })
 
   it("answers 401 before any actor call when the request has no known session", async () => {
@@ -241,6 +260,6 @@ describe("the Hono example on SQLite", () => {
 
     await expect(
       message.wait({ timeoutMilliseconds: 5_000, authorizationContext: ada }),
-    ).resolves.toEqual({ balanceCents: 700 })
+    ).resolves.toEqual({ deposited: true, balanceCents: 700 })
   })
 })
