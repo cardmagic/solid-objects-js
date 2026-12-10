@@ -188,6 +188,36 @@ const embeddedExamples = [
     language: "typescript",
   },
   {
+    documentation: "docs/guides/transactional-outbox.md",
+    example: "examples/guides/transactional-outbox/shipping-provider.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/guides/transactional-outbox.md",
+    example: "examples/guides/transactional-outbox/plain-order.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/guides/transactional-outbox.md",
+    example: "examples/guides/transactional-outbox/outbox.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/guides/transactional-outbox.md",
+    example: "examples/guides/transactional-outbox/order.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/guides/transactional-outbox.md",
+    example: "examples/guides/transactional-outbox/shop.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/guides/transactional-outbox.md",
+    example: "examples/guides/transactional-outbox/order-runtime.ts",
+    language: "typescript",
+  },
+  {
     documentation: "docs/compare/restate.md",
     example: "examples/compare/agent-session.ts",
     language: "typescript",

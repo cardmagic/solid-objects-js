@@ -284,6 +284,7 @@ then shows a tested Solid Objects version with its limits:
 - [Keep turn-based room state through restarts](docs/guides/persistent-rooms.md)
 - [Offline-first state in the browser with SQLite WASM](docs/guides/offline-first.md)
 - [Re-dispatch stored inbox rows to actors after a crash](docs/guides/inbox-redispatch.md)
+- [Save an order and call an outside service together](docs/guides/transactional-outbox.md)
 
 ## Read more
 

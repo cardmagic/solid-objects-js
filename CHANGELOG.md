@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Documentation only. The agent guide, `docs/agents.md`, now lists the
+  [inbox redispatch guide](docs/guides/inbox-redispatch.md) with the other
+  problem guides. No runtime change and no new public API.
 - Documentation only. New page: [One actor per account in a Hono app](docs/hono.md).
   A Hono middleware looks up the caller's session on the server, builds
   `runtime.ref(Account, accountId).with({ authorizationContext: principal })`,
@@ -14,6 +17,19 @@
   example runs on Node.js 24.4 or newer with the SQLite adapter, and a test
   drives it with `app.request()`. Solid Objects does not depend on Hono. No
   runtime change and no new public API.
+- Documentation only. New guide: [Save an order and call an outside service
+  together](docs/guides/transactional-outbox.md). An application that saves an
+  order row and then calls a provider can lose the call or repeat it when the
+  process stops in between. The guide shows that failure, the plain outbox fix
+  (an outbox row in the same SQL transaction and a relay loop), and an actor
+  version. One turn writes the actor state, writes the order row through
+  `runtime.registerCommitAction()` and `this.commitAction()`, and stages the
+  shipment with `this.emit()`. The effect handler uses `context.id` as the
+  provider idempotency key. The guide states the scope of
+  `guardApplicationDatabase()`, the rerun of a commit action after a rollback,
+  the dead letter that the message becomes when its retries stop, the
+  Cloudflare and browser limits, and that delivery is at least once. A test
+  runs each case. No runtime change and no new public API.
 - Documentation only. New guide: [Re-dispatch stored inbox rows to actors after a
   crash](docs/guides/inbox-redispatch.md). An application that stores each inbound
   item in its own table before it delivers the item to an actor can lose or repeat
