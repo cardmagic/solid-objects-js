@@ -299,6 +299,12 @@ describe("allow-all authorization callbacks in README.md, docs, and examples", (
     )
   })
 
+  it("scans the Hono page and its example", () => {
+    expect(scannedPaths()).toEqual(
+      expect.arrayContaining(["docs/hono.md", join("examples", "hono", "account-app.ts")]),
+    )
+  })
+
   it("labels each allow-all callback as a local demo in the sentence next to it", () => {
     const unlabeled = allowAllSites()
       .filter((site) => !site.labeled)

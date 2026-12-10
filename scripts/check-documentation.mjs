@@ -58,6 +58,11 @@ const embeddedExamples = [
     language: "typescript",
   },
   {
+    documentation: "docs/hono.md",
+    example: "examples/hono/account-app.ts",
+    language: "typescript",
+  },
+  {
     documentation: "docs/virtual-actors.md",
     example: "examples/ticket-sale.ts",
     language: "typescript",
