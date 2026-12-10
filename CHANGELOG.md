@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+- Documentation only. New page: [One actor per account in a Hono app](docs/hono.md).
+  A Hono middleware looks up the caller's session on the server, builds
+  `runtime.ref(Account, accountId).with({ authorizationContext: principal })`,
+  and passes it to the route handlers as `c.var.account`. Concurrent requests
+  for one account apply one at a time. The policy binds the principal to the
+  actor type, the actor ID, and the operation, so a session for one account that
+  names another account in the URL gets the library's `Unauthorized`, which the
+  middleware returns as 403. A request without a session gets 401. The page
+  shows where `runtime.run(signal)` starts and stops with the server. The
+  example runs on Node.js 24.4 or newer with the SQLite adapter, and a test
+  drives it with `app.request()`. Solid Objects does not depend on Hono. No
+  runtime change and no new public API.
 - Documentation only. New guide: [Re-dispatch stored inbox rows to actors after a
   crash](docs/guides/inbox-redispatch.md). An application that stores each inbound
   item in its own table before it delivers the item to an actor can lose or repeat

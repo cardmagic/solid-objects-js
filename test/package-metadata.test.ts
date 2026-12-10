@@ -3,7 +3,15 @@ import { describe, expect, it } from "vitest"
 
 const packageDefinition = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
-) as { description: string; keywords: string[]; homepage?: string; files: string[] }
+) as {
+  description: string
+  keywords: string[]
+  homepage?: string
+  files: string[]
+  dependencies?: Record<string, string>
+  devDependencies?: Record<string, string>
+  peerDependencies?: Record<string, string>
+}
 
 describe("package metadata", () => {
   it("names the virtual actor category for TypeScript and Node.js", () => {
@@ -41,5 +49,11 @@ describe("package metadata", () => {
 
   it("ships the documentation directory that holds the agent guides", () => {
     expect(packageDefinition.files).toContain("docs")
+  })
+
+  it("keeps hono a development dependency for the Hono example only", () => {
+    expect(packageDefinition.devDependencies).toHaveProperty("hono")
+    expect(packageDefinition.dependencies ?? {}).not.toHaveProperty("hono")
+    expect(packageDefinition.peerDependencies ?? {}).not.toHaveProperty("hono")
   })
 })

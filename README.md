@@ -290,6 +290,7 @@ then shows a tested Solid Objects version with its limits:
 - [Five-minute Node guide](https://solidobjects.dev/5min/node)
 - [Virtual actors in TypeScript and Node.js](docs/virtual-actors.md)
 - [Guide for coding agents](docs/agents.md)
+- [One actor per account in a Hono app](docs/hono.md)
 - [Comparisons with Restate, DBOS, RivetKit, and Graphile Worker](docs/comparisons.md)
 - [Public API](docs/api.md)
 - [Database schema](docs/database-schema.md)
