@@ -69,6 +69,11 @@ const embeddedExamples = [
   },
   {
     documentation: "docs/agents.md",
+    example: "examples/actor-messages.ts",
+    language: "typescript",
+  },
+  {
+    documentation: "docs/agents.md",
     example: "examples/browser/draft-worker.js",
     language: "javascript",
   },
