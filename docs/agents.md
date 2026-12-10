@@ -11,8 +11,13 @@ The category guide is [Virtual actors in TypeScript and Node.js](virtual-actors.
 Problem guides start from a failure and show the fix without an actor first:
 [race conditions](guides/race-conditions.md),
 [turn-based rooms](guides/persistent-rooms.md),
-[offline-first browser state](guides/offline-first.md), and
-[re-dispatching stored inbox rows](guides/inbox-redispatch.md).
+[offline-first browser state](guides/offline-first.md),
+[re-dispatching stored inbox rows](guides/inbox-redispatch.md), and
+[saving an order and calling an outside service together](guides/transactional-outbox.md).
+
+[One actor per account in a Hono app](hono.md) shows a Hono app on Node.js
+that gives each request a reference to one actor for the account of the
+caller.
 
 ## 2. Package identity
 
@@ -152,6 +157,10 @@ await ShoppingCart.ref(subject.userId)
 ```
 
 [Authorization](authorization.md) covers each entry point.
+
+A background job or a service is also a caller. It needs a principal object,
+not a service name. See
+[A policy for a service or a background job](authorization.md#a-policy-for-a-service-or-a-background-job).
 
 ## 6. Define an actor
 
