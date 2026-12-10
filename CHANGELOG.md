@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Documentation only. The agent guide, `docs/agents.md`, now lists the
+  [inbox redispatch guide](docs/guides/inbox-redispatch.md) with the other
+  problem guides. No runtime change and no new public API.
 - Documentation only. New page: [One actor per account in a Hono app](docs/hono.md).
   A Hono middleware looks up the caller's session on the server, builds
   `runtime.ref(Account, accountId).with({ authorizationContext: principal })`,
