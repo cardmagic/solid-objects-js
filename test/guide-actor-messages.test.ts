@@ -103,6 +103,10 @@ describe("one actor sends a message to another actor", () => {
     await runtime.testing.drain({ roles: ["actors"] })
 
     await expect(message.status()).resolves.toBe("dead")
+    await expect(message.result()).rejects.toMatchObject({
+      name: "MessageFailed",
+      details: { message: "the source turn failed after sendTo" },
+    })
     await expect(
       runtime.ref(AccountThatFailsAfterSending, "account-2").snapshot(),
     ).resolves.toMatchObject({ disabled: false })
