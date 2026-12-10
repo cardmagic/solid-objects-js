@@ -269,7 +269,7 @@ export async function openShop({ path }: { path: string }): Promise<Database> {
 }
 ```
 
-The runtime registers the actor, the commit action, and the effect handler. The commit action keys the order row on the actor ID, so a repeated run writes it once. The effect handler uses `context.id` as the provider idempotency key. The value of `context.id` is the same each time the effect runs.
+The runtime registers the actor, the commit action, and the effect handler. The commit action inserts the order row with the actor ID as its primary key. If `orders` already has a row with that ID, the insert fails on the primary key, the transaction rolls back, and nothing ships. The effect handler uses `context.id` as the provider idempotency key. The value of `context.id` is the same each time the effect runs.
 
 ```typescript
 import {
@@ -303,10 +303,11 @@ export async function saveOrder(
   { sku, quantity }: JsonObject,
   context: CommitActionContext,
 ): Promise<void> {
-  await context.connection.run(
-    "INSERT INTO orders (id, sku, quantity) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING",
-    [context.actorId, sku, quantity],
-  )
+  await context.connection.run("INSERT INTO orders (id, sku, quantity) VALUES (?, ?, ?)", [
+    context.actorId,
+    sku,
+    quantity,
+  ])
 }
 
 export function requestShipment({ provider }: { provider: ShippingProvider }) {
@@ -357,7 +358,7 @@ The [parity ledger](../parity.md) marks this isolation as Partial, because the g
 
 ### When a commit action runs again
 
-A commit action runs inside the same SQL transaction as the actor state. If the transaction rolls back, for example because a later write fails or the worker loses its lease, the writes it made through `context.connection` roll back too. The message then runs again, and the commit action runs again. Make the write safe to repeat: key the row on the actor ID or `context.messageId`. A write through any other handle is not part of the transaction and stays after a rollback.
+A commit action runs inside the same SQL transaction as the actor state. If the transaction rolls back, for example because a later write fails or the worker loses its lease, the writes it made through `context.connection` roll back too. The message then runs again, and the commit action runs again. Key the row on the actor ID. The rollback removed the row the commit action wrote, so the rerun inserts it again. If `orders` already has a row with that ID from somewhere else, the insert fails on the primary key and the transaction rolls back. A write through any other handle is not part of the transaction and stays after a rollback.
 
 The message runs again only while it has attempts left. The `maxAttempts` option of `createRuntime()` sets the limit, which is 5 by default. A `NonRetryableError` from a commit action stops the retries at once. When the retries stop, the message becomes a dead letter, and the order row and the shipment wait for an operator. The operator retries the message with `runtime.deadLetters.retry()`, as [Dead letters, retry, and redrive](../operations.md#dead-letters-retry-and-redrive) shows. A lost lease alone never makes a dead letter.
 
@@ -390,6 +391,8 @@ In tests, `runtime.testing.drain()` runs the queued work without a wait.
 
 **The caller sends a new turn for a placed order.** `place` rejects it with `order_already_placed`. The rejected turn writes no row and stages no effect.
 
+**The `orders` table already has a row with this order ID.** The actor state is still `new`, so `place` does not reject the turn. The insert of the commit action fails on the primary key. The transaction rolls back, so the actor state stays `new`, the existing order row stays as it was, and no effect is staged. Nothing ships. A test covers this case.
+
 ## What this page does not give you
 
 - **Exactly-once delivery.** Delivery is at least once. An effect can run more than once, and the provider must deduplicate on `context.id`. This page does not claim exactly once. Read [Correctness and delivery semantics](../correctness.md). `pnpm run test:at-least-once` shows a repeated effect and its deduplication.
@@ -413,6 +416,7 @@ The [guide tests](../../test/guide-transactional-outbox.test.ts) run the code on
 - An effect that runs twice with the same `context.id` leaves one shipment, and the actor records one shipment ID.
 - The same idempotency key, operation, and arguments sent twice apply once and write one order row. Different arguments throw `IdempotencyConflict`.
 - A caller who does not own the order gets `Unauthorized` and writes nothing.
+- When `orders` already has a row with the order ID and the actor state is still `new`, `place` fails on the primary key. The actor state stays `new`, the existing order row stays as it was, and no effect is staged.
 - A direct write to the `orders` table from an operation through the wrapped handle fails with `ApplicationWriteForbidden` and writes nothing. A write through a handle that the application did not wrap is not stopped.
 
 Run them from a clone of the repository with `pnpm install --frozen-lockfile` and then `pnpm exec vitest run test/guide-transactional-outbox.test.ts`. These tests use SQLite. They do not check PostgreSQL or MySQL, and they do not kill a process in the middle of a turn.

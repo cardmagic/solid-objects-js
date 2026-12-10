@@ -29,10 +29,11 @@ export async function saveOrder(
   { sku, quantity }: JsonObject,
   context: CommitActionContext,
 ): Promise<void> {
-  await context.connection.run(
-    "INSERT INTO orders (id, sku, quantity) VALUES (?, ?, ?) ON CONFLICT (id) DO NOTHING",
-    [context.actorId, sku, quantity],
-  )
+  await context.connection.run("INSERT INTO orders (id, sku, quantity) VALUES (?, ?, ?)", [
+    context.actorId,
+    sku,
+    quantity,
+  ])
 }
 
 export function requestShipment({ provider }: { provider: ShippingProvider }) {

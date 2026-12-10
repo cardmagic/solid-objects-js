@@ -67,6 +67,13 @@ function countRows(store: DatabaseSync, table: "orders" | "outbox"): number {
   return Number(store.prepare(`SELECT COUNT(*) AS count FROM ${table}`).get()?.count)
 }
 
+async function effectsIn(shop: Database): Promise<number> {
+  const rows = await shop.connection((connection) =>
+    connection.all<{ count: bigint }>("SELECT COUNT(*) AS count FROM solid_objects_effects"),
+  )
+  return Number(rows[0]?.count)
+}
+
 async function startOrders({
   retryDelayMilliseconds = () => 0,
 }: {
@@ -270,6 +277,29 @@ describe("repeats", () => {
     expect(await second.result(asAda)).toEqual({ status: "placed" })
     expect(await ordersIn(shop)).toEqual([lamp])
     expect(provider.shipments.size).toBe(1)
+  })
+
+  it("fails when the orders table already has the order ID, and stages no effect", async () => {
+    const { runtime, shop } = await startOrders()
+    const existing = { ...lamp, sku: "chair", quantity: 1 }
+    await shop.connection((connection) =>
+      connection.run("INSERT INTO orders (id, sku, quantity) VALUES (?, ?, ?)", [
+        existing.id,
+        existing.sku,
+        existing.quantity,
+      ]),
+    )
+
+    await expect(runtime.ref(Order, lamp.id).with(asAda).place(lamp)).rejects.toMatchObject({
+      name: "MessageFailed",
+      details: { message: "UNIQUE constraint failed: orders.id" },
+    })
+    await runtime.testing.drain()
+
+    expect(await ordersIn(shop)).toEqual([existing])
+    expect(await effectsIn(shop)).toBe(0)
+    expect(provider.calls).toEqual([])
+    expect(await runtime.ref(Order, lamp.id).snapshot(asAda)).toMatchObject({ status: "new" })
   })
 
   it("rejects a second turn for an order that is already placed", async () => {
