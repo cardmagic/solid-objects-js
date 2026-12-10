@@ -13,6 +13,10 @@ Problem guides start from a failure and show the fix without an actor first:
 [turn-based rooms](guides/persistent-rooms.md), and
 [offline-first browser state](guides/offline-first.md).
 
+[One actor per account in a Hono app](hono.md) shows a Hono app on Node.js
+that gives each request a reference to one actor for the account of the
+caller.
+
 ## 2. Package identity
 
 | Item               | Value                                                                                                                                          |
