@@ -152,6 +152,10 @@ await ShoppingCart.ref(subject.userId)
 
 [Authorization](authorization.md) covers each entry point.
 
+A background job or a service is also a caller. It needs a principal object,
+not a service name. See
+[A policy for a service or a background job](authorization.md#a-policy-for-a-service-or-a-background-job).
+
 ## 6. Define an actor
 
 This actor is the example from the [virtual actor guide](virtual-actors.md):
