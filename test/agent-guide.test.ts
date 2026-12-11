@@ -3,6 +3,10 @@ import { describe, expect, it } from "vitest"
 
 const guide = readFileSync(new URL("../docs/agents.md", import.meta.url), "utf8")
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
+const errorsAndRecovery = readFileSync(
+  new URL("../docs/errors-and-recovery.md", import.meta.url),
+  "utf8",
+)
 const packageDefinition = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ) as { exports: Record<string, { types: string; import: string }> }
@@ -14,6 +18,15 @@ function section(markdown: string, heading: string): string {
   if (start === -1) throw new Error(`The page has no "${heading}" section`)
   const end = markdown.indexOf("\n## ", start + 1)
   return markdown.slice(start, end === -1 ? undefined : end)
+}
+
+function tableCells(markdown: string, firstCell: string): string[] {
+  const row = markdown.split("\n").find((line) => line.startsWith(`| ${firstCell} `))
+  if (row === undefined) throw new Error(`No table row starts with ${firstCell}`)
+  return row
+    .split("|")
+    .slice(1, -1)
+    .map((cell) => cell.trim())
 }
 
 function bashBlocks(markdown: string): string[] {
@@ -75,6 +88,30 @@ describe("agent guide", () => {
 
   it("shows how to cancel a reminder", () => {
     expect(guide).toContain('this.unschedule("expire", { key: buyer })')
+  })
+
+  it("explains IdempotencyConflict in step 10 with the meaning and recovery from errors and recovery", () => {
+    const [, meaning, recovery] = tableCells(errorsAndRecovery, "`IdempotencyConflict`")
+    const [, causeAndFix] = tableCells(
+      section(guide, "10. Troubleshooting"),
+      "`IdempotencyConflict`",
+    )
+
+    expect(meaning).toBe(
+      "One actor reused a key for different arguments, operation, or delivery mode.",
+    )
+    expect(recovery).toBe("Reuse a key only for the identical request.")
+    expect(causeAndFix).toBe(`${meaning} ${recovery?.replace(/\.$/, "")}`)
+  })
+
+  it("links errors and recovery below the step 10 table", () => {
+    const troubleshooting = section(guide, "10. Troubleshooting")
+    const tableEnd = troubleshooting.indexOf("\n", troubleshooting.lastIndexOf("\n|") + 1)
+
+    expect(tableEnd).toBeGreaterThan(-1)
+    expect(troubleshooting.slice(tableEnd)).toContain(
+      "[Errors and recovery](errors-and-recovery.md)",
+    )
   })
 
   it("links the database layout table from the SQLite single-owner section", () => {
