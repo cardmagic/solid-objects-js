@@ -386,17 +386,18 @@ fails. To run that proof for your own actor, see
 
 ## 10. Troubleshooting
 
-| Symptom                                 | Cause and fix                                                                                         |
-| --------------------------------------- | ----------------------------------------------------------------------------------------------------- |
-| `Unauthorized`                          | A policy denied the call. Write the policy, and pass `authorizationContext`                           |
-| A reminder or effect does not run       | No process calls `runtime.run(signal)`. Start one                                                     |
-| `SyncInsideTransaction`                 | The call ran inside an open transaction. Call the actor outside the transaction                       |
-| `SyncTimeout`                           | The call did not finish in time. The message is still durable. Wait on its reference                  |
-| `ApplicationWriteForbidden`             | An operation wrote an application table. Use `commitAction()` or `emit()`                             |
-| `Rejected`                              | The actor called `reject()`. This is a business result, not a retry                                   |
-| `ActorCallCycle`                        | Actor code called another actor directly or with `send`. Use `this.sendTo(Other.ref(id)).operation()` |
-| Wrong integer values or SQLite warnings | Node.js is older than 24.4, or older than 24.15 for the warning. Upgrade Node.js                      |
-| `ERR_REQUIRE_ESM` or import errors      | The package is ESM only. Use `import` and an ES module file                                           |
+| Symptom                                 | Cause and fix                                                                                             |
+| --------------------------------------- | --------------------------------------------------------------------------------------------------------- |
+| `Unauthorized`                          | A policy denied the call. Write the policy, and pass `authorizationContext`                               |
+| A reminder or effect does not run       | No process calls `runtime.run(signal)`. Start one                                                         |
+| `UnknownActorType`                      | The process has not registered the actor class. Call `runtime.register(...)` before `runtime.run(signal)` |
+| `SyncInsideTransaction`                 | The call ran inside an open transaction. Call the actor outside the transaction                           |
+| `SyncTimeout`                           | The call did not finish in time. The message is still durable. Wait on its reference                      |
+| `ApplicationWriteForbidden`             | An operation wrote an application table. Use `commitAction()` or `emit()`                                 |
+| `Rejected`                              | The actor called `reject()`. This is a business result, not a retry                                       |
+| `ActorCallCycle`                        | Actor code called another actor directly or with `send`. Use `this.sendTo(Other.ref(id)).operation()`     |
+| Wrong integer values or SQLite warnings | Node.js is older than 24.4, or older than 24.15 for the warning. Upgrade Node.js                          |
+| `ERR_REQUIRE_ESM` or import errors      | The package is ESM only. Use `import` and an ES module file                                               |
 
 ## 11. Guarantees to state correctly
 
