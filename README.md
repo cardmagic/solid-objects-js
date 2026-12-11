@@ -294,6 +294,7 @@ then shows a tested Solid Objects version with its limits:
 - [One actor per account in a Hono app](docs/hono.md)
 - [Comparisons with Restate, DBOS, RivetKit, and Graphile Worker](docs/comparisons.md)
 - [Public API](docs/api.md)
+- [Errors and recovery](docs/errors-and-recovery.md)
 - [Database schema](docs/database-schema.md)
 - [Versioned benchmark results](https://github.com/cardmagic/solid-objects-js/blob/main/docs/benchmarks.md)
 - [Versioning](docs/versioning.md)

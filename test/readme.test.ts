@@ -150,6 +150,15 @@ describe("README ticket hold walkthrough", () => {
   })
 })
 
+describe("README Read more list", () => {
+  it("links the errors and recovery page", () => {
+    expect(section("Read more")).toMatch(
+      /^- \[Errors and recovery\]\(docs\/errors-and-recovery\.md\)$/m,
+    )
+    expect(existsSync(new URL("../docs/errors-and-recovery.md", import.meta.url))).toBe(true)
+  })
+})
+
 describe("README database probe", () => {
   let directory: string
 
