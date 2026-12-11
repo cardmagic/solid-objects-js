@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Documentation only. The caller-facing table of
+  [Errors and recovery](docs/errors-and-recovery.md) now has a row for
+  `MessagePruned`. `reference.findBy({ idempotencyKey })` throws it for a key
+  that the actor remembers and whose message retention removed, and returns
+  `undefined` for a key that no caller ever sent. No runtime change and no new
+  public API.
 - Documentation only. The agent guide, `docs/agents.md`, now lists the
   [inbox redispatch guide](docs/guides/inbox-redispatch.md) with the other
   problem guides. No runtime change and no new public API.
