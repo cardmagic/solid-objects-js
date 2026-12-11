@@ -76,4 +76,10 @@ describe("agent guide", () => {
   it("shows how to cancel a reminder", () => {
     expect(guide).toContain('this.unschedule("expire", { key: buyer })')
   })
+
+  it("links the database layout table from the SQLite single-owner section", () => {
+    expect(section(guide, "SQLite single-owner mode")).toContain(
+      "(operations.md#choose-a-database-layout)",
+    )
+  })
 })

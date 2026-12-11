@@ -324,7 +324,9 @@ enable it if a second process, CLI, or replica writes the same file, or
 with PostgreSQL or MySQL, or with `sharedSqliteWasm`. See
 [configuration](configuration.md#single-owner),
 [operations](operations.md#single-owner), and
-[correctness](correctness.md#single-owner).
+[correctness](correctness.md#single-owner). For several processes on one host,
+or for more than one host, use the table in
+[Choose a database layout](operations.md#choose-a-database-layout).
 
 ## 8. Make external effects idempotent
 

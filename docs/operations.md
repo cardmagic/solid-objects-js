@@ -235,6 +235,18 @@ Scheduling an existing actor operation for a different time emits
 `solid_objects.reminder.replaced` after the fenced actor commit. Scheduling it
 for the same time emits nothing.
 
+## Choose a database layout
+
+The layout depends on the number of processes that write the database and on
+the number of hosts that they run on. Each row links the page that states the
+rule.
+
+| Layout                                          | What to set                                                                                                                                                                                                                                                                                                                                                                   | Source                                                                                                                                                                                 |
+| ----------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| One process is the only writer of a SQLite file | You can set `singleOwner: true`. The start check is not a lock: two processes that start at the same moment can both pass it. Only an operating system lock, such as SQLite's exclusive locking mode, keeps a second process out. [Single owner](#single-owner) shows the lock.                                                                                               | [Configuration](configuration.md#single-owner), [correctness](correctness.md#single-owner)                                                                                             |
+| Several processes on one host, one SQLite file  | Keep `singleOwner` at its default, `false`. Each process can call `runtime.run(signal)` on the same file.                                                                                                                                                                                                                                                                     | [Prove fencing with two processes](correctness.md#prove-fencing-with-two-processes)                                                                                                    |
+| Processes on more than one host                 | Use PostgreSQL 14 or newer, or MySQL 8.0 or newer with InnoDB. These are servers that other processes can reach. The runtime refuses `singleOwner: true` for them. Do not share a SQLite file between hosts. A file database uses write-ahead logging (WAL), and all processes that use a WAL database must be on the same host. WAL does not work over a network filesystem. | [Configuration](configuration.md#single-owner), [SQLite adapter](configuration.md#sqlite), [supported versions](support.md#runtime-support), [SQLite WAL](https://sqlite.org/wal.html) |
+
 ## Single owner
 
 With [`singleOwner: true`](configuration.md#single-owner), an idle runtime sends
