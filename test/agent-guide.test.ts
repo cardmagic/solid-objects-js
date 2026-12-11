@@ -106,9 +106,10 @@ describe("agent guide", () => {
 
   it("links errors and recovery below the step 10 table", () => {
     const troubleshooting = section(guide, "10. Troubleshooting")
-    const tableEnd = troubleshooting.indexOf("\n", troubleshooting.lastIndexOf("\n|") + 1)
+    const lastTableRow = troubleshooting.lastIndexOf("\n|")
 
-    expect(tableEnd).toBeGreaterThan(-1)
+    expect(lastTableRow).toBeGreaterThan(-1)
+    const tableEnd = troubleshooting.indexOf("\n", lastTableRow + 1)
     expect(troubleshooting.slice(tableEnd)).toContain(
       "[Errors and recovery](errors-and-recovery.md)",
     )
