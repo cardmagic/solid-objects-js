@@ -182,6 +182,14 @@ describe("agent guide for messages between actors", () => {
     expect(row).toContain("`this.sendTo(Other.ref(id)).operation()`")
   })
 
+  it("names UnknownActorType and the register fix from step 7 in the step 10 troubleshooting table", () => {
+    const row = tableRow(troubleshooting, "`UnknownActorType`")
+
+    expect(row.startsWith("| `UnknownActorType`")).toBe(true)
+    expect(row).toContain("The process has not registered the actor class.")
+    expect(row).toContain("`runtime.register(...)` before `runtime.run(signal)`")
+  })
+
   it("uses no em dash or en dash", () => {
     expect(guide).not.toMatch(/[–—]/)
   })
