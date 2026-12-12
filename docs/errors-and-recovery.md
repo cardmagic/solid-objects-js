@@ -61,10 +61,10 @@ These errors normally require a code or deployment correction:
   not satisfy the JSON and declaration contract.
 - `UnsupportedDatabase`: an adapter reports a database family the runtime does
   not support.
-- `UnsupportedCapability`: code on the Cloudflare backend used a facility that
-  requires the shared SQL runtime. It extends `NonRetryableError`. Read the
-  capability boundaries in [Cloudflare Durable Objects](cloudflare.md) to select
-  a supported facility.
+- `UnsupportedCapability`: code used a facility that the Cloudflare backend does
+  not support, such as one that requires the shared SQL runtime. It extends
+  `NonRetryableError`. Read the capability boundaries in
+  [Cloudflare Durable Objects](cloudflare.md) to select a supported facility.
 
 `NonRetryableError` is also the application extension point for an unexpected
 failure that retry cannot resolve:
