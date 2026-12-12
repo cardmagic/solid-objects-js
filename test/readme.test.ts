@@ -157,6 +157,11 @@ describe("README Read more list", () => {
     )
     expect(existsSync(new URL("../docs/errors-and-recovery.md", import.meta.url))).toBe(true)
   })
+
+  it("links the authorization page", () => {
+    expect(section("Read more")).toMatch(/^- \[Authorization\]\(docs\/authorization\.md\)$/m)
+    expect(existsSync(new URL("../docs/authorization.md", import.meta.url))).toBe(true)
+  })
 })
 
 describe("README database probe", () => {
