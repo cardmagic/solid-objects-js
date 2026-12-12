@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
+  documents `EnqueueOutcomeUnknown` and `UnsupportedCapability`. For
+  `EnqueueOutcomeUnknown`, call `lookupMessage()` with the `actorType`,
+  `actorId`, and `requestId` from `details`. `UnsupportedCapability` rejects a
+  facility that requires the shared SQL runtime. No runtime change and no new
+  public API.
 - Documentation only. The caller-facing table of
   [Errors and recovery](docs/errors-and-recovery.md) now has a row for
   `MessagePruned`. `reference.findBy({ idempotencyKey })` throws it for a key
