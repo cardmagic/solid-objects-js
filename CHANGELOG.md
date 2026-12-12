@@ -7,7 +7,7 @@
   actor cannot start. The stored message stays in the mailbox, and the actor
   tries it again. The page also states that this package never throws
   `InvalidStreamToken`, `InvalidComponentToken`, `UnknownComponent`, or
-  `UnknownComponentDependency`, and names the error to handle for each one. No
+  `UnknownComponentDependency`, and names the failure to handle for each one. No
   runtime change and no new public API.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `EnqueueOutcomeUnknown` and `UnsupportedCapability`. For

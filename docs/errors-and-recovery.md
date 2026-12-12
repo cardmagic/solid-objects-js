@@ -111,11 +111,13 @@ reported through instrumentation; one connection cannot fail durable
 broadcast processing for the others.
 
 `solid-objects/core` also exports four classes that this package never throws.
-Do not write recovery code for them. Handle the error that each entry names:
+Do not write recovery code for them. Handle the failure that each entry names:
 
 - `InvalidStreamToken`: this package has no stream tokens. The
-  `authorizeSubscription` policy authorizes each subscription, and a refusal
-  throws `Unauthorized`. Reauthenticate the connection or change the policy.
+  `authorizeSubscription` policy authorizes each subscription. On the shared SQL
+  runtime, `session.receive()` rejects a refused subscription with
+  `Unauthorized`. The Cloudflare session host closes the WebSocket with code
+  1008 instead. Reauthenticate the connection or change the policy.
 - `InvalidComponentToken`: this package has no component tokens. Your refresh
   endpoint authenticates the browser and reauthorizes each component.
   `SolidObjectsComponentRegistry` passes an error from your `refresh` function
