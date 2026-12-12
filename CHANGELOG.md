@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
+  documents `EnqueueOutcomeUnknown` and `UnsupportedCapability`. For
+  `EnqueueOutcomeUnknown`, the page names the `details` fields that
+  `lookupMessage()` needs to recover the message, and links the authorization
+  rules. `UnsupportedCapability` rejects a facility that the Cloudflare backend
+  does not support, such as one that requires the shared SQL runtime. No runtime
+  change and no new public API.
 - Documentation only. The caller-facing table of
   [Errors and recovery](docs/errors-and-recovery.md) now has a row for
   `MessagePruned`. `reference.findBy({ idempotencyKey })` throws it for a key

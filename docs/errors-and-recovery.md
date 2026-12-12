@@ -12,6 +12,7 @@ do not parse error messages.
 | `Unauthorized`          | The relevant deny-by-default policy refused the operation.                                                                           | Reauthenticate or change the application policy; actor IDs are not credentials.                                                                                                                                                                      |
 | `SyncEnqueueTimeout`    | The enqueue transaction did not commit before the call deadline.                                                                     | It is safe to retry with an idempotency key; no durable message exists from this attempt.                                                                                                                                                            |
 | `SyncTimeout`           | Enqueue committed but result waiting expired.                                                                                        | Retain `messageReference`, inspect `details.waitingOn`, and call `wait()` again later.                                                                                                                                                               |
+| `EnqueueOutcomeUnknown` | RPC acceptance on the Cloudflare backend is ambiguous. The actor may or may not have accepted the message.                           | Call `lookupMessage()` with `actorType`, `actorId`, and `requestId` from `details` to recover the message. Read [guarantees and recovery](cloudflare.md#guarantees-and-recovery) for the authorization and for a lookup that finds no message.       |
 | `MessageFailed`         | The durable operation failed permanently.                                                                                            | Correlate `messageId`, inspect persisted `details`, then inspect or retry its dead letter under administration authorization.                                                                                                                        |
 | `ActorDestroyed`        | An authorized waiter lost the actor incarnation it was waiting on.                                                                   | Decide whether the new incarnation should receive a new operation.                                                                                                                                                                                   |
 | `IdempotencyConflict`   | One actor reused a key for different arguments, operation, or delivery mode.                                                         | Reuse a key only for the identical request.                                                                                                                                                                                                          |
@@ -60,6 +61,10 @@ These errors normally require a code or deployment correction:
   not satisfy the JSON and declaration contract.
 - `UnsupportedDatabase`: an adapter reports a database family the runtime does
   not support.
+- `UnsupportedCapability`: code used a facility that the Cloudflare backend does
+  not support, such as one that requires the shared SQL runtime. It extends
+  `NonRetryableError`. Read the capability boundaries in
+  [Cloudflare Durable Objects](cloudflare.md) to select a supported facility.
 
 `NonRetryableError` is also the application extension point for an unexpected
 failure that retry cannot resolve:
