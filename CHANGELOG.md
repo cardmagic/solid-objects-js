@@ -54,6 +54,10 @@
   throw `IdempotencyConflict`), and states the window in terms of
   `messageRetentionMilliseconds` and `retainedIdempotencyKeys`. A test runs the
   loop, including two processes at once. No runtime change and no new public API.
+- Documentation only. The README "Read more" list now links
+  [Authorization](docs/authorization.md). That page has a tested example policy
+  that checks the actor type, the actor ID, and the operation for each caller.
+  No runtime change and no new public API.
 
 ## 1.2.3 - 2026-12-08
 
