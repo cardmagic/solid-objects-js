@@ -40,9 +40,14 @@ can reauthorize the stored operation.
 direct call, `result()`, and `wait()` throw it while the message waits for the
 next try. After setup succeeds, `wait()` on the same reference returns the
 result. `setupError` there is a JSON object with `name` and `message`, not an
-`Error` instance. The shared SQL runtime does not throw this class to a caller.
-A caller that waits receives the setup error itself, such as
-`StateMigrationError`. Import `ActorSetupFailed` from `solid-objects/core`.
+`Error` instance. Import `ActorSetupFailed` from `solid-objects/core`.
+
+The shared SQL runtime does not throw `ActorSetupFailed` to a caller. A direct
+call or `wait()` can claim the turn that fails. It then throws the setup error
+itself, such as `StateMigrationError`. That turn can belong to a different
+actor. When a background worker claims the turn, the caller can receive
+`SyncTimeout` instead. Read `actorType`, `actorId`, and `attributes.errorName`
+from the `solid_objects.activation.failed` event to find the actor to correct.
 
 ## Definition and programming errors
 
