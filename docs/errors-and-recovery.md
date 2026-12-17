@@ -13,6 +13,7 @@ do not parse error messages.
 | `SyncEnqueueTimeout`    | The enqueue transaction did not commit before the call deadline.                                                                     | It is safe to retry with an idempotency key; no durable message exists from this attempt.                                                                                                                                                            |
 | `SyncTimeout`           | Enqueue committed but result waiting expired.                                                                                        | Retain `messageReference`, inspect `details.waitingOn`, and call `wait()` again later.                                                                                                                                                               |
 | `EnqueueOutcomeUnknown` | RPC acceptance on the Cloudflare backend is ambiguous. The actor may or may not have accepted the message.                           | Call `lookupMessage()` with `actorType`, `actorId`, and `requestId` from `details` to recover the message. Read [guarantees and recovery](cloudflare.md#guarantees-and-recovery) for the authorization and for a lookup that finds no message.       |
+| `ActorSetupFailed`      | State migration, hydration, or `onActivate()` failed on the Cloudflare backend. The operation did not start and used no attempt.     | Read `name` and `message` from `setupError`, then deploy a corrected actor. The actor tries the stored message again every 30 seconds. Do not send the operation again without the same idempotency key.                                             |
 | `MessageFailed`         | The durable operation failed permanently.                                                                                            | Correlate `messageId`, inspect persisted `details`, then inspect or retry its dead letter under administration authorization.                                                                                                                        |
 | `ActorDestroyed`        | An authorized waiter lost the actor incarnation it was waiting on.                                                                   | Decide whether the new incarnation should receive a new operation.                                                                                                                                                                                   |
 | `IdempotencyConflict`   | One actor reused a key for different arguments, operation, or delivery mode.                                                         | Reuse a key only for the identical request.                                                                                                                                                                                                          |
@@ -34,6 +35,26 @@ terminal refusal or failure. `wait()` blocks until the same terminal outcomes
 or its deadline. A reference does not keep the authorization context of the
 original send. Supply the context to each of these methods, so that the runtime
 can reauthorize the stored operation.
+
+`ActorSetupFailed` is not a terminal outcome. On the Cloudflare backend, a
+direct call, `result()`, and `wait()` throw it while the message waits for the
+next try. After setup succeeds, `wait()` on the same reference returns the
+result. `setupError` there is a JSON object with `name` and `message`, not an
+`Error` instance. Import `ActorSetupFailed` from `solid-objects/core`.
+
+Only the first waiting message of the actor reports `ActorSetupFailed`. For a
+later message, a direct call or `wait()` throws `SyncTimeout`, and `result()`
+returns `undefined`.
+
+The shared SQL runtime does not throw `ActorSetupFailed` to a caller. A direct
+call or `wait()` can claim the turn that fails. It then throws the setup error
+itself, such as `StateMigrationError`. That turn can belong to a different
+actor. When a background worker claims the turn, the caller can receive
+`SyncTimeout` instead.
+
+Both backends send the `solid_objects.activation.failed` event through
+instrumentation. Read `actorType`, `actorId`, and `attributes.errorName` from
+the event to find the actor to correct.
 
 ## Definition and programming errors
 
@@ -94,10 +115,35 @@ stable public code and does not classify the operation as failed.
   which the row becomes stale. Stop the other process, or wait until that time,
   and start again.
 
+## Realtime and component errors
+
 Realtime protocol validation uses `TypeError` for malformed subscription or
 browser envelopes. Server delivery failures are isolated to the session and
 reported through instrumentation; one connection cannot fail durable
 broadcast processing for the others.
+
+`solid-objects/core` also exports four classes that this package never throws.
+Do not write recovery code for them. Handle the failure that each entry names:
+
+- `InvalidStreamToken`: this package has no stream tokens. The
+  `authorizeSubscription` policy authorizes each subscription. On the shared SQL
+  runtime, `session.receive()` rejects a refused subscription with
+  `Unauthorized`. The Cloudflare session host closes the WebSocket with code
+  1008 instead. Reauthenticate the connection or change the policy.
+- `InvalidComponentToken`: this package has no component tokens. Your refresh
+  endpoint authenticates the browser and reauthorizes each component.
+  `SolidObjectsComponentRegistry` passes an error from your `refresh` function
+  to `onError`. Correct the request or the endpoint policy.
+- `UnknownComponent`: the registry passes a `TypeError` to `onError` when a
+  refresh result names a target that the request did not include. Return results
+  only for the targets in `request.components`.
+- `UnknownComponentDependency`: `register()` throws a `TypeError` when `observes`
+  is empty or contains an empty name. The registry does not compare the names
+  with the actor. A wrong name causes no error and starts no refresh. Make each
+  name match a key that `observables()` returns.
+
+Read [the component refresh registry](browser-protocol.md#component-refresh-registry)
+for the refresh contract.
 
 ## Retry ownership
 

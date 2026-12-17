@@ -3,6 +3,13 @@
 ## Unreleased
 
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
+  documents `ActorSetupFailed`, which the Cloudflare backend throws when an
+  actor cannot start. The stored message stays in the mailbox, and the actor
+  tries it again. The page also states that this package never throws
+  `InvalidStreamToken`, `InvalidComponentToken`, `UnknownComponent`, or
+  `UnknownComponentDependency`, and names the failure to handle for each one. No
+  runtime change and no new public API.
+- Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `EnqueueOutcomeUnknown` and `UnsupportedCapability`. For
   `EnqueueOutcomeUnknown`, the page names the `details` fields that
   `lookupMessage()` needs to recover the message, and links the authorization
