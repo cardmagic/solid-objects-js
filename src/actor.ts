@@ -411,6 +411,10 @@ export abstract class Actor {
     ) {
       throw new TypeError("reminder interval must be a positive integer")
     }
+    const missedPolicy = options.missed === undefined ? "latest" : options.missed
+    if (missedPolicy !== "latest" && missedPolicy !== "all" && missedPolicy !== "skip") {
+      throw new TypeError("missed reminder policy must be latest, all, or skip")
+    }
     const key = validatedReminderKey(options.key)
     const call: ScheduleCall = { atMilliseconds, key }
     this.#openScheduleCalls.add(call)
@@ -423,7 +427,7 @@ export abstract class Actor {
         operation,
         atMilliseconds,
         arguments: jsonObject(argumentsValue),
-        missedPolicy: options.missed ?? "latest",
+        missedPolicy,
         ...(options.everyMilliseconds === undefined
           ? {}
           : { intervalMilliseconds: options.everyMilliseconds }),

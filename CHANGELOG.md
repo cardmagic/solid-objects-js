@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+- **Breaking:** `schedule()` now rejects an unknown `missed` policy with
+  `TypeError`. `missed` only declared the type `"latest" | "all" | "skip"`, so
+  a JavaScript caller or dynamic config could pass another value: `"last"` or
+  `""` failed later on insert, and `null` silently defaulted to `"latest"`.
+  Now `this.schedule({ at, missed })` throws `TypeError` with the message
+  "missed reminder policy must be latest, all, or skip" before the turn stages
+  anything, so a caller that passed `null` must omit `missed` or pass
+  `"latest"`, `"all"`, or `"skip"`. Leaving `missed` undefined still defaults
+  to `"latest"`.
 - Fix `schedule()` accepting a reminder interval that is not a positive
   integer. It rejected only `everyMilliseconds <= 0`, so
   `everyMilliseconds: Number.NaN` passed and the recurring reminder was
