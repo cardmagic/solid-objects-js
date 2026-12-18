@@ -402,13 +402,14 @@ export abstract class Actor {
   schedule(options: ReminderOptions): ScheduledOperations {
     const atMilliseconds = options.at.getTime()
     if (!Number.isFinite(atMilliseconds)) throw new TypeError("reminder time must be valid")
-    if (options.everyMilliseconds !== undefined) {
-      if (options.everyMilliseconds <= 0) {
-        throw new TypeError("reminder interval must be positive")
-      }
-      if (!Number.isSafeInteger(options.everyMilliseconds)) {
-        throw new TypeError("reminder interval must be a positive integer")
-      }
+    if (options.everyMilliseconds !== undefined && options.everyMilliseconds <= 0) {
+      throw new TypeError("reminder interval must be positive")
+    }
+    if (
+      options.everyMilliseconds !== undefined &&
+      !Number.isSafeInteger(options.everyMilliseconds)
+    ) {
+      throw new TypeError("reminder interval must be a positive integer")
     }
     const key = validatedReminderKey(options.key)
     const call: ScheduleCall = { atMilliseconds, key }
