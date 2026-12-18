@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Fix `schedule()` accepting a reminder interval that is not a positive
+  integer. It rejected only `everyMilliseconds <= 0`, so
+  `everyMilliseconds: Number.NaN` passed and the recurring reminder was
+  stored as a one-shot with no interval, while `Number.POSITIVE_INFINITY`
+  and fractional values such as `1500.5` failed at insert and left the
+  message retrying until it became a dead letter. Now
+  `this.schedule({ at, everyMilliseconds })` throws `TypeError` before the
+  turn stages anything unless the interval is a positive safe integer. Zero
+  and negative values keep the error "reminder interval must be positive",
+  and leaving `everyMilliseconds` undefined still schedules a one-shot.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
