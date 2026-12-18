@@ -58,10 +58,10 @@ class Counter extends Actor {
     }).increment({ amount })
   }
 
-  armInvalidMissed({ amount, missed }: { amount: number; missed: unknown }): void {
+  armInvalidMissed({ amount, missed }: { amount: number; missed: string }): void {
     this.schedule({
       at: new Date("2030-01-02T03:04:05.000Z"),
-      missed: missed as never,
+      missed: missed as "latest" | "all" | "skip",
     }).increment({ amount })
   }
 
