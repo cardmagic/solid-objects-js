@@ -37,6 +37,27 @@ class Counter extends Actor {
     }).increment({ amount })
   }
 
+  armNaNInterval({ amount }: { amount: number }): void {
+    this.schedule({
+      at: new Date("2030-01-02T03:04:05.000Z"),
+      everyMilliseconds: Number.NaN,
+    }).increment({ amount })
+  }
+
+  armInfiniteInterval({ amount }: { amount: number }): void {
+    this.schedule({
+      at: new Date("2030-01-02T03:04:05.000Z"),
+      everyMilliseconds: Number.POSITIVE_INFINITY,
+    }).increment({ amount })
+  }
+
+  armFractionalInterval({ amount }: { amount: number }): void {
+    this.schedule({
+      at: new Date("2030-01-02T03:04:05.000Z"),
+      everyMilliseconds: 1500.5,
+    }).increment({ amount })
+  }
+
   armKeyed({ item, at }: { item: string; at: number }): void {
     this.schedule({ at: new Date(at), key: item }).increment({ amount: 1 })
   }
@@ -345,6 +366,42 @@ describe("actor reminders", () => {
     })
     expect(Number(reminder?.run_at_ms)).toBe(new Date("2030-01-02T03:04:05.000Z").getTime())
     expect(Number(reminder?.interval_ms)).toBe(60_000)
+  })
+
+  it.each([0, -1, Number.NaN, Number.POSITIVE_INFINITY, 1500.5, Number.MAX_SAFE_INTEGER + 1])(
+    "rejects reminder interval %s before staging",
+    (everyMilliseconds) => {
+      const actor = new Counter("invalid-interval")
+      actor.prepare(new Set(["increment"]))
+
+      expect(() =>
+        actor
+          .schedule({ at: new Date("2030-01-02T03:04:05.000Z"), everyMilliseconds })
+          .increment({ amount: 1 }),
+      ).toThrow(TypeError)
+      expect(actor.hasIntents()).toBe(false)
+    },
+  )
+
+  it("stores no reminder when the interval is not a positive integer", async () => {
+    runtime = configuredRuntime({ maxAttempts: 1 })
+    await runtime.install()
+    const reference = Counter.ref("invalid-interval")
+
+    const nan = await reference.send.armNaNInterval({ amount: 1 })
+    const infinite = await reference.send.armInfiniteInterval({ amount: 1 })
+    const fractional = await reference.send.armFractionalInterval({ amount: 1 })
+
+    await runtime.worker().runUntilIdle()
+
+    expect(await nan.status()).toBe("dead")
+    expect(await infinite.status()).toBe("dead")
+    expect(await fractional.status()).toBe("dead")
+
+    const reminders = await runtime.settings.database.connection((connection) =>
+      connection.all<{ id: string }>(`SELECT id FROM ${runtime?.repository.table("reminders")}`),
+    )
+    expect(reminders).toHaveLength(0)
   })
 
   it("gives each key its own alarm", async () => {

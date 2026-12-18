@@ -405,6 +405,12 @@ export abstract class Actor {
     if (options.everyMilliseconds !== undefined && options.everyMilliseconds <= 0) {
       throw new TypeError("reminder interval must be positive")
     }
+    if (
+      options.everyMilliseconds !== undefined &&
+      !Number.isSafeInteger(options.everyMilliseconds)
+    ) {
+      throw new TypeError("reminder interval must be a positive integer")
+    }
     const key = validatedReminderKey(options.key)
     const call: ScheduleCall = { atMilliseconds, key }
     this.#openScheduleCalls.add(call)
