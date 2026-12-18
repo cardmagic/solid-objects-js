@@ -40,4 +40,17 @@ describe("PollingBackoff", () => {
       reason: "work",
     })
   })
+
+  it("keeps the minimum interval when the maximum is below the minimum", () => {
+    const backoff = new PollingBackoff({
+      minimumIntervalMilliseconds: 100,
+      maximumIntervalMilliseconds: 10,
+    })
+
+    expect(backoff.currentIntervalMilliseconds).toBe(100)
+    backoff.recordIdle()
+    expect(backoff.currentIntervalMilliseconds).toBe(100)
+    backoff.recordIdle()
+    expect(backoff.currentIntervalMilliseconds).toBe(100)
+  })
 })
