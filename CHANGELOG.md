@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Breaking:** `idempotencyKey` must now be a string on the SQL runtime. The
+  TypeScript options already declared `string`, but a JavaScript caller or
+  dynamic config could pass another type: a number was stored as `"5.0"` on
+  SQLite, so `counter.send.with({ idempotencyKey: 5 }).increment()` and a later
+  `counter.send.with({ idempotencyKey: "5" }).increment()` enqueued two messages
+  instead of deduplicating, `NaN` stored `NULL` and silently dropped the key,
+  and an object failed with the driver error "unsupported SQLite parameter
+  object". Now `counter.send.with({ idempotencyKey })` and
+  `counter.with({ idempotencyKey })` throw `TypeError` with the message
+  "idempotencyKey must be a string" before any message row is written, and
+  `this.sendTo(reference, { idempotencyKey })` fails the turn before writing the
+  outbound message. `undefined` and `null` still mean no key, and an empty
+  string still works. A caller that passed a number or other non-string value
+  must pass a string.
 - **Breaking:** `schedule()` now treats a `null` reminder `key` like an omitted
   key and rejects any other value that is not a string or number with
   `TypeError`. In a JavaScript caller or dynamic config, `key: null` used to

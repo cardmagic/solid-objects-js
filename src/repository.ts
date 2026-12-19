@@ -364,6 +364,14 @@ export class Repository {
     connection: DatabaseConnection,
     input: EnqueueInput,
   ): Promise<MessageRow> {
+    const idempotencyKey: unknown = input.idempotencyKey
+    if (
+      idempotencyKey !== undefined &&
+      idempotencyKey !== null &&
+      typeof idempotencyKey !== "string"
+    ) {
+      throw new TypeError("idempotencyKey must be a string")
+    }
     const now = await connection.nowMilliseconds()
     let identified = await this.findInstanceId({
       connection,
