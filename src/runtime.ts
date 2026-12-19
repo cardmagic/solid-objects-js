@@ -1919,9 +1919,9 @@ export class SolidObjectsRuntime {
       } catch {
         throw new TypeError("availableAt must be a valid date")
       }
-      if (!Number.isFinite(availableAtMilliseconds)) {
-        throw new TypeError("availableAt must be a valid date")
-      }
+    }
+    if (availableAtMilliseconds !== undefined && !Number.isFinite(availableAtMilliseconds)) {
+      throw new TypeError("availableAt must be a valid date")
     }
     const registered = this.fetchActor(reference.actorType)
     const message = await this.repository.enqueue({
