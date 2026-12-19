@@ -58,6 +58,13 @@ class Counter extends Actor {
     }).increment({ amount })
   }
 
+  armInvalidMissed({ amount, missed }: { amount: number; missed: string }): void {
+    this.schedule({
+      at: new Date("2030-01-02T03:04:05.000Z"),
+      missed: missed as "latest" | "all" | "skip",
+    }).increment({ amount })
+  }
+
   armKeyed({ item, at }: { item: string; at: number }): void {
     this.schedule({ at: new Date(at), key: item }).increment({ amount: 1 })
   }
@@ -402,6 +409,78 @@ describe("actor reminders", () => {
       connection.all<{ id: string }>(`SELECT id FROM ${runtime?.repository.table("reminders")}`),
     )
     expect(reminders).toHaveLength(0)
+  })
+
+  it.each(["last", "", "LATEST", "none", null, 7, true, {}])(
+    "rejects missed policy %j before staging",
+    (missed) => {
+      const actor = new Counter("invalid-missed")
+      actor.prepare(new Set(["increment"]))
+
+      expect(() =>
+        actor
+          .schedule({ at: new Date("2030-01-02T03:04:05.000Z"), missed: missed as never })
+          .increment({ amount: 1 }),
+      ).toThrow(new TypeError("missed reminder policy must be latest, all, or skip"))
+      expect(JSON.parse(actor.intentSnapshot())).toMatchObject({
+        intents: { reminders: [] },
+        openScheduleCalls: [],
+      })
+    },
+  )
+
+  it.each(["latest", "all", "skip"] as const)("accepts missed policy %s", (missed) => {
+    const actor = new Counter("valid-missed")
+    actor.prepare(new Set(["increment"]))
+
+    actor.schedule({ at: new Date("2030-01-02T03:04:05.000Z"), missed }).increment({ amount: 1 })
+
+    expect(actor.drainIntents().reminders).toEqual([
+      expect.objectContaining({ missedPolicy: missed }),
+    ])
+  })
+
+  it("defaults the missed policy to latest when omitted or undefined", () => {
+    const actor = new Counter("default-missed")
+    actor.prepare(new Set(["increment"]))
+    const at = new Date("2030-01-02T03:04:05.000Z")
+
+    actor.schedule({ at }).increment({ amount: 1 })
+    actor.schedule({ at, missed: undefined as never }).increment({ amount: 1 })
+
+    expect(actor.drainIntents().reminders).toEqual([
+      expect.objectContaining({ missedPolicy: "latest" }),
+      expect.objectContaining({ missedPolicy: "latest" }),
+    ])
+  })
+
+  it("stores no reminder when the missed policy is invalid", async () => {
+    runtime = configuredRuntime({ maxAttempts: 1 })
+    await runtime.install()
+    const reference = Counter.ref("invalid-missed")
+
+    const last = await reference.send.armInvalidMissed({ amount: 1, missed: "last" })
+    const empty = await reference.send.armInvalidMissed({ amount: 1, missed: "" })
+
+    await runtime.worker().runUntilIdle()
+
+    expect(await last.status()).toBe("dead")
+    expect(await empty.status()).toBe("dead")
+
+    const reminders = await runtime.settings.database.connection((connection) =>
+      connection.all<{ id: string }>(`SELECT id FROM ${runtime?.repository.table("reminders")}`),
+    )
+    expect(reminders).toHaveLength(0)
+    const failed = await runtime.settings.database.connection((connection) =>
+      connection.all<{ error: string | null }>(
+        `SELECT error FROM ${runtime?.repository.table("messages")} ORDER BY id`,
+      ),
+    )
+    expect(failed).toHaveLength(2)
+    for (const row of failed) {
+      expect(row.error).toContain("TypeError")
+      expect(row.error).toContain("missed reminder policy must be latest, all, or skip")
+    }
   })
 
   it("gives each key its own alarm", async () => {
