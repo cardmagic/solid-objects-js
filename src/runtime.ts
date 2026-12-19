@@ -1914,10 +1914,11 @@ export class SolidObjectsRuntime {
       "availableAt" in invocationOptions ? invocationOptions.availableAt : undefined
     let availableAtMilliseconds: number | undefined
     if (requestedAvailableAt !== undefined) {
-      availableAtMilliseconds =
-        typeof requestedAvailableAt?.getTime === "function"
-          ? requestedAvailableAt.getTime()
-          : Number.NaN
+      try {
+        availableAtMilliseconds = Date.prototype.getTime.call(requestedAvailableAt)
+      } catch {
+        throw new TypeError("availableAt must be a valid date")
+      }
       if (!Number.isFinite(availableAtMilliseconds)) {
         throw new TypeError("availableAt must be a valid date")
       }

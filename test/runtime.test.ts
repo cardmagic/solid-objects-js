@@ -286,14 +286,33 @@ describe("typed actor references", () => {
     await expect(
       counter.send.with({ availableAt: new Date(Number.NaN) }).increment({ amount: 1 }),
     ).rejects.toThrow(new TypeError("availableAt must be a valid date"))
-    await expect(
-      counter.send.with({ availableAt: null as unknown as Date }).increment({ amount: 1 }),
-    ).rejects.toThrow(new TypeError("availableAt must be a valid date"))
+    for (const invalidAvailableAt of [
+      null as unknown as Date,
+      { getTime: () => 0 } as unknown as Date,
+      Object.create(Date.prototype) as Date,
+    ]) {
+      await expect(
+        counter.send.with({ availableAt: invalidAvailableAt }).increment({ amount: 1 }),
+      ).rejects.toThrow(new TypeError("availableAt must be a valid date"))
+    }
 
-    const stored = await runtime.settings.database.connection((connection) =>
-      connection.all<{ id: string }>(`SELECT id FROM ${runtime?.repository.table("messages")}`),
+    const counts = await runtime.settings.database.connection((connection) =>
+      connection.get<{
+        instances: number | bigint
+        messages: number | bigint
+        ready: number | bigint
+      }>(
+        `SELECT
+           (SELECT COUNT(*) FROM ${runtime?.repository.table("instances")}) AS instances,
+           (SELECT COUNT(*) FROM ${runtime?.repository.table("messages")}) AS messages,
+           (SELECT COUNT(*) FROM ${runtime?.repository.table("ready_messages")}) AS ready`,
+      ),
     )
-    expect(stored).toEqual([])
+    expect({
+      instances: Number(counts?.instances),
+      messages: Number(counts?.messages),
+      ready: Number(counts?.ready),
+    }).toEqual({ instances: 0, messages: 0, ready: 0 })
 
     const availableAt = new Date(Date.now() + 60_000)
     const delayed = await counter.send.with({ availableAt }).increment({ amount: 2 })

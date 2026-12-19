@@ -32,15 +32,15 @@
   and negative values keep the error "reminder interval must be positive",
   and leaving `everyMilliseconds` undefined still schedules a one-shot.
 - Fix async sends with an invalid `availableAt` not being rejected before the
-  insert. Passing `availableAt: new Date(Number.NaN)` (for example
-  `new Date("not a date")`) reached the SQL insert with a `NaN` available time
-  instead of a clear argument error. Now
+  insert. Passing `availableAt: new Date(Number.NaN)` or
+  `availableAt: new Date("not a date")` reached the SQL insert with a `NaN`
+  available time instead of a clear argument error. Now
   `runtime.ref(Actor, id).send.with({ availableAt })` rejects a `Date` whose
-  time is `NaN`, and any other non-`Date` value, with `TypeError` and the
-  message "availableAt must be a valid date" before any row is written,
-  matching the Cloudflare backend's error for an invalid `Date`. A future
-  `Date` still delays the message, and omitting `availableAt` still enqueues it
-  for delivery now.
+  time is `NaN`, and any non-`Date` value other than `undefined`, with
+  `TypeError` and the message "availableAt must be a valid date" before any
+  row is written, matching the Cloudflare backend's error for an invalid
+  `Date`. A future `Date` still delays the message, and omitting `availableAt`
+  still enqueues it for delivery now.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
