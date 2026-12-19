@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+- **Breaking:** `schedule()` now treats a `null` reminder `key` like an omitted
+  key and rejects any other value that is not a string or number with
+  `TypeError`. In a JavaScript caller or dynamic config, `key: null` used to
+  compose the name `increment:null`, so
+  `this.schedule({ at }).increment()` followed by
+  `this.schedule({ at, key: null }).increment()` stored two reminders instead
+  of one. An object, array, or boolean key was converted with `String()`, so
+  `key: {}` composed `increment:[object Object]`. Now `null` behaves like an
+  omitted key in `schedule()`, `reminder()`, and `unschedule()`, and a non-null
+  key that is not a string or number throws `TypeError` with the message
+  "reminder key must be a string or number" before the turn stages anything.
+  String keys (except `""`, which keeps "reminder key must not be empty") and
+  numeric keys such as `0` still work. A caller that relied on `null` or a
+  non-string value composing a key must pass a string or number.
 - **Breaking:** `schedule()` now rejects an unknown `missed` policy with
   `TypeError`. `missed` only declared the type `"latest" | "all" | "skip"`, so
   a JavaScript caller or dynamic config could pass another value: `"last"` or
