@@ -1,10 +1,18 @@
-import { describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it } from "vitest"
 import { buildSettings, type SolidObjectsConfiguration } from "../src/configuration.js"
-import { sqlite } from "../src/database/sqlite.js"
+import { sqlite, type SQLiteDatabase } from "../src/database/sqlite.js"
+
+const databases: SQLiteDatabase[] = []
 
 function settingsFor(configuration: Partial<SolidObjectsConfiguration>) {
-  return buildSettings({ database: sqlite({ path: ":memory:" }), ...configuration })
+  const database = sqlite({ path: ":memory:" })
+  databases.push(database)
+  return buildSettings({ database, ...configuration })
 }
+
+afterEach(async () => {
+  for (const database of databases.splice(0).reverse()) await database.close()
+})
 
 describe("retryDelayMilliseconds configuration", () => {
   it("refuses a value that is not a function", () => {
