@@ -40,22 +40,26 @@ class ReminderKeys extends Actor {
     this.schedule({ at: FUTURE, key: "" }).increment()
   }
 
-  async readWithNullKey(): Promise<ScheduledReminder | null> {
-    return (await this.reminder("increment", { key: null as never })) ?? null
+  async readWithKey({ key }: { key: string | number | null }): Promise<ScheduledReminder | null> {
+    return (await this.reminder("increment", { key: key as never })) ?? null
   }
 
-  async readByHandleWithNullKey(): Promise<ScheduledReminder | null> {
+  async readByHandleWithKey({
+    key,
+  }: {
+    key: string | number | null
+  }): Promise<ScheduledReminder | null> {
     if (!this.handle) throw new Error("no reminder handle")
-    return (await this.reminder(this.handle, { key: null as never })) ?? null
+    return (await this.reminder(this.handle, { key: key as never })) ?? null
   }
 
-  unscheduleWithNullKey(): void {
-    this.unschedule("increment", { key: null as never })
+  unscheduleWithKey({ key }: { key: string | number | null }): void {
+    this.unschedule("increment", { key: key as never })
   }
 
-  unscheduleByHandleWithNullKey(): void {
+  unscheduleByHandleWithKey({ key }: { key: string | number | null }): void {
     if (!this.handle) throw new Error("no reminder handle")
-    this.unschedule(this.handle, { key: null as never })
+    this.unschedule(this.handle, { key: key as never })
   }
 
   increment(): void {}
@@ -104,7 +108,10 @@ describe("reminder key validation", () => {
     const reference = ReminderKeys.ref("alice")
     await reference.scheduleUnkeyed()
 
-    expect(await reference.readWithNullKey()).toMatchObject({ name: "increment", key: null })
+    expect(await reference.readWithKey({ key: null })).toMatchObject({
+      name: "increment",
+      key: null,
+    })
     expect(await reminderNames(started)).toEqual(["increment"])
   })
 
@@ -113,7 +120,7 @@ describe("reminder key validation", () => {
     const reference = ReminderKeys.ref("alice")
     await reference.scheduleUnkeyed()
 
-    expect(await reference.readByHandleWithNullKey()).toMatchObject({
+    expect(await reference.readByHandleWithKey({ key: null })).toMatchObject({
       name: "increment",
       key: null,
     })
@@ -123,7 +130,7 @@ describe("reminder key validation", () => {
     const started = await start()
     const reference = ReminderKeys.ref("alice")
     await reference.scheduleUnkeyed()
-    await reference.unscheduleWithNullKey()
+    await reference.unscheduleWithKey({ key: null })
 
     expect(await reminderNames(started)).toEqual([])
   })
@@ -132,7 +139,7 @@ describe("reminder key validation", () => {
     const started = await start()
     const reference = ReminderKeys.ref("alice")
     await reference.scheduleUnkeyed()
-    await reference.unscheduleByHandleWithNullKey()
+    await reference.unscheduleByHandleWithKey({ key: null })
 
     expect(await reminderNames(started)).toEqual([])
   })
@@ -165,5 +172,47 @@ describe("reminder key validation", () => {
       details: { name: "TypeError", message: "reminder key must be a string or number" },
     })
     expect(await reminderNames(started)).toEqual([])
+  })
+
+  it.each([
+    ["an object", {} as never],
+    ["a boolean", true as never],
+  ] as const)("rejects %s key when reading and cancelling", async (_label, key) => {
+    await start()
+    const reference = ReminderKeys.ref("alice")
+    await reference.scheduleUnkeyed()
+    const details = { name: "TypeError", message: "reminder key must be a string or number" }
+
+    await expect(reference.readWithKey({ key })).rejects.toMatchObject({ details })
+    await expect(reference.unscheduleWithKey({ key })).rejects.toMatchObject({ details })
+    await expect(reference.readByHandleWithKey({ key })).rejects.toMatchObject({ details })
+    await expect(reference.unscheduleByHandleWithKey({ key })).rejects.toMatchObject({ details })
+  })
+
+  it("rejects an empty string key when reading and cancelling", async () => {
+    await start()
+    const reference = ReminderKeys.ref("alice")
+    await reference.scheduleUnkeyed()
+    const details = { name: "TypeError", message: "reminder key must not be empty" }
+
+    await expect(reference.readWithKey({ key: "" })).rejects.toMatchObject({ details })
+    await expect(reference.unscheduleWithKey({ key: "" })).rejects.toMatchObject({ details })
+    await expect(reference.readByHandleWithKey({ key: "" })).rejects.toMatchObject({ details })
+    await expect(reference.unscheduleByHandleWithKey({ key: "" })).rejects.toMatchObject({
+      details,
+    })
+  })
+
+  it.each([
+    ["a string", "a"],
+    ["a numeric", 0],
+  ] as const)("rejects %s key passed with a handle", async (_label, key) => {
+    await start()
+    const reference = ReminderKeys.ref("alice")
+    await reference.scheduleUnkeyed()
+    const details = { name: "TypeError", message: "a reminder handle already names its key" }
+
+    await expect(reference.readByHandleWithKey({ key })).rejects.toMatchObject({ details })
+    await expect(reference.unscheduleByHandleWithKey({ key })).rejects.toMatchObject({ details })
   })
 })
