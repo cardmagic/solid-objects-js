@@ -55,6 +55,17 @@
   row is written, matching the Cloudflare backend's error for an invalid
   `Date`. A future `Date` still delays the message, and omitting `availableAt`
   still enqueues it for delivery now.
+- Fix `Actor#sendTo()` accepting a non-`Date` `availableAt` and failing with a
+  raw property or call error. Passing `availableAt: null`, a date string, a
+  number, or a plain object failed inside actor execution with
+  "Cannot read properties of null (reading 'getTime')" or
+  "options.availableAt.getTime is not a function" instead of a clear argument
+  error. Now `this.sendTo(reference, { availableAt })` throws `TypeError` with
+  the message "message availability time must be valid" before the turn stages
+  any outbound message, matching the async send validation. An invalid `Date`
+  still throws that error, while omitting `availableAt`, passing `undefined`,
+  or passing a valid `Date` (including a past date) stages the message as
+  before.
 - Fix a non-function `retryDelayMilliseconds` setting not being rejected by
   `configure()`. A JavaScript caller or dynamic config that passed a number
   such as `retryDelayMilliseconds: 1000` configured without error, then threw
