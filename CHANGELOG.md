@@ -41,6 +41,14 @@
   row is written, matching the Cloudflare backend's error for an invalid
   `Date`. A future `Date` still delays the message, and omitting `availableAt`
   still enqueues it for delivery now.
+- Fix a non-function `retryDelayMilliseconds` setting not being rejected by
+  `configure()`. A JavaScript caller or dynamic config that passed a number
+  such as `retryDelayMilliseconds: 1000` configured without error, then threw
+  "retryDelayMilliseconds is not a function" inside the retry path when a
+  message, effect, or broadcast failed. `configure()` now throws `TypeError`
+  with the message "retryDelayMilliseconds must be a function". Omitting the
+  setting still uses the default exponential backoff, and a custom function
+  keeps working unchanged.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor

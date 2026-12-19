@@ -346,6 +346,9 @@ function validateSettings(settings: RuntimeSettings): void {
   ) {
     throw new TypeError("redriveBatchPauseMilliseconds must not be negative")
   }
+  if (typeof settings.retryDelayMilliseconds !== "function") {
+    throw new TypeError("retryDelayMilliseconds must be a function")
+  }
   if (typeof settings.administrationIdentity !== "function") {
     throw new TypeError("administrationIdentity must be a function")
   }
