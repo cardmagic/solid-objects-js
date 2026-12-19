@@ -41,11 +41,11 @@
   row is written, matching the Cloudflare backend's error for an invalid
   `Date`. A future `Date` still delays the message, and omitting `availableAt`
   still enqueues it for delivery now.
-- Fix a non-function `retryDelayMilliseconds` setting not being rejected when a
-  runtime is configured. A JavaScript caller or dynamic config that passed a
-  number such as `retryDelayMilliseconds: 1000` configured without error, then
-  threw "retryDelayMilliseconds is not a function" inside the retry path when a
-  message, effect, or broadcast failed. Configuration now throws `TypeError`
+- Fix a non-function `retryDelayMilliseconds` setting not being rejected by
+  `configure()`. A JavaScript caller or dynamic config that passed a number
+  such as `retryDelayMilliseconds: 1000` configured without error, then threw
+  "retryDelayMilliseconds is not a function" inside the retry path when a
+  message, effect, or broadcast failed. `configure()` now throws `TypeError`
   with the message "retryDelayMilliseconds must be a function". Omitting the
   setting still uses the default exponential backoff, and a custom function
   keeps working unchanged.
