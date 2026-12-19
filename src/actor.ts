@@ -473,7 +473,7 @@ export abstract class Actor {
       return reminderName(operationOrHandle, validatedReminderKey(options.key))
     }
 
-    return handleName(operationOrHandle, options.key)
+    return handleName(operationOrHandle, validatedReminderKey(options.key))
   }
 
   async #reminderView(): Promise<Map<string, ScheduledReminder>> {

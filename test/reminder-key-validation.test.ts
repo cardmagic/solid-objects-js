@@ -2,15 +2,17 @@ import { afterEach, describe, expect, it } from "vitest"
 import { Actor } from "../src/actor.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
-import type { ScheduledReminder } from "../src/types.js"
+import type { ReminderHandle, ScheduledReminder } from "../src/types.js"
 
 const FUTURE = new Date(Date.UTC(2031, 0, 1))
 
 class ReminderKeys extends Actor {
   static override readonly actorType = "reminder-keys"
 
+  handle: ReminderHandle | null = null
+
   scheduleUnkeyed(): void {
-    this.schedule({ at: FUTURE }).increment()
+    this.handle = this.schedule({ at: FUTURE }).increment()
   }
 
   scheduleKeyed({ key }: { key: string | number }): void {
@@ -42,8 +44,18 @@ class ReminderKeys extends Actor {
     return (await this.reminder("increment", { key: null as never })) ?? null
   }
 
+  async readByHandleWithNullKey(): Promise<ScheduledReminder | null> {
+    if (!this.handle) throw new Error("no reminder handle")
+    return (await this.reminder(this.handle, { key: null as never })) ?? null
+  }
+
   unscheduleWithNullKey(): void {
     this.unschedule("increment", { key: null as never })
+  }
+
+  unscheduleByHandleWithNullKey(): void {
+    if (!this.handle) throw new Error("no reminder handle")
+    this.unschedule(this.handle, { key: null as never })
   }
 
   increment(): void {}
@@ -96,11 +108,31 @@ describe("reminder key validation", () => {
     expect(await reminderNames(started)).toEqual(["increment"])
   })
 
+  it("reads the unkeyed reminder by handle when the key is null", async () => {
+    await start()
+    const reference = ReminderKeys.ref("alice")
+    await reference.scheduleUnkeyed()
+
+    expect(await reference.readByHandleWithNullKey()).toMatchObject({
+      name: "increment",
+      key: null,
+    })
+  })
+
   it("cancels the unkeyed reminder when the key is null", async () => {
     const started = await start()
     const reference = ReminderKeys.ref("alice")
     await reference.scheduleUnkeyed()
     await reference.unscheduleWithNullKey()
+
+    expect(await reminderNames(started)).toEqual([])
+  })
+
+  it("cancels the unkeyed reminder by handle when the key is null", async () => {
+    const started = await start()
+    const reference = ReminderKeys.ref("alice")
+    await reference.scheduleUnkeyed()
+    await reference.unscheduleByHandleWithNullKey()
 
     expect(await reminderNames(started)).toEqual([])
   })
