@@ -180,8 +180,11 @@ function scheduleCallArguments(call: ScheduleCall): string {
   return `{ ${at}, key: ${JSON.stringify(call.key)} }`
 }
 
-function validatedReminderKey(key: string | number | undefined): string | undefined {
-  if (key === undefined) return undefined
+function validatedReminderKey(key: string | number | null | undefined): string | undefined {
+  if (key === undefined || key === null) return undefined
+  if (typeof key !== "string" && typeof key !== "number") {
+    throw new TypeError("reminder key must be a string or number")
+  }
 
   const reminderKey = String(key)
   if (reminderKey.length === 0) throw new TypeError("reminder key must not be empty")
