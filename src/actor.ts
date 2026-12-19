@@ -499,7 +499,15 @@ export abstract class Actor {
     reference: ActorReference<TargetActor>,
     options: OutboundMessageOptions = {},
   ): StagedOperations<TargetActor> {
-    if (options.availableAt !== undefined && !Number.isFinite(options.availableAt.getTime())) {
+    let availableAtMilliseconds: number | undefined
+    if (options.availableAt !== undefined) {
+      try {
+        availableAtMilliseconds = Date.prototype.getTime.call(options.availableAt)
+      } catch {
+        throw new TypeError("message availability time must be valid")
+      }
+    }
+    if (availableAtMilliseconds !== undefined && !Number.isFinite(availableAtMilliseconds)) {
       throw new TypeError("message availability time must be valid")
     }
 
@@ -509,9 +517,7 @@ export abstract class Actor {
         actorId: reference.actorId,
         operation,
         arguments: jsonObject(argumentsValue),
-        ...(options.availableAt === undefined
-          ? {}
-          : { availableAtMilliseconds: options.availableAt.getTime() }),
+        ...(availableAtMilliseconds === undefined ? {} : { availableAtMilliseconds }),
         ...(options.idempotencyKey === undefined ? {} : { idempotencyKey: options.idempotencyKey }),
       })
     })
