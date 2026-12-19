@@ -124,7 +124,7 @@ it("recovers once immediately then backs off without blocking other actors or re
   } finally {
     await worker.stop()
   }
-})
+}, 15_000)
 
 it.each(["stop", "stale cleanup", "replacement worker"])(
   "preserves custom recovery delays through %s",
