@@ -75,6 +75,9 @@ export function buildCloudflareSettings(configuration: CloudflareConfiguration) 
       throw new TypeError(`${name} must be a positive safe integer`)
     }
   }
+  if (typeof settings.retryDelayMilliseconds !== "function") {
+    throw new TypeError("retryDelayMilliseconds must be a function")
+  }
   return settings
 }
 

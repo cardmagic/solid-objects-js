@@ -63,6 +63,15 @@
   with the message "retryDelayMilliseconds must be a function". Omitting the
   setting still uses the default exponential backoff, and a custom function
   keeps working unchanged.
+- Fix a non-function `retryDelayMilliseconds` setting not being rejected by the
+  Cloudflare runtime configuration. A JavaScript caller or dynamic config that
+  returned a number such as `retryDelayMilliseconds: 1000` from
+  `createDurableObjectsHost({ configure })` built settings without error, then
+  threw "retryDelayMilliseconds is not a function" inside the retry path when a
+  message, effect, or broadcast failed. The Cloudflare host configuration now
+  throws `TypeError` with the message "retryDelayMilliseconds must be a
+  function". Omitting the setting still uses the default exponential backoff,
+  and a custom function keeps working unchanged.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
