@@ -180,6 +180,15 @@ describe("Durable Objects runtime", () => {
     expect(() => runtime().ref(Counter, "")).toThrow(new InvalidActor("actor ID cannot be empty"))
   })
 
+  it("rejects null and undefined actor IDs in references", () => {
+    expect(() => runtime().ref(Counter, null as never)).toThrow(
+      new InvalidActor("actor ID cannot be empty"),
+    )
+    expect(() => runtime().ref(Counter, undefined as never)).toThrow(
+      new InvalidActor("actor ID cannot be empty"),
+    )
+  })
+
   it("keeps non-empty string and numeric actor IDs in references", () => {
     expect(runtime().ref(Counter, "a").actorId).toBe("a")
     expect(runtime().ref(Counter, 0).actorId).toBe("0")

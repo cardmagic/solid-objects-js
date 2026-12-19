@@ -76,6 +76,8 @@ export class CloudflareRuntime implements ActorRuntime {
     actorId: ActorIdentifier,
   ): ActorReference<ActorType> {
     const definition = validateDefinition(actorClass)
+    if (actorId === null || actorId === undefined)
+      throw new InvalidActor("actor ID cannot be empty")
     const normalizedActorId = String(actorId)
     if (normalizedActorId === "") throw new InvalidActor("actor ID cannot be empty")
     return createActorReference({
