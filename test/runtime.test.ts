@@ -286,6 +286,9 @@ describe("typed actor references", () => {
     await expect(
       counter.send.with({ availableAt: new Date(Number.NaN) }).increment({ amount: 1 }),
     ).rejects.toThrow(new TypeError("availableAt must be a valid date"))
+    await expect(
+      counter.send.with({ availableAt: null as unknown as Date }).increment({ amount: 1 }),
+    ).rejects.toThrow(new TypeError("availableAt must be a valid date"))
 
     const stored = await runtime.settings.database.connection((connection) =>
       connection.all<{ id: string }>(`SELECT id FROM ${runtime?.repository.table("messages")}`),

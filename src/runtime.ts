@@ -1910,12 +1910,17 @@ export class SolidObjectsRuntime {
       argumentsValue,
       options: invocationOptions,
     } = options
-    const availableAtMilliseconds =
-      "availableAt" in invocationOptions && invocationOptions.availableAt !== undefined
-        ? invocationOptions.availableAt.getTime()
-        : undefined
-    if (availableAtMilliseconds !== undefined && !Number.isFinite(availableAtMilliseconds)) {
-      throw new TypeError("availableAt must be a valid date")
+    const requestedAvailableAt =
+      "availableAt" in invocationOptions ? invocationOptions.availableAt : undefined
+    let availableAtMilliseconds: number | undefined
+    if (requestedAvailableAt !== undefined) {
+      availableAtMilliseconds =
+        typeof requestedAvailableAt?.getTime === "function"
+          ? requestedAvailableAt.getTime()
+          : Number.NaN
+      if (!Number.isFinite(availableAtMilliseconds)) {
+        throw new TypeError("availableAt must be a valid date")
+      }
     }
     const registered = this.fetchActor(reference.actorType)
     const message = await this.repository.enqueue({
