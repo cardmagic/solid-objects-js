@@ -1910,6 +1910,13 @@ export class SolidObjectsRuntime {
       argumentsValue,
       options: invocationOptions,
     } = options
+    const availableAtMilliseconds =
+      "availableAt" in invocationOptions && invocationOptions.availableAt !== undefined
+        ? invocationOptions.availableAt.getTime()
+        : undefined
+    if (availableAtMilliseconds !== undefined && !Number.isFinite(availableAtMilliseconds)) {
+      throw new TypeError("availableAt must be a valid date")
+    }
     const registered = this.fetchActor(reference.actorType)
     const message = await this.repository.enqueue({
       actorType: reference.actorType,
@@ -1922,9 +1929,7 @@ export class SolidObjectsRuntime {
       ...(invocationOptions.idempotencyKey === undefined
         ? {}
         : { idempotencyKey: invocationOptions.idempotencyKey }),
-      ...("availableAt" in invocationOptions && invocationOptions.availableAt !== undefined
-        ? { availableAtMilliseconds: invocationOptions.availableAt.getTime() }
-        : {}),
+      ...(availableAtMilliseconds === undefined ? {} : { availableAtMilliseconds }),
     })
     this.emitInstrumentation("message.enqueued", messageInstrumentation(message))
     this.wakeUp("actors")
