@@ -3,7 +3,7 @@ import { Actor, type OutboundMessageOptions } from "../src/actor.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 
-const LATER = new Date(Date.UTC(2031, 0, 1))
+const LATER = new Date(Date.now() + 365 * 24 * 60 * 60 * 1_000)
 const PAST = new Date(Date.UTC(2020, 0, 1))
 
 const INVALID_AVAILABLE_AT = [
@@ -32,7 +32,8 @@ class Account extends Actor {
 
   sendWithUndefined({ auditLogId }: { auditLogId: string }): void {
     // JavaScript callers can still pass an explicit undefined under exactOptionalPropertyTypes.
-    const options = { availableAt: undefined } as unknown as OutboundMessageOptions
+    const options: OutboundMessageOptions = {}
+    Reflect.set(options, "availableAt", undefined)
     this.sendTo(AuditLog.ref(auditLogId), options).record({
       eventName: "immediate",
     })
@@ -50,8 +51,16 @@ class Account extends Actor {
     })
   }
 
-  sendWithInvalid({ auditLogId, availableAt }: { auditLogId: string; availableAt: unknown }): void {
-    this.sendTo(AuditLog.ref(auditLogId), { availableAt: availableAt as Date }).record({
+  sendWithInvalid({
+    auditLogId,
+    availableAt,
+  }: {
+    auditLogId: string
+    availableAt: (typeof INVALID_AVAILABLE_AT)[number][1]
+  }): void {
+    const options: OutboundMessageOptions = {}
+    Reflect.set(options, "availableAt", availableAt)
+    this.sendTo(AuditLog.ref(auditLogId), options).record({
       eventName: "invalid",
     })
   }
