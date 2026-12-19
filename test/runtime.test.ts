@@ -344,6 +344,22 @@ describe("typed actor references", () => {
     expect(() => Counter.ref("")).toThrow(new InvalidActor("actor ID cannot be empty"))
   })
 
+  it("rejects null and undefined actor IDs in references", () => {
+    const currentRuntime = configuredRuntime()
+    runtime = currentRuntime
+
+    expect(() => currentRuntime.ref(Counter, null as never)).toThrow(
+      new InvalidActor("actor ID cannot be empty"),
+    )
+    expect(() => currentRuntime.ref(Counter, undefined as never)).toThrow(
+      new InvalidActor("actor ID cannot be empty"),
+    )
+    expect(() => Counter.ref(null as never)).toThrow(new InvalidActor("actor ID cannot be empty"))
+    expect(() => Counter.ref(undefined as never)).toThrow(
+      new InvalidActor("actor ID cannot be empty"),
+    )
+  })
+
   it("keeps non-empty string and numeric actor IDs in references", () => {
     runtime = configuredRuntime()
 

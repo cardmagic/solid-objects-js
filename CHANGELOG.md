@@ -25,6 +25,17 @@
   anything, so a caller that passed `null` must omit `missed` or pass
   `"latest"`, `"all"`, or `"skip"`. Leaving `missed` undefined still defaults
   to `"latest"`.
+- **Breaking:** `runtime.ref()` and `Actor.ref()` now reject `null` and
+  `undefined` actor IDs with `InvalidActor`, matching the Ruby runtime's
+  rejection of `nil`. `null` used to be converted with `String()` to the actor
+  ID `"null"` and `undefined` to `"undefined"`, so
+  `runtime.ref(ActorClass, null)` and `ActorClass.ref(undefined)` silently
+  addressed shared actors keyed `"null"` and `"undefined"`. Now both throw
+  `InvalidActor` with the message "actor ID cannot be empty" on the SQL and
+  Cloudflare backends before anything is stored. A caller that passed `null` or
+  `undefined` must pass a non-empty string or a number; non-empty strings and
+  numeric IDs, including `0`, still return a reference whose `actorId` is the
+  string form of the ID.
 - **Breaking:** `runtime.ref()` and `Actor.ref()` now reject an empty actor ID
   with `InvalidActor`, matching the Ruby runtime. Passing `""` used to return
   a reference to an actor whose ID was the empty string, so messages, state,
