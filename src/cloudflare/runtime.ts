@@ -9,6 +9,7 @@ import {
   ActorCallCycle,
   ActorSetupFailed,
   EnqueueOutcomeUnknown,
+  InvalidActor,
   MessageFailed,
   MessagePruned,
   Rejected,
@@ -75,11 +76,13 @@ export class CloudflareRuntime implements ActorRuntime {
     actorId: ActorIdentifier,
   ): ActorReference<ActorType> {
     const definition = validateDefinition(actorClass)
+    const normalizedActorId = String(actorId)
+    if (normalizedActorId === "") throw new InvalidActor("actor ID cannot be empty")
     return createActorReference({
       runtime: this,
       actorClass,
       actorType: definition.type,
-      actorId: String(actorId),
+      actorId: normalizedActorId,
       operations: new Set(definition.operations),
       queries: new Set(definition.queries),
     })
