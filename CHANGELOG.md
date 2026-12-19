@@ -11,6 +11,16 @@
   anything, so a caller that passed `null` must omit `missed` or pass
   `"latest"`, `"all"`, or `"skip"`. Leaving `missed` undefined still defaults
   to `"latest"`.
+- **Breaking:** `runtime.ref()` and `Actor.ref()` now reject an empty actor ID
+  with `InvalidActor`, matching the Ruby runtime. Passing `""` used to return
+  a reference to an actor whose ID was the empty string, so messages, state,
+  and reminders were stored under `actor_id = ''` and every caller that passed
+  `""` addressed the same actor. Now `runtime.ref(ActorClass, "")` and
+  `ActorClass.ref("")` throw `InvalidActor` with the message "actor ID cannot
+  be empty" before anything is stored, on both the SQL and Cloudflare backends.
+  A caller that passed `""` must pass a non-empty actor ID. Non-empty string
+  and numeric IDs still return a reference whose `actorId` is the string form
+  of the ID, so `0` reports `"0"`.
 - Fix `schedule()` accepting a reminder interval that is not a positive
   integer. It rejected only `everyMilliseconds <= 0`, so
   `everyMilliseconds: Number.NaN` passed and the recurring reminder was

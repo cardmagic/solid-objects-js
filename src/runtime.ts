@@ -290,11 +290,13 @@ export class SolidObjectsRuntime {
     this.register(actorClass)
     const entry = this.registry.get(actorClass.actorType)
     if (!entry) throw new UnknownActorType(actorClass.actorType)
+    const normalizedActorId = String(actorId)
+    if (normalizedActorId === "") throw new InvalidActor("actor ID cannot be empty")
     return createActorReference({
       runtime: this,
       actorClass,
       actorType: entry.definition.type,
-      actorId: String(actorId),
+      actorId: normalizedActorId,
       operations: entry.operations,
       queries: entry.queries,
     })

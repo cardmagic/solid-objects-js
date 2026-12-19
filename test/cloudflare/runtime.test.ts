@@ -1,6 +1,7 @@
 import { env, runInDurableObject, runDurableObjectAlarm, evictDurableObject } from "cloudflare:test"
 import { describe, expect, it } from "vitest"
 import { createRuntime, durableObjects } from "../../src/cloudflare/index.js"
+import { InvalidActor } from "../../src/errors.js"
 import { Counter } from "./worker.js"
 
 const runtime = () => createRuntime({ backend: durableObjects({ namespace: env.ACTORS }) })
@@ -173,6 +174,15 @@ describe("Durable Objects runtime", () => {
 
     await reference.disarmAll()
     expect(await remainingReminders("keyed-cancel")).toEqual([])
+  })
+
+  it("rejects an empty actor ID in references", () => {
+    expect(() => runtime().ref(Counter, "")).toThrow(new InvalidActor("actor ID cannot be empty"))
+  })
+
+  it("keeps non-empty string and numeric actor IDs in references", () => {
+    expect(runtime().ref(Counter, "a").actorId).toBe("a")
+    expect(runtime().ref(Counter, 0).actorId).toBe("0")
   })
 
   it("retains a recoverable accepted message after caller timeout", async () => {

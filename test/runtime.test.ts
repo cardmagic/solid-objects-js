@@ -4,7 +4,7 @@ import { configure, createRuntime, type SolidObjectsRuntime } from "../src/runti
 import type { SolidObjectsConfiguration } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
 import type { ScheduledOperations } from "../src/reference.js"
-import { UnknownOperation } from "../src/errors.js"
+import { InvalidActor, UnknownOperation } from "../src/errors.js"
 import type { MessageReference } from "../src/reference.js"
 
 class Counter extends Actor {
@@ -276,6 +276,25 @@ describe("typed actor references", () => {
       ),
     )
     expect(Number(row?.available_at_ms)).toBe(availableAt.getTime())
+  })
+
+  it("rejects an empty actor ID in references", () => {
+    const currentRuntime = configuredRuntime()
+    runtime = currentRuntime
+
+    expect(() => currentRuntime.ref(Counter, "")).toThrow(
+      new InvalidActor("actor ID cannot be empty"),
+    )
+    expect(() => Counter.ref("")).toThrow(new InvalidActor("actor ID cannot be empty"))
+  })
+
+  it("keeps non-empty string and numeric actor IDs in references", () => {
+    runtime = configuredRuntime()
+
+    expect(runtime.ref(Counter, "a").actorId).toBe("a")
+    expect(runtime.ref(Counter, 0).actorId).toBe("0")
+    expect(Counter.ref("a").actorId).toBe("a")
+    expect(Counter.ref(0).actorId).toBe("0")
   })
 })
 
