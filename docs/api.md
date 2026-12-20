@@ -657,7 +657,10 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   `claimed` message waiting to retry reports the last failed attempt's error.
   Decide whether a message committed from `status`, never from whether `error`
   is set.
-- `runtime.deadLetters` / `DeadLetterManager`: `all()` and idempotent `retry()`.
+- `runtime.deadLetters` / `DeadLetterManager`: `all(options?: DeadLetterListOptions)`
+  and idempotent `retry()`. `all()` returns every dead letter in order; the
+  optional `actorType` and `actorId` filters return only the dead letters for
+  that actor type or actor, and combine when both are given.
 - `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts`: a
   `DeadLetterScope` for one `DeadLetterKind`. `all()` lists its dead rows as
   `DeadRow` values, `retry(id)` returns one to pending, and `redrive(options)`
@@ -689,7 +692,8 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
 - `runtime.realtime` / `RealtimeManager`: `connect()`, process-local
   `publish()`, and `close()`.
 
-The manager types are `DeadLetter`; `ReminderPage`, `ReminderPageOptions`,
+The manager types are `DeadLetter`, `DeadLetterListOptions`; `ReminderPage`,
+`ReminderPageOptions`,
 `ReminderRecord`, `ReminderStatus`, and `ResumeReminderOptions`;
 `ProcessCleanupResult`, `ProcessMetadata`, `ProcessRecord`, and
 `ProcessShutdownState`; `DoctorCheck`, `DoctorOptions`, `DoctorReport`, and

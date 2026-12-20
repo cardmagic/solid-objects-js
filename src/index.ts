@@ -91,7 +91,7 @@ export {
   type RealtimeSession,
   type SubscriptionRequest,
 } from "./realtime.js"
-export { DeadLetterManager, type DeadLetter } from "./dead-letters.js"
+export { DeadLetterManager, type DeadLetter, type DeadLetterListOptions } from "./dead-letters.js"
 export {
   AdministrationManager,
   ProcessManager,
