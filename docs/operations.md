@@ -203,10 +203,11 @@ default or `runtime` from `solid-objects.config.js`, or from `--config PATH`.
 It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
 `retry-dead-letter`, `reminders`, `resume-reminder`, and `prune`.
 `inspect ACTOR_TYPE ACTOR_ID [--limit N]` prints one actor's diagnostics from
-`runtime.diagnostics()`. Output is JSON, and destructive retention requires
-`prune TARGET --execute`; the unqualified command is a preview. Administrative
-commands consistently pass `{ source: "cli" }` through the ordinary policy
-boundary.
+`runtime.diagnostics()`; write `--` before a flag-like argument, for example
+`solid-objects inspect Counter -- --shard`. Output is JSON, and destructive
+retention requires `prune TARGET --execute`; the unqualified command is a
+preview. Administrative commands consistently pass `{ source: "cli" }` through
+the ordinary policy boundary.
 
 Tests can use `runtime.testing.drain()` to process reminders, actor turns,
 effects, actor callbacks, and broadcasts in deterministic passes. The helper

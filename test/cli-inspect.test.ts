@@ -85,6 +85,28 @@ describe("solid-objects inspect", () => {
     })
   })
 
+  it("accepts flag-like actor ids after an option terminator", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    for (const actorId of ["--shard", "-c"]) {
+      await Counter.ref(actorId).send.increment()
+      const output: string[] = []
+
+      expect(
+        await runCli(["inspect", "Counter", "--", actorId], {
+          loadRuntime: async () => runtime!,
+          write: (value) => output.push(value),
+          closeRuntime: false,
+        }),
+      ).toBe(0)
+      expect(JSON.parse(output.join(""))).toMatchObject({
+        actorType: "Counter",
+        actorId,
+        mailbox: { sampled: 1 },
+      })
+    }
+  })
+
   it("requires an actor type and actor id", async () => {
     runtime = configuredRuntime()
 

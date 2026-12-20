@@ -65,7 +65,9 @@
   revision, adapter, and bounded mailbox, outbox, reminder, retry, and
   recovery-failure summaries. The command authorizes with `action: "inspect"`
   and `resource: "actor_diagnostics"` and passes `{ source: "cli" }` as the
-  authorization context. `--limit` accepts 1 to 100 and defaults to 100.
+  authorization context. `--limit` accepts 1 to 100 and defaults to 100. Write
+  `--` before a flag-like argument, for example
+  `solid-objects inspect Counter -- --shard`.
 - Fix `schedule()` failing with a raw property or call error when `at` is
   missing, `null`, or not a `Date`. Passing `at: "2030-01-02"`, an epoch
   number, `at: null`, omitting `at`, or calling `schedule(null)` failed inside

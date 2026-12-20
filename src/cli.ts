@@ -190,6 +190,10 @@ function parseArguments(argumentsValue: readonly string[]): ParsedArguments {
   for (let index = 0; index < argumentsValue.length; index += 1) {
     const argument = argumentsValue[index]
     if (!argument) continue
+    if (argument === "--") {
+      positionals.push(...argumentsValue.slice(index + 1).filter((value) => value !== ""))
+      break
+    }
     if (!argument.startsWith("--") && argument !== "-c") {
       positionals.push(argument)
       continue
@@ -285,5 +289,6 @@ Commands:
 
 Options:
   --config, -c PATH  Application module (default: solid-objects.config.js)
+  --                 Treat all following arguments as positional
 `
 }
