@@ -204,6 +204,17 @@
   before any effect is claimed, matching `runtime.testing.drain({ maxPasses })`
   and `runtime.worker().runUntilIdle({ maxTurns })`. Positive safe integers and
   an omitted, `undefined`, or `null` `maxEffects` still work as before.
+- Fix `BroadcastWorker#runUntilIdle()` accepting a `maxBroadcasts` that is not a
+  positive safe integer. `maxBroadcasts: 0`, a negative value, or `Number.NaN`
+  resolved 0 and delivered nothing, `maxBroadcasts: 1.5` delivered more
+  broadcasts than the caller asked for, and `Number.POSITIVE_INFINITY`, a value
+  above the safe integer range, and the string `"3"` were accepted. Now
+  `runtime.broadcastWorker().runUntilIdle({ maxBroadcasts })` throws `TypeError`
+  with the message "maxBroadcasts must be a positive safe integer" before any
+  broadcast is claimed, matching `runtime.worker().runUntilIdle({ maxTurns })`
+  and `runtime.effectWorker().runUntilIdle({ maxEffects })`. Positive safe
+  integers and an omitted, `undefined`, or `null` `maxBroadcasts` still work as
+  before.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
