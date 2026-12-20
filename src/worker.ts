@@ -131,6 +131,9 @@ export class Worker {
     const maxTurns = options.maxTurns ?? 10_000
     let processed = 0
     try {
+      if (!Number.isSafeInteger(maxTurns) || maxTurns < 1) {
+        throw new TypeError("maxTurns must be a positive safe integer")
+      }
       while (!this.stopping && processed < maxTurns) {
         const count = await this.runOnce()
         if (count === 0) break

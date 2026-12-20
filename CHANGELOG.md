@@ -186,6 +186,15 @@
   valid `Date`, including a `Date` subclass, still runs the due reminder,
   omitting `now` still uses the current time, and a `null` options object is
   treated as omitting `now`.
+- Fix `Worker#runUntilIdle()` accepting a `maxTurns` that is not a positive safe
+  integer. `maxTurns: 0`, a negative value, or `Number.NaN` resolved 0 and ran
+  nothing, `maxTurns: 1.5` ran more turns than the caller asked for, and
+  `Number.POSITIVE_INFINITY` and the string `"3"` were accepted. Now
+  `runtime.worker().runUntilIdle({ maxTurns })` throws `TypeError` with the
+  message "maxTurns must be a positive safe integer" before any message is
+  claimed, matching `runtime.testing.drain({ maxPasses })`. Positive safe
+  integers and an omitted, `undefined`, or `null` `maxTurns` still work as
+  before.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
