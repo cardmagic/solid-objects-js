@@ -22,6 +22,7 @@ const INVALID_MAX_EFFECTS: readonly (readonly [string, MaxEffectsCase])[] = [
   ["a fractional number", 1.5],
   ["NaN", Number.NaN],
   ["Infinity", Number.POSITIVE_INFINITY],
+  ["a number above the safe integer range", Number.MAX_SAFE_INTEGER + 1],
   ["a string", "3"],
 ]
 
