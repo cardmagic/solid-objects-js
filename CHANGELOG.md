@@ -160,6 +160,20 @@
   invalid `Date` with `TypeError` and the message "failedAfter must be a valid
   Date", and starts no redrive task. A valid `Date`, including a `Date`
   subclass, and an omitted `failedAfter` still start a redrive as before.
+- Fix the Cloudflare runtime's `actorAdministration().resumeReminder()`
+  accepting `runAt: null` and failing with a raw property or call error for
+  another non-`Date` `runAt`. Passing `runAt: null` silently resumed the paused
+  reminder for immediate execution, while a date string such as `"2031-01-01"`,
+  an epoch number, or a plain object failed with
+  "request.runAt?.getTime is not a function", and an object that inherits
+  `Date.prototype` failed with "this is not a Date object.". Now
+  `runtime.actorAdministration({ actorType, actorId, authorizationContext }).resumeReminder({ name, runAt })`
+  rejects any non-`Date` value other than `undefined` (including strings,
+  numbers, and `null`) and any invalid `Date` with `TypeError` and the message
+  "reminder runAt must be a valid date" before contacting the actor, leaving
+  the reminder paused, matching the SQL runtime's `runtime.reminders.resume()`.
+  A valid `Date`, including a `Date` subclass, still resumes the reminder at
+  that time, while omitting `runAt` still resumes it now.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor

@@ -2,10 +2,22 @@ import { env, runInDurableObject, runDurableObjectAlarm, evictDurableObject } fr
 import { describe, expect, it } from "vitest"
 import { createRuntime, durableObjects } from "../../src/cloudflare/index.js"
 import { InvalidActor } from "../../src/errors.js"
+import { PortableReminders } from "../support/portable-reminders.js"
 import { Counter } from "./worker.js"
 
 const runtime = () => createRuntime({ backend: durableObjects({ namespace: env.ACTORS }) })
 const authorizationContext = "allowed"
+
+type ResumeRunAtCase = string | number | null | Date | { getTime: () => number } | object
+
+const INVALID_RESUME_RUN_AT: readonly (readonly [string, ResumeRunAtCase])[] = [
+  ["a date string", "2031-01-01"],
+  ["an epoch number", Date.UTC(2031, 0, 1)],
+  ["null", null],
+  ["a plain object", { getTime: () => 0 }],
+  ["an object that inherits Date.prototype", Object.create(Date.prototype) as object],
+  ["an invalid Date", new Date(Number.NaN)],
+]
 
 describe("Durable Objects runtime", () => {
   it("runs portable references and snapshots with durable state", async () => {
@@ -238,6 +250,47 @@ describe("Durable Objects runtime", () => {
     })
   })
 
+  it.each(INVALID_RESUME_RUN_AT)(
+    "rejects %s runAt when resuming a paused reminder",
+    async (label, runAt) => {
+      const administration = await pauseReminder(`invalid-run-at-${label.replaceAll(" ", "-")}`)
+
+      await expect(
+        administration.resumeReminder({
+          name: "tick",
+          // @ts-expect-error Exercise invalid JavaScript input.
+          runAt,
+        }),
+      ).rejects.toThrow(new TypeError("reminder runAt must be a valid date"))
+
+      expect(await administration.reminders()).toMatchObject([{ name: "tick", status: "paused" }])
+    },
+  )
+
+  it("resumes a paused reminder with an omitted, future, or subclassed runAt", async () => {
+    const immediate = await pauseReminder("resume-omitted-run-at")
+    const startedAt = Date.now()
+    const resumedNow = await immediate.resumeReminder({ name: "tick" })
+    expect(resumedNow).toMatchObject({ name: "tick", status: "scheduled" })
+    expect((resumedNow as { at: number }).at).toBeGreaterThanOrEqual(startedAt)
+    expect((resumedNow as { at: number }).at).toBeLessThanOrEqual(Date.now())
+
+    const scheduled = await pauseReminder("resume-future-run-at")
+    const runAt = new Date(Date.now() + 60_000)
+    expect(await scheduled.resumeReminder({ name: "tick", runAt })).toMatchObject({
+      name: "tick",
+      status: "scheduled",
+      at: runAt.getTime(),
+    })
+
+    const subclassed = await pauseReminder("resume-subclass-run-at")
+    const subclassTime = Date.now() + 60_000
+    class FutureDate extends Date {}
+    expect(
+      await subclassed.resumeReminder({ name: "tick", runAt: new FutureDate(subclassTime) }),
+    ).toMatchObject({ name: "tick", status: "scheduled", at: subclassTime })
+  })
+
   it("retains a recoverable accepted message after caller timeout", async () => {
     const reference = runtime().ref(Counter, "delayed")
     const message = await reference.send
@@ -273,4 +326,18 @@ async function remainingReminders(actorId: string): Promise<string[]> {
       .toArray()
       .map((row) => row.name),
   )
+}
+
+async function pauseReminder(actorId: string) {
+  const reference = runtime().ref(PortableReminders, actorId).with({ authorizationContext })
+  await reference.armFailNext()
+  await reference.arm({ at: Date.now() - 1_000 })
+  await runDurableObjectAlarm(env.ACTORS.getByName(JSON.stringify(["PortableReminders", actorId])))
+  const administration = runtime().actorAdministration({
+    actorType: "PortableReminders",
+    actorId,
+    authorizationContext,
+  })
+  expect(await administration.reminders()).toMatchObject([{ name: "tick", status: "paused" }])
+  return administration
 }
