@@ -16,6 +16,7 @@ const COMMANDS = new Set([
   "start",
   "doctor",
   "status",
+  "inspect",
   "cleanup",
   "dead-letters",
   "retry-dead-letter",
@@ -85,6 +86,21 @@ export async function runCli(
       assertOptions(parsed, { command })
       assertNoPositionals(parsed, command)
       writeJson(write, await runtime.processes.all({ authorizationContext: administrationContext }))
+      return 0
+    }
+    if (command === "inspect") {
+      assertOptions(parsed, { command, options: ["limit"] })
+      const [actorType, actorId, ...extra] = parsed.positionals
+      if (!actorType || !actorId || extra.length > 0) {
+        throw new TypeError("inspect requires exactly two arguments")
+      }
+      const limit = stringOption(parsed, "limit")
+      // diagnostics reads only actorType and actorId from the reference.
+      const diagnostics = await runtime.diagnostics({ actorType, actorId } as never, {
+        authorizationContext: administrationContext,
+        ...(limit === undefined ? {} : { limit: Number(limit) }),
+      })
+      writeJson(write, diagnostics)
       return 0
     }
     if (command === "cleanup") {
@@ -174,6 +190,10 @@ function parseArguments(argumentsValue: readonly string[]): ParsedArguments {
   for (let index = 0; index < argumentsValue.length; index += 1) {
     const argument = argumentsValue[index]
     if (!argument) continue
+    if (argument === "--") {
+      positionals.push(...argumentsValue.slice(index + 1).filter((value) => value !== ""))
+      break
+    }
     if (!argument.startsWith("--") && argument !== "-c") {
       positionals.push(argument)
       continue
@@ -259,6 +279,7 @@ Commands:
   start
   doctor [--skip-round-trip]
   status
+  inspect ACTOR_TYPE ACTOR_ID [--limit N]
   cleanup
   dead-letters
   retry-dead-letter ID
@@ -268,5 +289,6 @@ Commands:
 
 Options:
   --config, -c PATH  Application module (default: solid-objects.config.js)
+  --                 Treat all following arguments as positional
 `
 }
