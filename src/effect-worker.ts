@@ -43,6 +43,8 @@ export class EffectWorker {
 
   async runUntilIdle(options: { maxEffects?: number } = {}): Promise<number> {
     const maxEffects = options.maxEffects ?? 10_000
+    if (!Number.isSafeInteger(maxEffects) || maxEffects < 1)
+      throw new TypeError("maxEffects must be a positive safe integer")
     let processed = 0
     while (!this.stopping && processed < maxEffects) {
       const count = await this.runOnce()

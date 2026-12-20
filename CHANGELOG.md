@@ -195,6 +195,15 @@
   claimed, matching `runtime.testing.drain({ maxPasses })`. Positive safe
   integers and an omitted, `undefined`, or `null` `maxTurns` still work as
   before.
+- Fix `EffectWorker#runUntilIdle()` accepting a `maxEffects` that is not a
+  positive safe integer. `maxEffects: 0`, a negative value, or `Number.NaN`
+  resolved 0 and ran nothing, `maxEffects: 1.5` ran more effects than the
+  caller asked for, and `Number.POSITIVE_INFINITY` and the string `"3"` were
+  accepted. Now `runtime.effectWorker().runUntilIdle({ maxEffects })` throws
+  `TypeError` with the message "maxEffects must be a positive safe integer"
+  before any effect is claimed, matching `runtime.testing.drain({ maxPasses })`
+  and `runtime.worker().runUntilIdle({ maxTurns })`. Positive safe integers and
+  an omitted, `undefined`, or `null` `maxEffects` still work as before.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
