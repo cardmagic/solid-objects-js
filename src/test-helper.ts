@@ -60,7 +60,12 @@ export class SolidObjectsTestHelper {
   }
 
   async runDueReminders(options: RunDueRemindersOptions): Promise<number> {
-    const nowMilliseconds = options.now.getTime()
+    let nowMilliseconds: number
+    try {
+      nowMilliseconds = Date.prototype.getTime.call(options?.now)
+    } catch {
+      throw new TypeError("reminder test time must be a valid date")
+    }
     if (!Number.isFinite(nowMilliseconds)) {
       throw new TypeError("reminder test time must be a valid date")
     }

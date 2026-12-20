@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { Actor } from "../src/actor.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
+import type { RunDueRemindersOptions } from "../src/test-helper.js"
 
 class HelperActor extends Actor {
   static override readonly actorType = "HelperActor"
@@ -80,6 +81,35 @@ describe("public test helper", () => {
     expect(await runtime.testing.runDueReminders({ now: new Date(runAt.getTime() - 1) })).toBe(0)
 
     expect(await runtime.testing.runDueReminders({ now: runAt })).toBe(1)
+    expect(await runtime.testing.drain({ roles: ["actors"] })).toBe(1)
+    expect(await actor.count).toBe(1)
+  })
+
+  it("rejects a missing or non-Date reminder test time", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const runAt = new Date(Date.now() + 5 * 60_000)
+    const actor = HelperActor.ref("invalid-time")
+    await actor.startFutureWork({ runAt: runAt.toISOString() })
+
+    const invalidOptions = [
+      { now: "2031-01-01" },
+      { now: 1924992000000 },
+      { now: null },
+      { now: { getTime: () => 1924992000000 } },
+      { now: Object.create(Date.prototype) },
+      { now: new Date(Number.NaN) },
+      undefined,
+      null,
+    ]
+    for (const options of invalidOptions) {
+      await expect(
+        runtime.testing.runDueReminders(options as unknown as RunDueRemindersOptions),
+      ).rejects.toThrow(new TypeError("reminder test time must be a valid date"))
+    }
+
+    class TestDate extends Date {}
+    expect(await runtime.testing.runDueReminders({ now: new TestDate(runAt.getTime()) })).toBe(1)
     expect(await runtime.testing.drain({ roles: ["actors"] })).toBe(1)
     expect(await actor.count).toBe(1)
   })
