@@ -411,8 +411,8 @@ export class CloudflareRuntime implements ActorRuntime {
       } catch {
         throw new TypeError("availableAt must be a valid date")
       }
-      if (!Number.isFinite(availableAt)) throw new TypeError("availableAt must be a valid date")
     }
+    if (!Number.isFinite(availableAt)) throw new TypeError("availableAt must be a valid date")
     const request: HostRequest = {
       ...identity(options.reference),
       method: "enqueue",
