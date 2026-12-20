@@ -91,6 +91,17 @@
   still throws that error, while omitting `availableAt`, passing `undefined`,
   or passing a valid `Date` (including a past date) stages the message as
   before.
+- Fix the Cloudflare runtime async send accepting `availableAt: null` and
+  failing with a raw property or call error for another non-`Date` value.
+  Passing `availableAt: null` silently dropped the delay and ran the send
+  immediately, while a date string such as `"2031-01-01"` or an epoch number
+  failed with "options.options.availableAt?.getTime is not a function". Now
+  `runtime.ref(Actor, id).send.with({ availableAt })` on the Cloudflare backend
+  rejects any non-`Date` value other than `undefined` and any invalid `Date`
+  with `TypeError` and the message "availableAt must be a valid date" before
+  any message is enqueued, matching the SQL backend. A valid `Date`, including
+  a `Date` subclass, still delays the message, and omitting `availableAt`
+  still enqueues it for delivery now.
 - Fix a non-function `retryDelayMilliseconds` setting not being rejected by
   `configure()`. A JavaScript caller or dynamic config that passed a number
   such as `retryDelayMilliseconds: 1000` configured without error, then threw

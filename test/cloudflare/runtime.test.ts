@@ -194,6 +194,50 @@ describe("Durable Objects runtime", () => {
     expect(runtime().ref(Counter, 0).actorId).toBe("0")
   })
 
+  it("rejects an invalid availableAt date in async sends", async () => {
+    const reference = runtime().ref(Counter, "invalid-available-at")
+    const stub = env.ACTORS.getByName(JSON.stringify(["Counter", "invalid-available-at"]))
+
+    for (const availableAt of [
+      "2031-01-01" as unknown as Date,
+      Date.parse("2031-01-01") as unknown as Date,
+      null as unknown as Date,
+      { getTime: () => 0 } as unknown as Date,
+      Object.create(Date.prototype) as Date,
+      new Date(Number.NaN),
+    ]) {
+      await expect(
+        reference.send.with({ authorizationContext, availableAt }).increment(),
+      ).rejects.toThrow(new TypeError("availableAt must be a valid date"))
+    }
+
+    await runInDurableObject(stub, (_object, state) => {
+      const row = state.storage.sql
+        .exec<{ count: number }>("SELECT COUNT(*) AS count FROM messages")
+        .one()
+      expect(row.count).toBe(0)
+    })
+
+    const immediate = await reference.send.with({ authorizationContext }).increment()
+    await expect(immediate.wait({ authorizationContext })).resolves.toBe(1)
+
+    const availableAt = new Date(Date.now() + 60_000)
+    const delayed = await reference.send.with({ authorizationContext, availableAt }).increment()
+    class FutureDate extends Date {}
+    const subclassAt = new FutureDate(Date.now() + 60_000)
+    const subclassDelayed = await reference.send
+      .with({ authorizationContext, availableAt: subclassAt })
+      .increment()
+    await runInDurableObject(stub, (_object, state) => {
+      const storedAvailableAt = (id: string) =>
+        state.storage.sql
+          .exec<{ available_at: number }>("SELECT available_at FROM messages WHERE id = ?", id)
+          .one().available_at
+      expect(storedAvailableAt(delayed.id)).toBe(availableAt.getTime())
+      expect(storedAvailableAt(subclassDelayed.id)).toBe(subclassAt.getTime())
+    })
+  })
+
   it("retains a recoverable accepted message after caller timeout", async () => {
     const reference = runtime().ref(Counter, "delayed")
     const message = await reference.send
