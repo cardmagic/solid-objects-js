@@ -114,6 +114,14 @@ class InvalidSource extends Actor {
   }
 }
 
+class OutboundIdempotencySource extends Actor {
+  static override readonly actorType = "OutboundIdempotencySource"
+
+  sendWithNumericKey(): void {
+    this.sendTo(Target.ref("numeric-target"), { idempotencyKey: 5 as never }).receive()
+  }
+}
+
 let runtime: SolidObjectsRuntime | undefined
 
 afterEach(async () => {
@@ -168,6 +176,71 @@ describe("durable invocation correctness", () => {
     await expect(
       counter.with({ idempotencyKey: "request-1" }).increment({ amount: 2 }),
     ).rejects.toBeInstanceOf(IdempotencyConflict)
+  })
+
+  it("rejects non-string idempotency keys before enqueueing", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const counter = ReliableCounter.ref("invalid-idempotency")
+
+    for (const idempotencyKey of [5, Number.NaN, true, 5n, {}] as const) {
+      const asyncRejection = await counter.send
+        .with({ idempotencyKey: idempotencyKey as never })
+        .increment({ amount: 1 })
+        .catch((error: unknown) => error)
+      const syncRejection = await counter
+        .with({ idempotencyKey: idempotencyKey as never })
+        .increment({ amount: 1 })
+        .catch((error: unknown) => error)
+      for (const rejection of [asyncRejection, syncRejection]) {
+        expect(rejection).toBeInstanceOf(TypeError)
+        expect(rejection).toMatchObject({ message: "idempotencyKey must be a string" })
+      }
+    }
+
+    const messages = await runtime.settings.database.connection((connection) =>
+      connection.all(`SELECT id FROM ${runtime?.repository.table("messages")}`),
+    )
+    expect(messages).toEqual([])
+  })
+
+  it("fails a turn that stages a non-string outbound idempotency key", async () => {
+    runtime = configuredRuntime({ maxAttempts: 1 })
+    await runtime.install()
+    const message = await OutboundIdempotencySource.ref("source").send.sendWithNumericKey()
+
+    await runtime.worker().runUntilIdle()
+
+    const stored = await runtime.repository.findMessage(message.id)
+    expect(JSON.parse(stored?.error ?? "{}")).toMatchObject({
+      name: "TypeError",
+      message: "idempotencyKey must be a string",
+    })
+    const outbound = await runtime.settings.database.connection((connection) =>
+      connection.all(
+        `SELECT id FROM ${runtime?.repository.table("messages")} WHERE actor_type = ?`,
+        [Target.actorType],
+      ),
+    )
+    expect(outbound).toEqual([])
+    expect(await Target.ref("numeric-target").received).toBe(0)
+  })
+
+  it("keeps string idempotency dedupe and null or omitted keys separate", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const counter = ReliableCounter.ref("compatible-idempotency")
+
+    const numericString = await counter.send.with({ idempotencyKey: "5" }).increment()
+    const duplicate = await counter.send.with({ idempotencyKey: "5" }).increment()
+    const explicitNull = await counter.send.with({ idempotencyKey: null as never }).increment()
+    const omitted = await counter.send.increment()
+    const empty = await counter.send.with({ idempotencyKey: "" }).increment()
+    const emptyDuplicate = await counter.send.with({ idempotencyKey: "" }).increment()
+
+    expect(duplicate.id).toBe(numericString.id)
+    expect(emptyDuplicate.id).toBe(empty.id)
+    expect(new Set([numericString.id, explicitNull.id, omitted.id, empty.id]).size).toBe(4)
   })
 
   it("exposes request identity and idempotency separately in actor context", async () => {
