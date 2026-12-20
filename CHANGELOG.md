@@ -215,6 +215,16 @@
   and `runtime.effectWorker().runUntilIdle({ maxEffects })`. Positive safe
   integers and an omitted, `undefined`, or `null` `maxBroadcasts` still work as
   before.
+- Fix `ReminderScheduler#runUntilIdle()` accepting a `maxReminders` that is not
+  a positive safe integer. `maxReminders: 0`, a negative value, or `Number.NaN`
+  resolved 0 and ran nothing, `maxReminders: 1.5` ran more reminders than the
+  caller asked for, and `Number.POSITIVE_INFINITY`, a value above the safe
+  integer range, and the string `"3"` were accepted. Now
+  `runtime.reminderScheduler().runUntilIdle({ maxReminders })` throws `TypeError`
+  with the message "maxReminders must be a positive safe integer" before any
+  reminder is claimed, matching `runtime.testing.runDueReminders({ now, maxReminders })`
+  and `runtime.worker().runUntilIdle({ maxTurns })`. Positive safe integers and
+  an omitted, `undefined`, or `null` `maxReminders` still work as before.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
