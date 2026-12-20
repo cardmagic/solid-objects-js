@@ -174,6 +174,18 @@
   the reminder paused, matching the SQL runtime's `runtime.reminders.resume()`.
   A valid `Date`, including a `Date` subclass, still resumes the reminder at
   that time, while omitting `runAt` still resumes it now.
+- Fix `ReminderScheduler#runOnce()` accepting a non-`Date` or `null` `now` and
+  failing with a raw property or call error for other invalid values.
+  `now: null` was treated as omitted and ran the due reminder with the current
+  time, a plain object with a `getTime()` method was accepted, and a date
+  string, an epoch number, or an object inheriting `Date.prototype` failed
+  with errors such as "options.now?.getTime is not a function" or "this is not
+  a Date object.". Now `runtime.reminderScheduler().runOnce({ now })` throws
+  `TypeError` with the message "reminder test time must be a valid date" for a
+  `null`, non-`Date`, or invalid `Date` `now` before any reminder is claimed. A
+  valid `Date`, including a `Date` subclass, still runs the due reminder,
+  omitting `now` still uses the current time, and a `null` options object is
+  treated as omitting `now`.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
