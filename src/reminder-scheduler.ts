@@ -38,9 +38,9 @@ export class ReminderScheduler {
       } catch {
         throw new TypeError("reminder test time must be a valid date")
       }
-      if (!Number.isFinite(nowMilliseconds)) {
-        throw new TypeError("reminder test time must be a valid date")
-      }
+    }
+    if (nowMilliseconds !== undefined && !Number.isFinite(nowMilliseconds)) {
+      throw new TypeError("reminder test time must be a valid date")
     }
     await this.ensureRegistered()
     const reminder = await this.runtime.repository.claimReminder(this.processId, {
