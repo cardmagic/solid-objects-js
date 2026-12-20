@@ -17,7 +17,7 @@ const INVALID_OPTIONS = [
 class ReminderTimes extends Actor {
   static override readonly actorType = "reminder-times"
 
-  scheduleOptions({ options }: { options: unknown }): void {
+  scheduleOptions({ options }: { options: (typeof INVALID_OPTIONS)[number][1] }): void {
     this.schedule(options as ReminderOptions).increment()
   }
 
