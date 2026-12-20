@@ -354,10 +354,13 @@ export class CloudflareRuntime implements ActorRuntime {
 
   async openWebSocket(options: { sessionId: string; expiresAt: Date }): Promise<Response> {
     if (!this.backend.sessions) return unsupported("realtime without a sessions binding")
-    if (
-      !Number.isFinite(options.expiresAt.getTime()) ||
-      options.expiresAt.getTime() <= Date.now()
-    ) {
+    let expiresAtMilliseconds: number
+    try {
+      expiresAtMilliseconds = Date.prototype.getTime.call(options?.expiresAt)
+    } catch {
+      throw new TypeError("session expiresAt must be a valid date")
+    }
+    if (!Number.isFinite(expiresAtMilliseconds) || expiresAtMilliseconds <= Date.now()) {
       throw new TypeError("session expiry must be in the future")
     }
     const sessionName = crypto.randomUUID()
@@ -368,7 +371,7 @@ export class CloudflareRuntime implements ActorRuntime {
           Upgrade: "websocket",
           "X-Solid-Session-Name": sessionName,
           "X-Solid-Session-Id": options.sessionId,
-          "X-Solid-Session-Expiry": String(options.expiresAt.getTime()),
+          "X-Solid-Session-Expiry": String(expiresAtMilliseconds),
         },
       })
   }
