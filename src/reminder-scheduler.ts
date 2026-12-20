@@ -72,6 +72,9 @@ export class ReminderScheduler {
 
   async runUntilIdle(options: { maxReminders?: number } = {}): Promise<number> {
     const maxReminders = options.maxReminders ?? 10_000
+    if (!Number.isSafeInteger(maxReminders) || maxReminders < 1) {
+      throw new TypeError("maxReminders must be a positive safe integer")
+    }
     let processed = 0
     while (!this.stopping && processed < maxReminders) {
       const count = await this.runOnce()
