@@ -43,6 +43,9 @@ export class BroadcastWorker {
 
   async runUntilIdle(options: { maxBroadcasts?: number } = {}): Promise<number> {
     const maxBroadcasts = options.maxBroadcasts ?? 10_000
+    if (!Number.isSafeInteger(maxBroadcasts) || maxBroadcasts < 1) {
+      throw new TypeError("maxBroadcasts must be a positive safe integer")
+    }
     let processed = 0
     while (!this.stopping && processed < maxBroadcasts) {
       const count = await this.runOnce()
