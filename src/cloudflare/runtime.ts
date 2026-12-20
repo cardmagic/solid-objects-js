@@ -336,12 +336,19 @@ export class CloudflareRuntime implements ActorRuntime {
       deadLetters: () => call({ action: "deadLetters" }),
       retryDeadLetter: (id: string) => call({ action: "retryDeadLetter", id }),
       reminders: () => call({ action: "reminders" }),
-      resumeReminder: (request: { name: string; runAt?: Date }) =>
-        call({
-          action: "resumeReminder",
-          name: request.name,
-          runAt: request.runAt?.getTime() ?? Date.now(),
-        }),
+      resumeReminder: async (request: { name: string; runAt?: Date }) => {
+        const requestedRunAt = request.runAt
+        let runAt = Date.now()
+        if (requestedRunAt !== undefined) {
+          try {
+            runAt = Date.prototype.getTime.call(requestedRunAt)
+          } catch {
+            throw new TypeError("reminder runAt must be a valid date")
+          }
+        }
+        if (!Number.isFinite(runAt)) throw new TypeError("reminder runAt must be a valid date")
+        return call({ action: "resumeReminder", name: request.name, runAt })
+      },
     }
   }
 
