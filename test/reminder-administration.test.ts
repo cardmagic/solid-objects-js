@@ -19,12 +19,14 @@ class ReminderActor extends Actor {
   }
 }
 
-const INVALID_RUN_AT: readonly (readonly [string, unknown])[] = [
+type RunAtCase = string | number | null | Date | { getTime: () => number } | object
+
+const INVALID_RUN_AT: readonly (readonly [string, RunAtCase])[] = [
   ["a date string", "2031-01-01"],
   ["an epoch number", Date.UTC(2031, 0, 1)],
   ["null", null],
   ["a plain object", { getTime: () => 0 }],
-  ["an object that inherits Date.prototype", Object.create(Date.prototype)],
+  ["an object that inherits Date.prototype", Object.create(Date.prototype) as object],
   ["an invalid Date", new Date(Number.NaN)],
 ]
 
@@ -43,7 +45,8 @@ describe("reminder administration", () => {
     await expect(runtime.reminders.all()).rejects.toBeInstanceOf(Unauthorized)
     await expect(runtime.reminders.resume("missing")).rejects.toBeInstanceOf(Unauthorized)
     await expect(
-      runtime.reminders.resume("missing", { runAt: null as unknown as Date }),
+      // @ts-expect-error Exercise invalid JavaScript input.
+      runtime.reminders.resume("missing", { runAt: null }),
     ).rejects.toBeInstanceOf(Unauthorized)
   })
 
@@ -98,7 +101,8 @@ describe("reminder administration", () => {
 
       await expect(
         runtime.reminders.resume(reminderId, {
-          runAt: runAt as unknown as Date,
+          // @ts-expect-error Exercise invalid JavaScript input.
+          runAt,
           authorizationContext: "operator",
         }),
       ).rejects.toThrow(new TypeError("reminder runAt must be a valid date"))
