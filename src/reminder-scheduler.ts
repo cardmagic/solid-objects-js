@@ -30,9 +30,17 @@ export class ReminderScheduler {
 
   async runOnce(options: { now?: Date } = {}): Promise<number> {
     if (this.stopping) return 0
-    const nowMilliseconds = options.now?.getTime()
-    if (nowMilliseconds !== undefined && !Number.isFinite(nowMilliseconds)) {
-      throw new TypeError("reminder test time must be a valid date")
+    const now = options?.now
+    let nowMilliseconds: number | undefined
+    if (now !== undefined) {
+      try {
+        nowMilliseconds = Date.prototype.getTime.call(now)
+      } catch {
+        throw new TypeError("reminder test time must be a valid date")
+      }
+      if (!Number.isFinite(nowMilliseconds)) {
+        throw new TypeError("reminder test time must be a valid date")
+      }
     }
     await this.ensureRegistered()
     const reminder = await this.runtime.repository.claimReminder(this.processId, {
