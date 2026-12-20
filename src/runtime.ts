@@ -1366,7 +1366,14 @@ export class SolidObjectsRuntime {
       resourceId: id,
       authorizationContext: options.authorizationContext,
     })
-    const runAtMilliseconds = options.runAt?.getTime()
+    let runAtMilliseconds: number | undefined
+    if (options.runAt !== undefined) {
+      try {
+        runAtMilliseconds = Date.prototype.getTime.call(options.runAt)
+      } catch {
+        throw new TypeError("reminder runAt must be a valid date")
+      }
+    }
     if (runAtMilliseconds !== undefined && !Number.isFinite(runAtMilliseconds)) {
       throw new TypeError("reminder runAt must be a valid date")
     }

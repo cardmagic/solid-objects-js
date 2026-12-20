@@ -139,6 +139,17 @@
   non-`Date` `now` (including strings, numbers, `null`, and plain objects), and
   an invalid `Date`. A valid `Date`, including a `Date` subclass, still runs
   due reminders as before.
+- Fix `runtime.reminders.resume()` accepting `runAt: null` and failing with a
+  raw property or call error for another non-`Date` `runAt`. Passing
+  `runAt: null` silently resumed the reminder for immediate execution, while a
+  date string such as `"2031-01-01"` or an epoch number failed with
+  "options.runAt?.getTime is not a function". Now
+  `runtime.reminders.resume(id, { runAt })` rejects any non-`Date` value other
+  than `undefined` (including strings, numbers, and `null`) and any invalid
+  `Date` with `TypeError` and the message "reminder runAt must be a valid
+  date", leaving the reminder paused. A valid `Date`, including a `Date`
+  subclass, still resumes the reminder at that time, while omitting `runAt`
+  still resumes it now.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
