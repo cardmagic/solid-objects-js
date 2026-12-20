@@ -403,7 +403,12 @@ export abstract class Actor {
     options: ReminderOptions,
   ): ScheduledOperationsFor<InferredActor<Keys, ActorType>>
   schedule(options: ReminderOptions): ScheduledOperations {
-    const atMilliseconds = options.at.getTime()
+    let atMilliseconds: number
+    try {
+      atMilliseconds = Date.prototype.getTime.call(options?.at)
+    } catch {
+      throw new TypeError("reminder time must be valid")
+    }
     if (!Number.isFinite(atMilliseconds)) throw new TypeError("reminder time must be valid")
     if (options.everyMilliseconds !== undefined && options.everyMilliseconds <= 0) {
       throw new TypeError("reminder interval must be positive")

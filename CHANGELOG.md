@@ -60,6 +60,16 @@
   A caller that passed `""` must pass a non-empty actor ID. Non-empty string
   and numeric IDs still return a reference whose `actorId` is the string form
   of the ID, so `0` reports `"0"`.
+- Fix `schedule()` failing with a raw property or call error when `at` is
+  missing, `null`, or not a `Date`. Passing `at: "2030-01-02"`, an epoch
+  number, `at: null`, omitting `at`, or calling `schedule(null)` failed inside
+  actor execution with messages such as
+  "Cannot read properties of null (reading 'getTime')" or
+  "options.at.getTime is not a function" instead of a clear argument error.
+  Now `this.schedule({ at })` throws `TypeError` with the message
+  "reminder time must be valid" before the turn stages anything. An invalid
+  `Date` still throws that error, while a valid `Date` (including a `Date`
+  subclass) still schedules the reminder.
 - Fix `schedule()` accepting a reminder interval that is not a positive
   integer. It rejected only `everyMilliseconds <= 0`, so
   `everyMilliseconds: Number.NaN` passed and the recurring reminder was
