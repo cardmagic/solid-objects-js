@@ -104,6 +104,17 @@ async function pendingEffects(active: SolidObjectsRuntime): Promise<number> {
   return Number(row?.total ?? 0)
 }
 
+type FailedAfterCase = string | number | null | Date | { getTime: () => number } | object
+
+const INVALID_FAILED_AFTER: readonly (readonly [string, FailedAfterCase])[] = [
+  ["a date string", "2031-01-01"],
+  ["an epoch number", Date.UTC(2031, 0, 1)],
+  ["null", null],
+  ["a plain object", { getTime: () => 0 }],
+  ["an object that inherits Date.prototype", Object.create(Date.prototype) as object],
+  ["an invalid Date", new Date(Number.NaN)],
+]
+
 describe("redrive", () => {
   it("moves every matching row in bounded batches", async () => {
     const active = await start()
@@ -336,30 +347,30 @@ describe("redrive", () => {
     expect(await auditRows(active)).toHaveLength(0)
   })
 
-  it("rejects a non-Date failedAfter with a clear error", async () => {
-    const active = await start()
-    await deadEffects(active, 2)
-    await deadBroadcast(active)
+  it.each(INVALID_FAILED_AFTER)(
+    "rejects %s failedAfter with a clear error",
+    async (_label, failedAfter) => {
+      const active = await start()
+      await deadEffects(active, 2)
+      await deadBroadcast(active)
 
-    for (const failedAfter of [
-      "2031-01-01" as unknown as Date,
-      Date.parse("2031-01-01") as unknown as Date,
-      null as unknown as Date,
-      { getTime: () => 0 } as unknown as Date,
-      Object.create(Date.prototype) as Date,
-      new Date(Number.NaN),
-    ]) {
-      await expect(active.deadLetters.effects.redrive({ failedAfter })).rejects.toThrow(
-        new TypeError("failedAfter must be a valid Date"),
-      )
-      await expect(active.deadLetters.broadcasts.redrive({ failedAfter })).rejects.toThrow(
-        new TypeError("failedAfter must be a valid Date"),
-      )
-    }
+      await expect(
+        active.deadLetters.effects.redrive({
+          // @ts-expect-error Exercise invalid JavaScript input.
+          failedAfter,
+        }),
+      ).rejects.toThrow(new TypeError("failedAfter must be a valid Date"))
+      await expect(
+        active.deadLetters.broadcasts.redrive({
+          // @ts-expect-error Exercise invalid JavaScript input.
+          failedAfter,
+        }),
+      ).rejects.toThrow(new TypeError("failedAfter must be a valid Date"))
 
-    expect(await active.redrives.all()).toHaveLength(0)
-    expect(await auditRows(active)).toHaveLength(0)
-  })
+      expect(await active.redrives.all()).toHaveLength(0)
+      expect(await auditRows(active)).toHaveLength(0)
+    },
+  )
 
   it("starts a redrive for an omitted or valid Date failedAfter", async () => {
     const active = await start()
@@ -368,16 +379,21 @@ describe("redrive", () => {
 
     class CustomDate extends Date {}
 
-    const filtered = await active.deadLetters.effects.redrive({
-      failedAfter: new Date(Date.now() - 60_000),
-    })
-    expect(filtered.kind).toBe("effect")
-    const subclassed = await active.deadLetters.broadcasts.redrive({
-      failedAfter: new CustomDate(Date.now() - 60_000),
-    })
-    expect(subclassed.kind).toBe("broadcast")
     const unfiltered = await active.deadLetters.effects.redrive()
     expect(unfiltered.kind).toBe("effect")
+    expect(unfiltered.filters.failedAfter).toBeNull()
+
+    const failedAfter = new Date(Date.now() - 60_000)
+    const filtered = await active.deadLetters.effects.redrive({ failedAfter })
+    expect(filtered.kind).toBe("effect")
+    expect(filtered.filters.failedAfter).toBe(failedAfter.getTime())
+
+    const subclassedAfter = new CustomDate(Date.now() - 120_000)
+    const subclassed = await active.deadLetters.broadcasts.redrive({
+      failedAfter: subclassedAfter,
+    })
+    expect(subclassed.kind).toBe("broadcast")
+    expect(subclassed.filters.failedAfter).toBe(subclassedAfter.getTime())
   })
 
   it("writes no audit row when the retry itself fails", async () => {
