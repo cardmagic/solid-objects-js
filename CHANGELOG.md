@@ -225,6 +225,20 @@
   reminder is claimed, matching `runtime.testing.runDueReminders({ now, maxReminders })`
   and `runtime.worker().runUntilIdle({ maxTurns })`. Positive safe integers and
   an omitted, `undefined`, or `null` `maxReminders` still work as before.
+- Fix the Cloudflare runtime's `openWebSocket()` failing with a raw property or
+  call error when `expiresAt` is missing, `null`, or not a `Date`. Passing
+  `expiresAt: null` failed with "Cannot read properties of null (reading
+  'getTime')", a date string such as `"2031-01-01"` or an epoch number failed
+  with "options.expiresAt.getTime is not a function", and omitting `expiresAt`
+  or calling `openWebSocket()` with no options failed with
+  "Cannot read properties of undefined". Now
+  `runtime.openWebSocket({ sessionId, expiresAt })` rejects any non-`Date`
+  value (including `undefined`, `null`, strings, numbers, plain objects, and
+  objects that inherit `Date.prototype`) with `TypeError` and the message
+  "session expiresAt must be a valid date" before contacting the session
+  Durable Object. A past or invalid `Date` still rejects with the message
+  "session expiry must be in the future", and a future `Date`, including a
+  `Date` subclass, still opens the session.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
