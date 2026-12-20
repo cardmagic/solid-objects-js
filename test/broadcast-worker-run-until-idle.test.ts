@@ -12,7 +12,7 @@ class BroadcastCounter extends Actor {
     this.count += 1
   }
 
-  override observables(): Record<string, unknown> {
+  override observables() {
     return { count: broadcastValue(this.count) }
   }
 }
