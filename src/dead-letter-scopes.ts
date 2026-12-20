@@ -221,7 +221,12 @@ export class DeadLetterScope {
 function failedAfterFilter(failedAfter: Date | undefined): number | null {
   if (failedAfter === undefined) return null
 
-  const milliseconds = failedAfter.getTime()
+  let milliseconds: number
+  try {
+    milliseconds = Date.prototype.getTime.call(failedAfter)
+  } catch {
+    throw new TypeError("failedAfter must be a valid Date")
+  }
   if (!Number.isFinite(milliseconds)) {
     throw new TypeError("failedAfter must be a valid Date")
   }

@@ -150,6 +150,16 @@
   date", leaving the reminder paused. A valid `Date`, including a `Date`
   subclass, still resumes the reminder at that time, while omitting `runAt`
   still resumes it now.
+- Fix `deadLetters.effects.redrive()` and `deadLetters.broadcasts.redrive()`
+  failing with a raw property or call error for a non-`Date` `failedAfter`.
+  Passing `failedAfter: "2031-01-01"`, an epoch number, or `failedAfter: null`
+  failed with errors such as "failedAfter.getTime is not a function" or
+  "Cannot read properties of null (reading 'getTime')" instead of a clear
+  argument error. Now `redrive({ failedAfter })` rejects any non-`Date` value
+  other than `undefined` (including strings, numbers, and `null`) and any
+  invalid `Date` with `TypeError` and the message "failedAfter must be a valid
+  Date", and starts no redrive task. A valid `Date`, including a `Date`
+  subclass, and an omitted `failedAfter` still start a redrive as before.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor

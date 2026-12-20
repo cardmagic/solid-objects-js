@@ -336,6 +336,50 @@ describe("redrive", () => {
     expect(await auditRows(active)).toHaveLength(0)
   })
 
+  it("rejects a non-Date failedAfter with a clear error", async () => {
+    const active = await start()
+    await deadEffects(active, 2)
+    await deadBroadcast(active)
+
+    for (const failedAfter of [
+      "2031-01-01" as unknown as Date,
+      Date.parse("2031-01-01") as unknown as Date,
+      null as unknown as Date,
+      { getTime: () => 0 } as unknown as Date,
+      Object.create(Date.prototype) as Date,
+      new Date(Number.NaN),
+    ]) {
+      await expect(active.deadLetters.effects.redrive({ failedAfter })).rejects.toThrow(
+        new TypeError("failedAfter must be a valid Date"),
+      )
+      await expect(active.deadLetters.broadcasts.redrive({ failedAfter })).rejects.toThrow(
+        new TypeError("failedAfter must be a valid Date"),
+      )
+    }
+
+    expect(await active.redrives.all()).toHaveLength(0)
+    expect(await auditRows(active)).toHaveLength(0)
+  })
+
+  it("starts a redrive for an omitted or valid Date failedAfter", async () => {
+    const active = await start()
+    await deadEffects(active, 2)
+    await deadBroadcast(active)
+
+    class CustomDate extends Date {}
+
+    const filtered = await active.deadLetters.effects.redrive({
+      failedAfter: new Date(Date.now() - 60_000),
+    })
+    expect(filtered.kind).toBe("effect")
+    const subclassed = await active.deadLetters.broadcasts.redrive({
+      failedAfter: new CustomDate(Date.now() - 60_000),
+    })
+    expect(subclassed.kind).toBe("broadcast")
+    const unfiltered = await active.deadLetters.effects.redrive()
+    expect(unfiltered.kind).toBe("effect")
+  })
+
   it("writes no audit row when the retry itself fails", async () => {
     const active = await start()
     await deadEffects(active, 1)
