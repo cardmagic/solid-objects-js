@@ -403,7 +403,15 @@ export class CloudflareRuntime implements ActorRuntime {
     timeoutMilliseconds: number
   }): Promise<MessageReference<Result>> {
     const requestId = crypto.randomUUID()
-    const availableAt = options.options.availableAt?.getTime() ?? Date.now()
+    const requestedAvailableAt = options.options.availableAt
+    let availableAt = Date.now()
+    if (requestedAvailableAt !== undefined) {
+      try {
+        availableAt = Date.prototype.getTime.call(requestedAvailableAt)
+      } catch {
+        throw new TypeError("availableAt must be a valid date")
+      }
+    }
     if (!Number.isFinite(availableAt)) throw new TypeError("availableAt must be a valid date")
     const request: HostRequest = {
       ...identity(options.reference),
