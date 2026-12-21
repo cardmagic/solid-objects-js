@@ -114,6 +114,22 @@
   `runtime.redrives.cancel()` and its `redrive.cancel` audit row. Both commands
   authorize with the `{ source: "cli" }` authorization context; an unknown
   redrive ID fails with `UnknownRedrive` and a denied caller with `Unauthorized`.
+- Add `solid-objects start-redrive effects|broadcasts` (options
+  `[--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]`) and
+  `solid-objects dead-letters --kind effects|broadcasts` so an operator can
+  list the dead effects or broadcasts in a scope and start a background
+  dead-letter redrive from the shell without writing a script. `start-redrive`
+  calls the same authorized API as `runtime.deadLetters.effects.redrive()` or
+  `.broadcasts.redrive()`, prints the new task as JSON matching
+  `solid-objects redrives` without its `cancel` method, and writes the
+  `redrive.start` audit row; starting the same scope with the same filters
+  again returns the running task. `dead-letters --kind` prints the dead effects
+  or dead broadcasts currently in that scope, cannot be combined with
+  `--actor-type` or `--actor-id`, and leaves plain `solid-objects dead-letters`
+  listing message dead letters. Both commands authorize with the `{ source: "cli" }`
+  authorization context; a denied caller fails with `Unauthorized`, an unknown
+  kind or `--kind` with an actor filter fails with `TypeError`, and an invalid
+  `--limit` fails with `TypeError` ("limit must be a positive safe integer").
 - Add `solid-objects inspect ACTOR_TYPE ACTOR_ID [--limit N]` to print one
   actor's diagnostics as JSON, matching `runtime.diagnostics()`: incarnation,
   revision, adapter, and bounded mailbox, claimed, outbox, reminder, retry, and

@@ -23,6 +23,7 @@ const COMMANDS = new Set([
   "reminders",
   "resume-reminder",
   "redrives",
+  "start-redrive",
   "cancel-redrive",
   "prune",
 ])
@@ -115,10 +116,23 @@ export async function runCli(
       return 0
     }
     if (command === "dead-letters") {
-      assertOptions(parsed, { command, options: ["actor-type", "actor-id"] })
+      assertOptions(parsed, { command, options: ["actor-type", "actor-id", "kind"] })
       assertNoPositionals(parsed, command)
+      const kind = stringOption(parsed, "kind")
       const actorType = stringOption(parsed, "actor-type")
       const actorId = stringOption(parsed, "actor-id")
+      if (kind !== undefined) {
+        if (kind !== "effects" && kind !== "broadcasts") {
+          throw new TypeError("dead-letter kind must be effects or broadcasts")
+        }
+        if (actorType !== undefined || actorId !== undefined) {
+          throw new TypeError("dead-letters --kind does not accept --actor-type or --actor-id")
+        }
+        const scope =
+          kind === "effects" ? runtime.deadLetters.effects : runtime.deadLetters.broadcasts
+        writeJson(write, await scope.all({ authorizationContext: administrationContext }))
+        return 0
+      }
       writeJson(
         write,
         await runtime.deadLetters.all({
@@ -175,6 +189,29 @@ export async function runCli(
           ...(status === undefined ? {} : { status: redriveStatus(status) }),
         }),
       )
+      return 0
+    }
+    if (command === "start-redrive") {
+      assertOptions(parsed, { command, options: ["actor-type", "failed-after", "limit"] })
+      const kind = requiredPositional(parsed, command)
+      if (kind !== "effects" && kind !== "broadcasts") {
+        throw new TypeError("redrive kind must be effects or broadcasts")
+      }
+      const actorType = stringOption(parsed, "actor-type")
+      const failedAfter = stringOption(parsed, "failed-after")
+      const limit = stringOption(parsed, "limit")
+      const scope =
+        kind === "effects" ? runtime.deadLetters.effects : runtime.deadLetters.broadcasts
+      const result = await scope.redrive({
+        authorizationContext: administrationContext,
+        ...(actorType === undefined ? {} : { actorType }),
+        ...(failedAfter === undefined
+          ? {}
+          : { failedAfter: dateOption(failedAfter, "failed-after") }),
+        ...(limit === undefined ? {} : { limit: Number(limit) }),
+      })
+      const { cancel, ...task } = result
+      writeJson(write, task)
       return 0
     }
     if (command === "cancel-redrive") {
@@ -329,11 +366,12 @@ Commands:
   status
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
   cleanup
-  dead-letters [--actor-type TYPE] [--actor-id ID]
+  dead-letters [--actor-type TYPE] [--actor-id ID] [--kind effects|broadcasts]
   retry-dead-letter ID
   reminders [--actor-type TYPE] [--actor-id ID] [--status STATUS]
   resume-reminder ID [--run-at ISO_DATE]
   redrives [--status STATUS]
+  start-redrive effects|broadcasts [--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]
   cancel-redrive ID
   prune messages|instances|processes [--execute]
 
