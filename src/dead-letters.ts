@@ -17,13 +17,27 @@ export interface DeadLetter {
   readonly retriedMessageId: string | null
 }
 
+export interface DeadLetterListOptions extends AdministrationOptions {
+  actorType?: string
+  actorId?: string
+}
+
 export class DeadLetterManager {
   private readonly scopes = new Map<DeadLetterKind, DeadLetterScope>()
 
   constructor(private readonly runtime: SolidObjectsRuntime) {}
 
-  all(options: AdministrationOptions = {}): Promise<readonly DeadLetter[]> {
-    return this.runtime.inspectDeadLetters(options)
+  async all(options: DeadLetterListOptions = {}): Promise<readonly DeadLetter[]> {
+    const deadLetters = await this.runtime.inspectDeadLetters(options)
+    if (options.actorType === undefined && options.actorId === undefined) return deadLetters
+
+    return Object.freeze(
+      deadLetters.filter(
+        (deadLetter) =>
+          (options.actorType === undefined || deadLetter.actorType === options.actorType) &&
+          (options.actorId === undefined || deadLetter.actorId === options.actorId),
+      ),
+    )
   }
 
   retry(id: string, options: AdministrationOptions = {}): Promise<MessageReference> {

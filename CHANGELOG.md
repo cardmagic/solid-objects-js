@@ -68,6 +68,15 @@
   authorization context. `--limit` accepts 1 to 100 and defaults to 100. Write
   `--` before a flag-like argument, for example
   `solid-objects inspect Counter -- --shard`.
+- `runtime.deadLetters.all()` now accepts optional `actorType` and `actorId`
+  filters, so an operator can ask for only the dead letters of one actor type or
+  one actor ID. `all({ authorizationContext, actorType: "Order" })` and
+  `all({ authorizationContext, actorId: "order-42" })` keep the existing order,
+  both filters combine when given, and the filtered list is frozen like the
+  unfiltered one. The filters apply after `authorizeAdministration`, so a denied
+  caller still receives `Unauthorized`. `DeadLetterListOptions` is exported for
+  TypeScript callers, and `all()` with no filters returns the same list as
+  before.
 - Fix `schedule()` failing with a raw property or call error when `at` is
   missing, `null`, or not a `Date`. Passing `at: "2030-01-02"`, an epoch
   number, `at: null`, omitting `at`, or calling `schedule(null)` failed inside
