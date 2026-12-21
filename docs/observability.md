@@ -168,12 +168,15 @@ identifiers are returned. Samples are observations across several queries,
 not an atomic fleet snapshot. Large queues can still require database scanning;
 the bound limits materialized rows and response size, not query execution time.
 
-Categories are mailbox (ready and claimed), outbox (pending and processing effects
+Categories are mailbox (ready and claimed), claimed (messages a worker has claimed,
+reported by the SQL runtime), outbox (pending and processing effects
 and broadcasts), reminders (scheduled and paused), retries (failed messages still
 eligible to run), and recoveryFailures (dead internal effect recovery
-callback messages). Durable Objects does not implement process-heartbeat effect recovery;
-its recoveryFailures category is empty. Recovery failures are durable records,
-not a history of transient database or exporter exceptions.
+callback messages). The SQL runtime reports `claimed` separately; the Durable
+Objects host reports claimed messages only in `mailbox`. Durable Objects does not
+implement process-heartbeat effect recovery; its recoveryFailures category is empty.
+Recovery failures are durable records, not a history of transient database or
+exporter exceptions.
 
 ## A query that works across adapters
 

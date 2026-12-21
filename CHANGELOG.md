@@ -361,6 +361,13 @@
   [Authorization](docs/authorization.md). That page has a tested example policy
   that checks the actor type, the actor ID, and the operation for each caller.
   No runtime change and no new public API.
+- Actor diagnostics now report claimed messages separately. `reference.diagnostics()`,
+  `runtime.diagnostics()`, and `solid-objects inspect` return a `claimed` summary
+  with `sampled`, `truncated`, and `oldestAgeMilliseconds`, so an operator can tell
+  messages waiting in the mailbox from messages a worker has claimed. `mailbox`
+  still counts ready and claimed messages together. The `claimed` summary is
+  reported by the SQL runtime; the Durable Objects host reports claimed messages
+  only in `mailbox`.
 
 ## 1.2.3 - 2026-12-08
 
