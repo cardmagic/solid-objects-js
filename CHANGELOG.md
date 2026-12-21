@@ -27,12 +27,15 @@
   any message is stored, and `reference.findBy({ idempotencyKey })` throws the
   same error for a non-null, non-undefined non-string value before any message
   is read. A value that cannot cross the Durable Object RPC boundary, such as
-  a function or symbol, fails before this check. `Actor#sendTo()` still stages
-  the key in the outbox, and Cloudflare validates it only during outbound
-  delivery, so the source turn succeeds and that delivery can be retried or
-  dead-lettered afterwards. In the send options, `undefined` and `null` still
-  mean no key, and an empty string still works. A caller that passed a number
-  or other non-string value must pass a string.
+  a function or symbol, fails before this check. `Actor#sendTo()` stages the
+  key in the outbox without this check, so a JSON-compatible non-string key
+  such as `5`, `true`, or `{}` lets the source turn succeed and is rejected
+  only during outbound delivery, which can then be retried or dead-lettered; a
+  value the outbox cannot serialize, such as `NaN`, a function, or a symbol,
+  fails the source turn when it is staged. In `counter.send.with(...)` and
+  `counter.with(...)`, `undefined` and `null` still mean no key, and an empty
+  string still works. A caller that passed a number or other non-string value
+  must pass a string.
 - **Breaking:** `idempotencyKey` must now be a string on the SQL runtime. The
   TypeScript options already declared `string`, but a JavaScript caller or
   dynamic config could pass another type: a number was stored as `"5.0"` on
