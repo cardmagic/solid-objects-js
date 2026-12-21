@@ -113,11 +113,17 @@ export async function runCli(
       return 0
     }
     if (command === "dead-letters") {
-      assertOptions(parsed, { command })
+      assertOptions(parsed, { command, options: ["actor-type", "actor-id"] })
       assertNoPositionals(parsed, command)
+      const actorType = stringOption(parsed, "actor-type")
+      const actorId = stringOption(parsed, "actor-id")
       writeJson(
         write,
-        await runtime.deadLetters.all({ authorizationContext: administrationContext }),
+        await runtime.deadLetters.all({
+          authorizationContext: administrationContext,
+          ...(actorType === undefined ? {} : { actorType }),
+          ...(actorId === undefined ? {} : { actorId }),
+        }),
       )
       return 0
     }
@@ -183,6 +189,8 @@ interface ParsedArguments {
   readonly options: Map<string, string>
 }
 
+const booleanFlags = new Set(["execute", "skip-round-trip", "json", "yes"])
+
 function parseArguments(argumentsValue: readonly string[]): ParsedArguments {
   const positionals: string[] = []
   const flags = new Set<string>()
@@ -198,8 +206,17 @@ function parseArguments(argumentsValue: readonly string[]): ParsedArguments {
       positionals.push(argument)
       continue
     }
+    const equalsIndex = argument.startsWith("--") ? argument.indexOf("=") : -1
+    if (equalsIndex > 2) {
+      const name = argument.slice(2, equalsIndex)
+      if (booleanFlags.has(name)) throw new TypeError(`--${name} does not take a value`)
+      const value = argument.slice(equalsIndex + 1)
+      if (!value) throw new TypeError(`--${name} requires a value`)
+      options.set(name, value)
+      continue
+    }
     const name = argument === "-c" ? "config" : argument.slice(2)
-    if (name === "execute" || name === "skip-round-trip" || name === "json" || name === "yes") {
+    if (booleanFlags.has(name)) {
       flags.add(name)
       continue
     }
@@ -281,7 +298,7 @@ Commands:
   status
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
   cleanup
-  dead-letters
+  dead-letters [--actor-type TYPE] [--actor-id ID]
   retry-dead-letter ID
   reminders [--actor-type TYPE] [--status STATUS]
   resume-reminder ID [--run-at ISO_DATE]
@@ -289,6 +306,7 @@ Commands:
 
 Options:
   --config, -c PATH  Application module (default: solid-objects.config.js)
+  --option=value     Option form for a value that starts with -
   --                 Treat all following arguments as positional
 `
 }
