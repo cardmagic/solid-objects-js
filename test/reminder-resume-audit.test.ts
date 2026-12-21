@@ -139,13 +139,21 @@ describe("reminder resume audit", () => {
   it("lets administrationIdentity read the database while resuming", async () => {
     runtime = configuredRuntime({
       administrationIdentity: async () => {
-        const read = runtime!.reminders
-          .all({ actorType: ReminderAuditActor.actorType, authorizationContext: "operator" })
-          .then(() => "operator")
-        const timeout = new Promise<never>((_, reject) => {
-          setTimeout(() => reject(new Error("administrationIdentity waited for the resume")), 3_000)
-        })
-        return await Promise.race([read, timeout])
+        let timer: ReturnType<typeof setTimeout> | undefined
+        try {
+          const read = runtime!.reminders
+            .all({ actorType: ReminderAuditActor.actorType, authorizationContext: "operator" })
+            .then(() => "operator")
+          const timeout = new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("administrationIdentity waited for the resume")),
+              3_000,
+            )
+          })
+          return await Promise.race([read, timeout])
+        } finally {
+          clearTimeout(timer)
+        }
       },
     })
     await runtime.install()
