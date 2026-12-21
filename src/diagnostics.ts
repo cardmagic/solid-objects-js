@@ -16,6 +16,8 @@ export interface ActorDiagnostics {
   readonly occurredAt: string
   readonly limit: number
   readonly mailbox: DiagnosticSummary
+  /** Present in SQL diagnostics; the Durable Objects host omits it. */
+  readonly claimed?: DiagnosticSummary
   readonly outbox: DiagnosticSummary
   readonly reminders: DiagnosticSummary
   readonly retries: DiagnosticSummary
@@ -52,6 +54,7 @@ export async function actorDiagnostics(options: {
     const table = (name: string) => runtime.repository.table(name)
     const queries = {
       mailbox: `SELECT available_at_ms AS at FROM ${table("ready_messages")} WHERE instance_id = ? UNION ALL SELECT claimed_at_ms AS at FROM ${table("claimed_messages")} WHERE instance_id = ?`,
+      claimed: `SELECT claimed_at_ms AS at FROM ${table("claimed_messages")} WHERE instance_id = ?`,
       outbox: `SELECT available_at_ms AS at FROM ${table("effects")} WHERE instance_id = ? AND status IN ('pending', 'processing') UNION ALL SELECT available_at_ms AS at FROM ${table("broadcasts")} WHERE instance_id = ? AND status IN ('pending', 'processing')`,
       reminders: `SELECT run_at_ms AS at FROM ${table("reminders")} WHERE instance_id = ? AND status IN ('scheduled', 'paused')`,
       retries: `SELECT ready.available_at_ms AS at FROM ${table("ready_messages")} ready JOIN ${table("messages")} message ON message.id = ready.message_id WHERE ready.instance_id = ? AND message.attempt_count > 0 AND message.error IS NOT NULL`,
@@ -81,6 +84,7 @@ export async function actorDiagnostics(options: {
       occurredAt: new Date(now).toISOString(),
       limit,
       mailbox: await summarize("mailbox"),
+      claimed: await summarize("claimed"),
       outbox: await summarize("outbox"),
       reminders: await summarize("reminders"),
       retries: await summarize("retries"),

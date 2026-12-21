@@ -75,12 +75,19 @@
   of the ID, so `0` reports `"0"`.
 - Add `solid-objects inspect ACTOR_TYPE ACTOR_ID [--limit N]` to print one
   actor's diagnostics as JSON, matching `runtime.diagnostics()`: incarnation,
-  revision, adapter, and bounded mailbox, outbox, reminder, retry, and
+  revision, adapter, and bounded mailbox, claimed, outbox, reminder, retry, and
   recovery-failure summaries. The command authorizes with `action: "inspect"`
   and `resource: "actor_diagnostics"` and passes `{ source: "cli" }` as the
   authorization context. `--limit` accepts 1 to 100 and defaults to 100. Write
   `--` before a flag-like argument, for example
   `solid-objects inspect Counter -- --shard`.
+- Actor diagnostics on the SQL runtime now report claimed messages separately.
+  `reference.diagnostics()`, `runtime.diagnostics()`, and `solid-objects inspect`
+  return a `claimed` summary with `sampled`, `truncated`, and
+  `oldestAgeMilliseconds`, so an operator can tell messages waiting in the mailbox
+  from messages a worker has claimed. `mailbox` still counts ready and claimed
+  messages together. The Durable Objects host reports claimed messages only in
+  `mailbox` and omits the `claimed` summary.
 - `runtime.deadLetters.all()` now accepts optional `actorType` and `actorId`
   filters, so an operator can ask for only the dead letters of one actor type or
   one actor ID. `all({ authorizationContext, actorType: "Order" })` and
