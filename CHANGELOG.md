@@ -13,8 +13,8 @@
   throws `TypeError` with the message "actorIds must contain only non-empty
   string or number actor IDs" (or `ownerIds`) before any row is read. Valid
   string IDs, numeric IDs (including `0`), and empty arrays still work as
-  before. A caller that passed `null`, `undefined`, or another value must pass
-  a non-empty string or number.
+  before. A caller that passed a non-array list or an invalid element must now
+  pass an array of non-empty string or number actor IDs.
 - **Breaking:** `idempotencyKey` must now be a string on the SQL runtime. The
   TypeScript options already declared `string`, but a JavaScript caller or
   dynamic config could pass another type: a number was stored as `"5.0"` on

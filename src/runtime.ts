@@ -2810,12 +2810,14 @@ function reconciliationIds(values: unknown, name: string): string[] {
   if (!Array.isArray(values)) {
     throw new TypeError(`${name} must be an array of actor IDs`)
   }
-  if (
-    values.some((value) => (typeof value !== "string" && typeof value !== "number") || value === "")
-  ) {
-    throw new TypeError(`${name} must contain only non-empty string or number actor IDs`)
+  const ids = new Set<string>()
+  for (const value of values) {
+    if ((typeof value !== "string" && typeof value !== "number") || value === "") {
+      throw new TypeError(`${name} must contain only non-empty string or number actor IDs`)
+    }
+    ids.add(String(value))
   }
-  return [...new Set(values.map(String))]
+  return [...ids]
 }
 
 function reconciliationLimit(value: number | undefined): number {

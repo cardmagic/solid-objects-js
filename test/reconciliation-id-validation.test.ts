@@ -139,6 +139,39 @@ describe("reconciliation actor ID validation", () => {
     expect(error).toHaveProperty("message", `ownerIds ${INVALID_LIST_MESSAGE}`)
   })
 
+  it("rejects sparse ID lists with holes", async () => {
+    const started = await start()
+    const sparseLists: unknown[][] = [new Array(1), ["keep", , "other"]]
+
+    for (const sparse of sparseLists) {
+      for (const call of [
+        () =>
+          started.reconciliation.statesFor({
+            actorType: ReconciledActor.actorType,
+            actorIds: sparse as never,
+          }),
+        () =>
+          started.reconciliation.instancesFor({
+            actorType: ReconciledActor.actorType,
+            actorIds: sparse as never,
+          }),
+      ]) {
+        const error = await rejection(call())
+        expect(error).toBeInstanceOf(TypeError)
+        expect(error).toHaveProperty("message", `actorIds ${INVALID_ELEMENT_MESSAGE}`)
+      }
+
+      const error = await rejection(
+        started.reconciliation.orphaned({
+          actorType: ReconciledActor.actorType,
+          ownerIds: sparse as never,
+        }),
+      )
+      expect(error).toBeInstanceOf(TypeError)
+      expect(error).toHaveProperty("message", `ownerIds ${INVALID_ELEMENT_MESSAGE}`)
+    }
+  })
+
   it("still reads valid string, numeric and empty ID lists", async () => {
     const started = await start()
 
@@ -160,6 +193,18 @@ describe("reconciliation actor ID validation", () => {
         actorIds: ["1"],
       }),
     ).resolves.toEqual({ "1": { status: "1" } })
+    await expect(
+      started.reconciliation.statesFor({
+        actorType: ReconciledActor.actorType,
+        actorIds: [1, "1", 1],
+      }),
+    ).resolves.toEqual({ "1": { status: "1" } })
+    await expect(
+      started.reconciliation.statesFor({
+        actorType: ReconciledActor.actorType,
+        actorIds: [0, -0],
+      }),
+    ).resolves.toEqual({})
     await expect(
       started.reconciliation.statesFor({
         actorType: ReconciledActor.actorType,
