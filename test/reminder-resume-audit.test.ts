@@ -119,6 +119,43 @@ describe("reminder resume audit", () => {
     expect((await auditRows(runtime)).map(({ actor }) => actor)).toEqual(["operator"])
   })
 
+  it("resolves administrationIdentity before the resume transaction opens", async () => {
+    const transactionActive: (boolean | undefined)[] = []
+    runtime = configuredRuntime({
+      administrationIdentity: () => {
+        transactionActive.push(runtime!.settings.database.transactionActive?.())
+        return "operator"
+      },
+    })
+    await runtime.install()
+    const reminderId = await pauseReminder(runtime, "identity-outside-transaction")
+
+    await runtime.reminders.resume(reminderId, { authorizationContext: "operator" })
+
+    expect(transactionActive).toEqual([false])
+    expect((await auditRows(runtime)).map(({ actor }) => actor)).toEqual(["operator"])
+  })
+
+  it("lets administrationIdentity read the database while resuming", async () => {
+    runtime = configuredRuntime({
+      administrationIdentity: async () => {
+        const read = runtime!.reminders
+          .all({ actorType: ReminderAuditActor.actorType, authorizationContext: "operator" })
+          .then(() => "operator")
+        const timeout = new Promise<never>((_, reject) => {
+          setTimeout(() => reject(new Error("administrationIdentity waited for the resume")), 3_000)
+        })
+        return await Promise.race([read, timeout])
+      },
+    })
+    await runtime.install()
+    const reminderId = await pauseReminder(runtime, "database-identity")
+
+    await runtime.reminders.resume(reminderId, { authorizationContext: "operator" })
+
+    expect((await auditRows(runtime)).map(({ actor }) => actor)).toEqual(["operator"])
+  })
+
   it("stores the CLI context through the configured administrationIdentity", async () => {
     runtime = configuredRuntime({
       administrationIdentity: (context) => `source:${(context as { source: string }).source}`,

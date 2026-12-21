@@ -985,6 +985,12 @@ export class Repository {
     )
   }
 
+  async findReminder(id: string): Promise<ReminderRow | undefined> {
+    return this.settings.database.connection((connection) =>
+      this.findReminderInConnection(connection, id),
+    )
+  }
+
   async resumeReminder(options: {
     id: string
     runAtMilliseconds?: number

@@ -1378,19 +1378,26 @@ export class SolidObjectsRuntime {
     if (runAtMilliseconds !== undefined && !Number.isFinite(runAtMilliseconds)) {
       throw new TypeError("reminder runAt must be a valid date")
     }
-    const result = await this.repository.resumeReminder({
-      id,
-      ...(runAtMilliseconds === undefined ? {} : { runAtMilliseconds }),
-      audit: async (connection) => {
-        const actorIdentity = await this.administrationIdentity(options.authorizationContext)
-        await this.writeAdministrationEvent({
+    // Resolve the identity only when the reminder is paused, and before the transaction opens:
+    // the identity callback may query the database and would otherwise wait behind the
+    // transaction's access lock.
+    const reminder = await this.repository.findReminder(id)
+    let audit: ((connection: DatabaseConnection) => Promise<void>) | undefined
+    if (reminder?.status === "paused") {
+      const actorIdentity = await this.administrationIdentity(options.authorizationContext)
+      audit = (connection) =>
+        this.writeAdministrationEvent({
           connection,
           action: "reminder.resume",
           kind: "reminder",
           subjectId: id,
           actor: actorIdentity,
         })
-      },
+    }
+    const result = await this.repository.resumeReminder({
+      id,
+      ...(runAtMilliseconds === undefined ? {} : { runAtMilliseconds }),
+      ...(audit === undefined ? {} : { audit }),
     })
     if (result.resumed) {
       this.emitInstrumentation("reminder.resumed", {
