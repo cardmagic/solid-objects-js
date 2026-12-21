@@ -73,6 +73,14 @@
   A caller that passed `""` must pass a non-empty actor ID. Non-empty string
   and numeric IDs still return a reference whose `actorId` is the string form
   of the ID, so `0` reports `"0"`.
+- Add `solid-objects redrives [--status running|completed|cancelled]` and
+  `solid-objects cancel-redrive ID` to inspect and stop background dead-letter
+  redrives over `runtime.redrives`. `redrives` prints the same task list as
+  `runtime.redrives.all()` as JSON, optionally filtered by status, and
+  `cancel-redrive` prints the resulting task, matching
+  `runtime.redrives.cancel()` and its `redrive.cancel` audit row. Both commands
+  authorize with the `{ source: "cli" }` authorization context; an unknown
+  redrive ID fails with `UnknownRedrive` and a denied caller with `Unauthorized`.
 - Add `solid-objects inspect ACTOR_TYPE ACTOR_ID [--limit N]` to print one
   actor's diagnostics as JSON, matching `runtime.diagnostics()`: incarnation,
   revision, adapter, and bounded mailbox, claimed, outbox, reminder, retry, and

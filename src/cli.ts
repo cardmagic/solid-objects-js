@@ -22,6 +22,8 @@ const COMMANDS = new Set([
   "retry-dead-letter",
   "reminders",
   "resume-reminder",
+  "redrives",
+  "cancel-redrive",
   "prune",
 ])
 
@@ -162,6 +164,28 @@ export async function runCli(
       writeJson(write, reminder)
       return 0
     }
+    if (command === "redrives") {
+      assertOptions(parsed, { command, options: ["status"] })
+      assertNoPositionals(parsed, command)
+      const status = stringOption(parsed, "status")
+      writeJson(
+        write,
+        await runtime.redrives.all({
+          authorizationContext: administrationContext,
+          ...(status === undefined ? {} : { status: redriveStatus(status) }),
+        }),
+      )
+      return 0
+    }
+    if (command === "cancel-redrive") {
+      assertOptions(parsed, { command })
+      const id = requiredPositional(parsed, command)
+      writeJson(
+        write,
+        await runtime.redrives.cancel(id, { authorizationContext: administrationContext }),
+      )
+      return 0
+    }
 
     assertOptions(parsed, { command, flags: ["execute"] })
     const target = retentionTarget(requiredPositional(parsed, command))
@@ -278,6 +302,11 @@ function reminderStatus(value: string): "scheduled" | "paused" | "completed" {
   throw new TypeError(`unknown reminder status ${JSON.stringify(value)}`)
 }
 
+function redriveStatus(value: string): "running" | "completed" | "cancelled" {
+  if (value === "running" || value === "completed" || value === "cancelled") return value
+  throw new TypeError("redrive status must be running, completed, or cancelled")
+}
+
 function dateOption(value: string, name: string): Date {
   const date = new Date(value)
   if (!Number.isFinite(date.getTime())) throw new TypeError(`--${name} must be an ISO date`)
@@ -304,6 +333,8 @@ Commands:
   retry-dead-letter ID
   reminders [--actor-type TYPE] [--actor-id ID] [--status STATUS]
   resume-reminder ID [--run-at ISO_DATE]
+  redrives [--status STATUS]
+  cancel-redrive ID
   prune messages|instances|processes [--execute]
 
 Options:
