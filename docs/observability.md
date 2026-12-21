@@ -173,10 +173,10 @@ reported by the SQL runtime), outbox (pending and processing effects
 and broadcasts), reminders (scheduled and paused), retries (failed messages still
 eligible to run), and recoveryFailures (dead internal effect recovery
 callback messages). The SQL runtime reports `claimed` separately; the Durable
-Objects host reports claimed messages only in `mailbox`. Durable Objects does not
-implement process-heartbeat effect recovery; its recoveryFailures category is empty.
-Recovery failures are durable records, not a history of transient database or
-exporter exceptions.
+Objects host reports claimed messages only in `mailbox` and omits the `claimed`
+summary. Durable Objects does not implement process-heartbeat effect recovery;
+its recoveryFailures category is empty. Recovery failures are durable records,
+not a history of transient database or exporter exceptions.
 
 ## A query that works across adapters
 

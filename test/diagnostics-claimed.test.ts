@@ -48,9 +48,8 @@ describe("actor diagnostics claimed summary", () => {
 
     const summary = await Counter.ref("c1").diagnostics({ authorizationContext: "operator" })
 
-    expect(summary.claimed.sampled).toBe(1)
-    expect(summary.claimed.truncated).toBe(false)
-    expect(summary.claimed.oldestAgeMilliseconds).toBeGreaterThanOrEqual(5_000)
+    expect(summary.claimed).toMatchObject({ sampled: 1, truncated: false })
+    expect(summary.claimed?.oldestAgeMilliseconds).toBeGreaterThanOrEqual(5_000)
     expect(summary.mailbox.sampled).toBe(2)
     expect(summary.mailbox.truncated).toBe(false)
   })
@@ -89,13 +88,46 @@ describe("actor diagnostics claimed summary", () => {
   })
 
   it("requires administration authorization before reading claimed messages", async () => {
-    runtime = configuredRuntime()
+    const authorizations: {
+      action: string
+      resource: string
+      resourceId: string | undefined
+      authorizationContext: unknown
+    }[] = []
+    runtime = configure({
+      database: sqlite({ path: ":memory:" }),
+      authorizeMessage: () => true,
+      authorizeQuery: () => true,
+      authorizeAdministration: (input) => {
+        authorizations.push({
+          action: input.action,
+          resource: input.resource,
+          resourceId: input.resourceId,
+          authorizationContext: input.authorizationContext,
+        })
+        return false
+      },
+    })
     await runtime.install()
 
     await expect(Counter.ref("c1").diagnostics()).rejects.toMatchObject({ name: "Unauthorized" })
     await expect(
       Counter.ref("c1").diagnostics({ authorizationContext: "other" }),
     ).rejects.toMatchObject({ name: "Unauthorized" })
+    expect(authorizations).toEqual([
+      {
+        action: "inspect",
+        resource: "actor_diagnostics",
+        resourceId: JSON.stringify(["Counter", "c1"]),
+        authorizationContext: undefined,
+      },
+      {
+        action: "inspect",
+        resource: "actor_diagnostics",
+        resourceId: JSON.stringify(["Counter", "c1"]),
+        authorizationContext: "other",
+      },
+    ])
   })
 })
 
