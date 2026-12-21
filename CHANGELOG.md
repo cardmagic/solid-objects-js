@@ -22,11 +22,12 @@
   `counter.send.with({ idempotencyKey: "5" }).increment()` on the same actor
   deduplicated against each other, `{}` matched `"[object Object]"`, and `NaN`
   and `true` were accepted and deduplicated on repeat. Now
-  `counter.send.with({ idempotencyKey })`, `counter.with({ idempotencyKey })`,
-  and `reference.findBy({ idempotencyKey })` throw `TypeError` with the message
-  "idempotencyKey must be a string" before any message is stored or read.
-  `undefined` and `null` still mean no key, and an empty string still works. A
-  caller that passed a number or other non-string value must pass a string.
+  `counter.send.with({ idempotencyKey })` and `counter.with({ idempotencyKey })`
+  throw `TypeError` with the message "idempotencyKey must be a string" before
+  any message is stored, and `reference.findBy({ idempotencyKey })` throws the
+  same error before any message is read. `undefined` and `null` still mean no
+  key, and an empty string still works. A caller that passed a number or other
+  non-string value must pass a string.
 - **Breaking:** `idempotencyKey` must now be a string on the SQL runtime. The
   TypeScript options already declared `string`, but a JavaScript caller or
   dynamic config could pass another type: a number was stored as `"5.0"` on
