@@ -1,0 +1,180 @@
+import { afterEach, describe, expect, it } from "vitest"
+import { Actor } from "../src/actor.js"
+import { runCli } from "../src/cli.js"
+import type { SolidObjectsConfiguration } from "../src/configuration.js"
+import { sqlite } from "../src/database/sqlite.js"
+import { Unauthorized } from "../src/errors.js"
+import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
+
+class BillingPoisonActor extends Actor {
+  static override readonly actorType = "BillingPoisonActor"
+
+  charge({ account }: { account: string }): number {
+    throw new Error(`charge failed for ${account}`)
+  }
+}
+
+class ShippingPoisonActor extends Actor {
+  static override readonly actorType = "ShippingPoisonActor"
+
+  ship({ order }: { order: string }): number {
+    throw new Error(`ship failed for ${order}`)
+  }
+}
+
+let runtime: SolidObjectsRuntime | undefined
+
+afterEach(async () => {
+  await runtime?.close()
+  runtime = undefined
+})
+
+describe("solid-objects dead-letters filters", () => {
+  it("filters dead letters by --actor-type, --actor-id, and both together", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await createDeadLetters(runtime)
+
+    const all = await listDeadLetters(runtime)
+    expect(actorKeys(all).sort()).toEqual([
+      ["BillingPoisonActor", "one"],
+      ["BillingPoisonActor", "two"],
+      ["ShippingPoisonActor", "one"],
+    ])
+
+    const billing = await listDeadLetters(runtime, "--actor-type", "BillingPoisonActor")
+    expect(actorKeys(billing).sort()).toEqual([
+      ["BillingPoisonActor", "one"],
+      ["BillingPoisonActor", "two"],
+    ])
+
+    const oneBillingActor = await listDeadLetters(
+      runtime,
+      "--actor-type",
+      "BillingPoisonActor",
+      "--actor-id",
+      "two",
+    )
+    expect(actorKeys(oneBillingActor)).toEqual([["BillingPoisonActor", "two"]])
+
+    const actorOne = await listDeadLetters(runtime, "--actor-id", "one")
+    expect(actorKeys(actorOne).sort()).toEqual([
+      ["BillingPoisonActor", "one"],
+      ["ShippingPoisonActor", "one"],
+    ])
+
+    const noMatch = await listDeadLetters(
+      runtime,
+      "--actor-type",
+      "ShippingPoisonActor",
+      "--actor-id",
+      "two",
+    )
+    expect(noMatch).toEqual([])
+  })
+
+  it("lists every dead letter when no actor filter is passed", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await createDeadLetters(runtime)
+
+    const deadLetters = await listDeadLetters(runtime)
+    expect(actorKeys(deadLetters).sort()).toEqual([
+      ["BillingPoisonActor", "one"],
+      ["BillingPoisonActor", "two"],
+      ["ShippingPoisonActor", "one"],
+    ])
+  })
+
+  it("requires a value for --actor-type and --actor-id", async () => {
+    runtime = configuredRuntime()
+
+    await expect(
+      runCli(["dead-letters", "--actor-type"], {
+        loadRuntime: async () => runtime!,
+        write: () => {},
+        closeRuntime: false,
+      }),
+    ).rejects.toThrow("--actor-type requires a value")
+    await expect(
+      runCli(["dead-letters", "--actor-id"], {
+        loadRuntime: async () => runtime!,
+        write: () => {},
+        closeRuntime: false,
+      }),
+    ).rejects.toThrow("--actor-id requires a value")
+  })
+
+  it("lists the new flags in --help", async () => {
+    const output: string[] = []
+
+    expect(
+      await runCli(["--help"], {
+        loadRuntime: async () => runtime!,
+        write: (value) => output.push(value),
+      }),
+    ).toBe(0)
+    expect(output.join("")).toContain("dead-letters [--actor-type TYPE] [--actor-id ID]")
+  })
+
+  it("requires administration authorization", async () => {
+    runtime = configuredRuntime({ authorizeAdministration: () => false })
+
+    await expect(
+      runCli(["dead-letters", "--actor-type", "BillingPoisonActor"], {
+        loadRuntime: async () => runtime!,
+        write: () => {},
+        closeRuntime: false,
+      }),
+    ).rejects.toBeInstanceOf(Unauthorized)
+  })
+})
+
+async function listDeadLetters(
+  currentRuntime: SolidObjectsRuntime,
+  ...argumentsValue: string[]
+): Promise<readonly { actorType: string; actorId: string }[]> {
+  const output: string[] = []
+  const exitCode = await runCli(["dead-letters", ...argumentsValue], {
+    loadRuntime: async () => currentRuntime,
+    write: (value) => output.push(value),
+    closeRuntime: false,
+  })
+  expect(exitCode).toBe(0)
+  return JSON.parse(output.join("")) as { actorType: string; actorId: string }[]
+}
+
+async function createDeadLetters(currentRuntime: SolidObjectsRuntime): Promise<void> {
+  const messages = [
+    await BillingPoisonActor.ref("one").send.charge({ account: "one" }),
+    await BillingPoisonActor.ref("two").send.charge({ account: "two" }),
+    await ShippingPoisonActor.ref("one").send.ship({ order: "one" }),
+  ]
+  await currentRuntime.worker().runUntilIdle()
+  for (const message of messages) {
+    expect(await message.status()).toBe("dead")
+  }
+}
+
+function actorKeys(
+  deadLetters: readonly { actorType: string; actorId: string }[],
+): [string, string][] {
+  return deadLetters.map(({ actorType, actorId }) => [actorType, actorId])
+}
+
+function configuredRuntime(
+  overrides: Partial<SolidObjectsConfiguration> = {},
+): SolidObjectsRuntime {
+  runtime = configure({
+    database: sqlite({ path: ":memory:" }),
+    authorizeMessage: () => true,
+    authorizeQuery: () => true,
+    authorizeDestroy: () => true,
+    authorizeAdministration: () => true,
+    pollingIntervalMilliseconds: 1,
+    syncPollingIntervalMilliseconds: 1,
+    maxAttempts: 1,
+    ...overrides,
+  })
+  return runtime
+}

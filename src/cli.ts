@@ -113,11 +113,17 @@ export async function runCli(
       return 0
     }
     if (command === "dead-letters") {
-      assertOptions(parsed, { command })
+      assertOptions(parsed, { command, options: ["actor-type", "actor-id"] })
       assertNoPositionals(parsed, command)
+      const actorType = stringOption(parsed, "actor-type")
+      const actorId = stringOption(parsed, "actor-id")
       writeJson(
         write,
-        await runtime.deadLetters.all({ authorizationContext: administrationContext }),
+        await runtime.deadLetters.all({
+          authorizationContext: administrationContext,
+          ...(actorType === undefined ? {} : { actorType }),
+          ...(actorId === undefined ? {} : { actorId }),
+        }),
       )
       return 0
     }
@@ -281,7 +287,7 @@ Commands:
   status
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
   cleanup
-  dead-letters
+  dead-letters [--actor-type TYPE] [--actor-id ID]
   retry-dead-letter ID
   reminders [--actor-type TYPE] [--status STATUS]
   resume-reminder ID [--run-at ISO_DATE]

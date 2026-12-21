@@ -204,10 +204,11 @@ It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
 `retry-dead-letter`, `reminders`, `resume-reminder`, and `prune`.
 `inspect ACTOR_TYPE ACTOR_ID [--limit N]` prints one actor's diagnostics from
 `runtime.diagnostics()`; write `--` before a flag-like argument, for example
-`solid-objects inspect Counter -- --shard`. Output is JSON, and destructive
-retention requires `prune TARGET --execute`; the unqualified command is a
-preview. Administrative commands consistently pass `{ source: "cli" }` through
-the ordinary policy boundary.
+`solid-objects inspect Counter -- --shard`. `dead-letters [--actor-type TYPE]
+[--actor-id ID]` lists dead letters, filtered by actor when given. Output is
+JSON, and destructive retention requires `prune TARGET --execute`; the
+unqualified command is a preview. Administrative commands consistently pass
+`{ source: "cli" }` through the ordinary policy boundary.
 
 Tests can use `runtime.testing.drain()` to process reminders, actor turns,
 effects, actor callbacks, and broadcasts in deterministic passes. The helper
