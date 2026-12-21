@@ -1378,9 +1378,18 @@ export class SolidObjectsRuntime {
     if (runAtMilliseconds !== undefined && !Number.isFinite(runAtMilliseconds)) {
       throw new TypeError("reminder runAt must be a valid date")
     }
+    const actorIdentity = await this.administrationIdentity(options.authorizationContext)
     const result = await this.repository.resumeReminder({
       id,
       ...(runAtMilliseconds === undefined ? {} : { runAtMilliseconds }),
+      audit: (connection) =>
+        this.writeAdministrationEvent({
+          connection,
+          action: "reminder.resume",
+          kind: "reminder",
+          subjectId: id,
+          actor: actorIdentity,
+        }),
     })
     if (result.resumed) {
       this.emitInstrumentation("reminder.resumed", {

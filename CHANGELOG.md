@@ -131,6 +131,13 @@
   request's authorization context before redirecting back to the list. Read-only
   dashboards hide the form and refuse the POST. If the runtime refuses the
   resume, the reminders list renders again with status 422 and the error.
+- Resuming a paused reminder now writes one `reminder.resume` row to
+  `solid_objects_administration_events` on the SQL runtime, with the reminder id
+  as the subject and the operator identity from `administrationIdentity`.
+  `runtime.reminders.resume()`, `solid-objects resume-reminder`, and the
+  dashboard Resume action share the row, written in the same transaction as the
+  move back to `scheduled`; a repeated resume, a refused caller, an unknown or
+  completed reminder, or an invalid `runAt` writes nothing.
 - Fix `sqlite()` silently disabling lock waiting for a negative
   `timeoutMilliseconds` and leaking the raw `node:sqlite` argument error for
   other invalid values. `sqlite({ path, timeoutMilliseconds: -1 })` used to open

@@ -988,6 +988,7 @@ export class Repository {
   async resumeReminder(options: {
     id: string
     runAtMilliseconds?: number
+    audit?: (connection: DatabaseConnection) => Promise<void>
   }): Promise<{ reminder: ReminderRow; resumed: boolean }> {
     return this.settings.database.transaction(async (connection) => {
       const reminder = await this.findReminderInConnection(connection, options.id)
@@ -997,7 +998,7 @@ export class Repository {
       }
       if (reminder.status === "scheduled") return { reminder, resumed: false }
       const runAt = options.runAtMilliseconds ?? (await connection.nowMilliseconds())
-      await connection.run(
+      const updated = await connection.run(
         `UPDATE ${this.table("reminders")}
          SET status = 'scheduled', run_at_ms = ?, error = NULL, claimed_by = NULL, claimed_at_ms = NULL
          WHERE id = ? AND status = 'paused'`,
@@ -1005,6 +1006,8 @@ export class Repository {
       )
       const resumed = await this.findReminderInConnection(connection, options.id)
       if (!resumed) throw new UnknownReminder(`unknown reminder ${options.id}`)
+      if (updated.changes !== 1) return { reminder: resumed, resumed: false }
+      await options.audit?.(connection)
       return { reminder: resumed, resumed: true }
     })
   }
