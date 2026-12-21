@@ -949,6 +949,7 @@ export class Repository {
 
   async listReminders(options: {
     actorType?: string
+    actorId?: string
     status?: "scheduled" | "paused" | "completed"
     cursor?: string
     limit: number
@@ -958,6 +959,10 @@ export class Repository {
     if (options.actorType !== undefined) {
       conditions.push("instances.actor_type = ?")
       parameters.push(options.actorType)
+    }
+    if (options.actorId !== undefined) {
+      conditions.push("instances.actor_id = ?")
+      parameters.push(options.actorId)
     }
     if (options.status !== undefined) {
       conditions.push("reminders.status = ?")

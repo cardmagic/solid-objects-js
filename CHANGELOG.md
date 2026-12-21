@@ -106,6 +106,17 @@
   passed, for example `solid-objects dead-letters --actor-id=--shard`. It
   authorizes with `action: "inspect"`, `resource: "dead_letters"`, and the
   `{ source: "cli" }` authorization context.
+- `runtime.reminders.all()` and `solid-objects reminders` now accept an optional
+  actor ID filter, so an operator can list only the reminders of one actor.
+  `runtime.reminders.all({ authorizationContext, actorId: "order-42" })` matches
+  across actor types and combines with the existing actor type and status
+  filters, cursor, and limit; `solid-objects reminders --actor-id order-42`
+  takes the same filter alongside `--actor-type` and `--status`. The CLI keeps
+  its JSON output and order, refuses an unknown option or a missing value like
+  the other commands, and also accepts the `--option=value` form for a flag-like
+  ID, for example `solid-objects reminders --actor-id=--shard`. The filter
+  applies after `authorizeAdministration`, so a denied caller still receives
+  `Unauthorized`, and `all()` with no filter returns the same list as before.
 - Resume a paused reminder from the operator dashboard. `/reminders` now shows
   an Actions column with a Resume form on paused rows, and
   `POST /reminders/:id/resume` calls `runtime.reminders.resume()` with the

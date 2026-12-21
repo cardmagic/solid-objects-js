@@ -1353,6 +1353,7 @@ export class SolidObjectsRuntime {
     const rows = await this.repository.listReminders({
       limit,
       ...(options.actorType === undefined ? {} : { actorType: options.actorType }),
+      ...(options.actorId === undefined ? {} : { actorId: options.actorId }),
       ...(options.status === undefined ? {} : { status: options.status }),
       ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
     })

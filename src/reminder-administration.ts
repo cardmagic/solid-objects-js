@@ -25,6 +25,7 @@ export interface ReminderPage {
 
 export interface ReminderPageOptions extends AdministrationOptions {
   actorType?: string
+  actorId?: string
   status?: ReminderStatus
   cursor?: string
   limit?: number
