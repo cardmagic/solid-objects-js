@@ -237,7 +237,9 @@ alarm metadata filtered by actor type, actor ID, or status. Arguments and error
 messages remain private. `resume()` moves a paused reminder back to `scheduled`,
 clears its claim and stored error, and optionally assigns a new run time.
 Repeating resume on an already scheduled reminder is a no-op; completed
-reminders cannot be resumed.
+reminders cannot be resumed. On the SQL runtime, a resume that moves a paused
+reminder to `scheduled` writes one `reminder.resume` row to
+`solid_objects_administration_events`.
 
 Scheduling an existing actor operation for a different time emits
 `solid_objects.reminder.replaced` after the fenced actor commit. Scheduling it
@@ -359,21 +361,23 @@ await runtime.redrives.all({ status: "running", authorizationContext })
 A running task reports what is left to move rather than a stored estimate,
 because rows die and are retried while it runs.
 
-Retry, redrive, and cancel each go through `authorizeAdministration` under their
-own resource name: `dead_letters`, `effect_dead_letters`,
-`broadcast_dead_letters`, and `redrives`. Every retry and every task transition
-writes one row to `solid_objects_administration_events`, holding the action, the
-kind, the subject, the identity, and when it happened. The identity comes from
-`administrationIdentity`, which receives the authorization context the caller
-passed and defaults to its `String` form.
+Retry, reminder resume, redrive, and cancel each go through
+`authorizeAdministration` under their own resource name: `dead_letters`,
+`effect_dead_letters`, `broadcast_dead_letters`, `reminders`, and `redrives`.
+Every retry, every reminder resume that moves a paused reminder, and every task
+transition writes one row to `solid_objects_administration_events`, holding the
+action, the kind, the subject, the identity, and when it happened. The identity
+comes from `administrationIdentity`, which receives the authorization context
+the caller passed and defaults to its `String` form.
 
 An event records an authorized press, not a state transition. Pressing retry
 twice writes two rows, because an operator did two things and a log that shows
 one cannot answer who pressed what. The row the event names carries the outcome.
 A refused caller writes nothing, and a retry that raises after the lookup writes
 nothing, because the event shares the transaction with the work. The redrive
-transitions are different: `redrive.start`, `redrive.finish`, and
-`redrive.cancel` are written only when the task actually changes.
+transitions and reminder resume are different: `redrive.start`,
+`redrive.finish`, `redrive.cancel`, and `reminder.resume` are written only when
+the task or reminder actually changes.
 
 The Durable Objects engine keeps its own message and outbox tables inside each
 object, so these scopes and redrive cover the SQL backends. `deadLetters` there
