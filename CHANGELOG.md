@@ -95,6 +95,17 @@
   A caller that passed `""` must pass a non-empty actor ID. Non-empty string
   and numeric IDs still return a reference whose `actorId` is the string form
   of the ID, so `0` reports `"0"`.
+- Add `runtime.administrationEvents.all()` to read the `administration_events`
+  audit trail through the public API. The list is newest first and frozen,
+  accepts optional `action`, `kind`, `subjectId`, and `limit` filters (`limit`
+  defaults to 100 and accepts 1 to 1,000), and parses each row's stored
+  `filters` JSON into an object or `null`. Each `AdministrationEvent` carries
+  `id`, `action`, `kind`, `subjectId`, `filters`, `actor`, and `occurredAt`. It
+  authorizes with `action: "inspect"` and `resource: "administration_events"`,
+  rejects an invalid `limit` with `RangeError` ("administration event limit
+  must be an integer between 1 and 1000"), and writes nothing.
+  `AdministrationEventManager` and its record types are exported for TypeScript
+  callers.
 - Add `solid-objects redrives [--status running|completed|cancelled]` and
   `solid-objects cancel-redrive ID` to inspect and stop background dead-letter
   redrives over `runtime.redrives`. `redrives` prints the same task list as

@@ -83,6 +83,7 @@ import {
   type ReconciliationPageOptions,
   type ReconciliationStatesOptions,
 } from "./reconciliation.js"
+import { AdministrationEventManager } from "./administration-events.js"
 import { Repository, type MessageOutcomeRow } from "./repository.js"
 import {
   AdministrationManager,
@@ -227,6 +228,7 @@ export class SolidObjectsRuntime {
   readonly realtime
   readonly processes
   readonly administration
+  readonly administrationEvents
   private readonly observers = new Set<EventObserver>()
   private readonly registry = new Map<string, RegisteredActor>()
   private readonly effects = new Map<string, EffectHandler>()
@@ -256,6 +258,7 @@ export class SolidObjectsRuntime {
     this.realtime = new RealtimeManager(this)
     this.processes = new ProcessManager(this)
     this.administration = new AdministrationManager(this)
+    this.administrationEvents = new AdministrationEventManager(this)
   }
 
   async install(): Promise<void> {
