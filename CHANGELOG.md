@@ -94,10 +94,10 @@
   `--actor-id ID` filters, so an operator can list only the dead letters of one
   actor type or one actor ID. Both filters combine when given, the command keeps
   its JSON output and order, and an unknown option or a missing value is refused
-  like the other commands. Every CLI option also accepts the `--option=value`
-  form, so an option value that begins with `-` can be passed, for example
-  `solid-objects dead-letters --actor-id=--shard`. It authorizes with
-  `action: "inspect"`, `resource: "dead_letters"`, and the `{ source: "cli" }`
+  like the other commands. Every value-taking CLI option also accepts the
+  `--option=value` form, so an option value that begins with `-` can be passed,
+  for example `solid-objects dead-letters --actor-id=--shard`. It authorizes
+  with `action: "inspect"`, `resource: "dead_letters"`, and the `{ source: "cli" }`
   authorization context.
 - Resume a paused reminder from the operator dashboard. `/reminders` now shows
   an Actions column with a Resume form on paused rows, and

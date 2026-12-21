@@ -4,6 +4,7 @@ import { runCli } from "../src/cli.js"
 import type { SolidObjectsConfiguration } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { Unauthorized } from "../src/errors.js"
+import type { DeadLetterListOptions } from "../src/index.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 
 class BillingPoisonActor extends Actor {
@@ -36,17 +37,14 @@ describe("solid-objects dead-letters filters", () => {
     await createDeadLetters(runtime)
 
     const all = await listDeadLetters(runtime)
-    expect(actorKeys(all).sort()).toEqual([
-      ["BillingPoisonActor", "one"],
-      ["BillingPoisonActor", "two"],
-      ["ShippingPoisonActor", "one"],
-    ])
+    expect(actorKeys(all)).toEqual(await apiActorKeys(runtime))
+    expect(actorKeys(all)).toHaveLength(3)
 
     const billing = await listDeadLetters(runtime, "--actor-type", "BillingPoisonActor")
-    expect(actorKeys(billing).sort()).toEqual([
-      ["BillingPoisonActor", "one"],
-      ["BillingPoisonActor", "two"],
-    ])
+    expect(actorKeys(billing)).toEqual(
+      await apiActorKeys(runtime, { actorType: "BillingPoisonActor" }),
+    )
+    expect(actorKeys(billing)).toHaveLength(2)
 
     const oneBillingActor = await listDeadLetters(
       runtime,
@@ -56,12 +54,13 @@ describe("solid-objects dead-letters filters", () => {
       "two",
     )
     expect(actorKeys(oneBillingActor)).toEqual([["BillingPoisonActor", "two"]])
+    expect(actorKeys(oneBillingActor)).toEqual(
+      await apiActorKeys(runtime, { actorType: "BillingPoisonActor", actorId: "two" }),
+    )
 
     const actorOne = await listDeadLetters(runtime, "--actor-id", "one")
-    expect(actorKeys(actorOne).sort()).toEqual([
-      ["BillingPoisonActor", "one"],
-      ["ShippingPoisonActor", "one"],
-    ])
+    expect(actorKeys(actorOne)).toEqual(await apiActorKeys(runtime, { actorId: "one" }))
+    expect(actorKeys(actorOne)).toHaveLength(2)
 
     const noMatch = await listDeadLetters(
       runtime,
@@ -79,11 +78,8 @@ describe("solid-objects dead-letters filters", () => {
     await createDeadLetters(runtime)
 
     const deadLetters = await listDeadLetters(runtime)
-    expect(actorKeys(deadLetters).sort()).toEqual([
-      ["BillingPoisonActor", "one"],
-      ["BillingPoisonActor", "two"],
-      ["ShippingPoisonActor", "one"],
-    ])
+    expect(actorKeys(deadLetters)).toEqual(await apiActorKeys(runtime))
+    expect(actorKeys(deadLetters)).toHaveLength(3)
   })
 
   it("requires a value for --actor-type and --actor-id", async () => {
@@ -191,6 +187,17 @@ async function listDeadLetters(
   })
   expect(exitCode).toBe(0)
   return JSON.parse(output.join("")) as { actorType: string; actorId: string }[]
+}
+
+async function apiActorKeys(
+  currentRuntime: SolidObjectsRuntime,
+  options: DeadLetterListOptions = {},
+): Promise<[string, string][]> {
+  const deadLetters = await currentRuntime.deadLetters.all({
+    authorizationContext: { source: "cli" },
+    ...options,
+  })
+  return actorKeys(deadLetters)
 }
 
 async function createDeadLetters(currentRuntime: SolidObjectsRuntime): Promise<void> {
