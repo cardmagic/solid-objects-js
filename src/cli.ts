@@ -204,6 +204,14 @@ function parseArguments(argumentsValue: readonly string[]): ParsedArguments {
       positionals.push(argument)
       continue
     }
+    const equalsIndex = argument.startsWith("--") ? argument.indexOf("=") : -1
+    if (equalsIndex > 2) {
+      const name = argument.slice(2, equalsIndex)
+      const value = argument.slice(equalsIndex + 1)
+      if (!value) throw new TypeError(`--${name} requires a value`)
+      options.set(name, value)
+      continue
+    }
     const name = argument === "-c" ? "config" : argument.slice(2)
     if (name === "execute" || name === "skip-round-trip" || name === "json" || name === "yes") {
       flags.add(name)
@@ -295,6 +303,7 @@ Commands:
 
 Options:
   --config, -c PATH  Application module (default: solid-objects.config.js)
+  --option=value     Option form for a value that starts with -
   --                 Treat all following arguments as positional
 `
 }

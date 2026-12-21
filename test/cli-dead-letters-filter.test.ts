@@ -103,6 +103,13 @@ describe("solid-objects dead-letters filters", () => {
         closeRuntime: false,
       }),
     ).rejects.toThrow("--actor-id requires a value")
+    await expect(
+      runCli(["dead-letters", "--actor-id="], {
+        loadRuntime: async () => runtime!,
+        write: () => {},
+        closeRuntime: false,
+      }),
+    ).rejects.toThrow("--actor-id requires a value")
   })
 
   it("lists the new flags in --help", async () => {
@@ -115,10 +122,45 @@ describe("solid-objects dead-letters filters", () => {
       }),
     ).toBe(0)
     expect(output.join("")).toContain("dead-letters [--actor-type TYPE] [--actor-id ID]")
+    expect(output.join("")).toContain("--option=value")
+  })
+
+  it("accepts flag-like actor ids through the equals option form", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const messages = [
+      await BillingPoisonActor.ref("--shard").send.charge({ account: "shard" }),
+      await BillingPoisonActor.ref("-c").send.charge({ account: "short" }),
+      await BillingPoisonActor.ref("two").send.charge({ account: "two" }),
+    ]
+    await runtime.worker().runUntilIdle()
+    for (const message of messages) {
+      expect(await message.status()).toBe("dead")
+    }
+
+    const flagLikeId = await listDeadLetters(runtime, "--actor-id=--shard")
+    expect(actorKeys(flagLikeId)).toEqual([["BillingPoisonActor", "--shard"]])
+
+    const shortFlag = await listDeadLetters(
+      runtime,
+      "--actor-type=BillingPoisonActor",
+      "--actor-id=-c",
+    )
+    expect(actorKeys(shortFlag)).toEqual([["BillingPoisonActor", "-c"]])
   })
 
   it("requires administration authorization", async () => {
-    runtime = configuredRuntime({ authorizeAdministration: () => false })
+    const authorizations: unknown[] = []
+    runtime = configuredRuntime({
+      authorizeAdministration: (input) => {
+        authorizations.push({
+          action: input.action,
+          resource: input.resource,
+          authorizationContext: input.authorizationContext,
+        })
+        return false
+      },
+    })
 
     await expect(
       runCli(["dead-letters", "--actor-type", "BillingPoisonActor"], {
@@ -127,6 +169,13 @@ describe("solid-objects dead-letters filters", () => {
         closeRuntime: false,
       }),
     ).rejects.toBeInstanceOf(Unauthorized)
+    expect(authorizations).toEqual([
+      {
+        action: "inspect",
+        resource: "dead_letters",
+        authorizationContext: { source: "cli" },
+      },
+    ])
   })
 })
 
