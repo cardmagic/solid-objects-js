@@ -70,7 +70,7 @@
   `solid-objects inspect Counter -- --shard`.
 - `runtime.deadLetters.all()` now accepts optional `actorType` and `actorId`
   filters, so an operator can ask for only the dead letters of one actor type or
-  one actor. `all({ authorizationContext, actorType: "Order" })` and
+  one actor ID. `all({ authorizationContext, actorType: "Order" })` and
   `all({ authorizationContext, actorId: "order-42" })` keep the existing order,
   both filters combine when given, and the filtered list is frozen like the
   unfiltered one. The filters apply after `authorizeAdministration`, so a denied

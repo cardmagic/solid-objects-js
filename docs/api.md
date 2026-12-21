@@ -658,9 +658,10 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   Decide whether a message committed from `status`, never from whether `error`
   is set.
 - `runtime.deadLetters` / `DeadLetterManager`: `all(options?: DeadLetterListOptions)`
-  and idempotent `retry()`. `all()` returns every dead letter in order; the
-  optional `actorType` and `actorId` filters return only the dead letters for
-  that actor type or actor, and combine when both are given.
+  and idempotent `retry()`. `all()` returns every dead letter in order. The
+  optional `actorType` filter keeps the dead letters of that actor type, the
+  optional `actorId` filter matches that ID across actor types, and both must
+  match when both are given. Pass both filters to select one actor identity.
 - `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts`: a
   `DeadLetterScope` for one `DeadLetterKind`. `all()` lists its dead rows as
   `DeadRow` values, `retry(id)` returns one to pending, and `redrive(options)`
