@@ -109,6 +109,17 @@ describe("command line interface", () => {
       }),
     ).rejects.toThrow("status does not accept --execute")
   })
+
+  it("rejects a value passed to a boolean flag", async () => {
+    runtime = configuredRuntime()
+
+    await expect(
+      runCli(["doctor", "--skip-round-trip=true"], {
+        loadRuntime: async () => runtime!,
+        write: () => {},
+      }),
+    ).rejects.toThrow("--skip-round-trip does not take a value")
+  })
 })
 
 function configuredRuntime(

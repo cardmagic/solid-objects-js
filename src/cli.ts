@@ -189,6 +189,8 @@ interface ParsedArguments {
   readonly options: Map<string, string>
 }
 
+const booleanFlags = new Set(["execute", "skip-round-trip", "json", "yes"])
+
 function parseArguments(argumentsValue: readonly string[]): ParsedArguments {
   const positionals: string[] = []
   const flags = new Set<string>()
@@ -207,13 +209,14 @@ function parseArguments(argumentsValue: readonly string[]): ParsedArguments {
     const equalsIndex = argument.startsWith("--") ? argument.indexOf("=") : -1
     if (equalsIndex > 2) {
       const name = argument.slice(2, equalsIndex)
+      if (booleanFlags.has(name)) throw new TypeError(`--${name} does not take a value`)
       const value = argument.slice(equalsIndex + 1)
       if (!value) throw new TypeError(`--${name} requires a value`)
       options.set(name, value)
       continue
     }
     const name = argument === "-c" ? "config" : argument.slice(2)
-    if (name === "execute" || name === "skip-round-trip" || name === "json" || name === "yes") {
+    if (booleanFlags.has(name)) {
       flags.add(name)
       continue
     }

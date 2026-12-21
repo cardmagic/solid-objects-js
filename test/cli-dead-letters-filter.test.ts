@@ -108,6 +108,27 @@ describe("solid-objects dead-letters filters", () => {
     ).rejects.toThrow("--actor-id requires a value")
   })
 
+  it("refuses unknown options, positionals, and flag-like space-separated values", async () => {
+    runtime = configuredRuntime()
+
+    const runDeadLetters = (argumentsValue: string[]) =>
+      runCli(["dead-letters", ...argumentsValue], {
+        loadRuntime: async () => runtime!,
+        write: () => {},
+        closeRuntime: false,
+      })
+
+    await expect(runDeadLetters(["--bogus", "value"])).rejects.toThrow(
+      "dead-letters does not accept --bogus",
+    )
+    await expect(runDeadLetters(["extra"])).rejects.toThrow(
+      "dead-letters does not accept positional arguments",
+    )
+    await expect(runDeadLetters(["--actor-id", "--shard"])).rejects.toThrow(
+      "--actor-id requires a value",
+    )
+  })
+
   it("lists the new flags in --help", async () => {
     const output: string[] = []
 

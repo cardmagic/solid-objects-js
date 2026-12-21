@@ -206,7 +206,7 @@ It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
 `runtime.diagnostics()`; write `--` before a flag-like argument, for example
 `solid-objects inspect Counter -- --shard`. `dead-letters [--actor-type TYPE]
 [--actor-id ID]` lists dead letters, filtered by actor when given; an option
-value that starts with `-` takes the `--option=value` form, for example
+value that starts with `-` takes the long `--option=value` form, for example
 `solid-objects dead-letters --actor-id=--shard`. Output is JSON, and
 destructive retention requires `prune TARGET --execute`; the
 unqualified command is a preview. Administrative commands consistently pass
