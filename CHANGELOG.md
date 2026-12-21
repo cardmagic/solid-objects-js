@@ -2,6 +2,19 @@
 
 ## Unreleased
 
+- **Breaking:** `runtime.reconciliation.statesFor()`, `instancesFor()`, and
+  `orphaned()` now reject an `actorIds` or `ownerIds` list that is not an array
+  or holds `null`, `undefined`, an empty string, or another non-identifier
+  value. A JavaScript caller could pass `actorIds: [null]` and read the state
+  of the actor whose ID was `"null"` (or `"undefined"` for `undefined`), or pass
+  `ownerIds: [null]` to `orphaned()` and silently leave the `"null"` actor out
+  of the orphan list. Now a non-array throws `TypeError` with the message
+  "actorIds must be an array of actor IDs" (or `ownerIds`), and such an element
+  throws `TypeError` with the message "actorIds must contain only non-empty
+  string or number actor IDs" (or `ownerIds`) before any row is read. Valid
+  string IDs, numeric IDs (including `0`), and empty arrays still work as
+  before. A caller that passed a non-array list or an invalid element must now
+  pass an array of non-empty string or number actor IDs.
 - **Breaking:** `idempotencyKey` must now be a string on the SQL runtime. The
   TypeScript options already declared `string`, but a JavaScript caller or
   dynamic config could pass another type: a number was stored as `"5.0"` on
