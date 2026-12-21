@@ -173,9 +173,12 @@ Categories are mailbox (ready and claimed), claimed (messages a worker has claim
 reported by the SQL runtime), outbox (pending and processing effects
 and broadcasts), reminders (scheduled and paused), retries (failed messages still
 eligible to run), and recoveryFailures (dead internal effect recovery
-callback messages). The SQL runtime reports `claimed` separately; the Durable
-Objects host reports claimed messages only in `mailbox` and omits the `claimed`
-summary. Durable Objects does not implement process-heartbeat effect recovery;
+callback messages). The SQL runtime reports `claimed` separately and also
+reports `outboxBreakdown`, which splits `outbox` into `effects.pending`,
+`effects.processing`, `broadcasts.pending`, and `broadcasts.processing`
+summaries, each bounded by `limit`; the Durable Objects host reports claimed
+messages only in `mailbox` and omits the `claimed` and `outboxBreakdown`
+summaries. Durable Objects does not implement process-heartbeat effect recovery;
 its recoveryFailures category is empty. Recovery failures are durable records,
 not a history of transient database or exporter exceptions.
 

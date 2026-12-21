@@ -88,6 +88,14 @@
   from messages a worker has claimed. `mailbox` still counts ready and claimed
   messages together. The Durable Objects host reports claimed messages only in
   `mailbox` and omits the `claimed` summary.
+- Actor diagnostics on the SQL runtime now report `outboxBreakdown`, which
+  splits the combined `outbox` summary into `effects.pending`,
+  `effects.processing`, `broadcasts.pending`, and `broadcasts.processing`
+  summaries. Each has `sampled`, `truncated`, and `oldestAgeMilliseconds`, so an
+  operator can tell effect backpressure from broadcast backpressure and pending
+  work from work a worker holds. `outbox` still counts pending and processing
+  effects and broadcasts together. The Durable Objects host omits the
+  `outboxBreakdown` summary.
 - `runtime.deadLetters.all()` now accepts optional `actorType` and `actorId`
   filters, so an operator can ask for only the dead letters of one actor type or
   one actor ID. `all({ authorizationContext, actorType: "Order" })` and
