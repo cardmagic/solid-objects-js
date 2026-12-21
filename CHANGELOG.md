@@ -15,6 +15,18 @@
   string IDs, numeric IDs (including `0`), and empty arrays still work as
   before. A caller that passed a non-array list or an invalid element must now
   pass an array of non-empty string or number actor IDs.
+- **Breaking:** `idempotencyKey` must now be a string on the Cloudflare runtime.
+  The TypeScript options already declared `string`, but a JavaScript caller or
+  dynamic config could pass another type: a number was stored as `"5"`, so
+  `counter.send.with({ idempotencyKey: 5 }).increment()` and a later
+  `counter.send.with({ idempotencyKey: "5" }).increment()` on the same actor
+  deduplicated against each other, `{}` matched `"[object Object]"`, and `NaN`
+  and `true` were accepted and deduplicated on repeat. Now
+  `counter.send.with({ idempotencyKey })`, `counter.with({ idempotencyKey })`,
+  and `reference.findBy({ idempotencyKey })` throw `TypeError` with the message
+  "idempotencyKey must be a string" before any message is stored or read.
+  `undefined` and `null` still mean no key, and an empty string still works. A
+  caller that passed a number or other non-string value must pass a string.
 - **Breaking:** `idempotencyKey` must now be a string on the SQL runtime. The
   TypeScript options already declared `string`, but a JavaScript caller or
   dynamic config could pass another type: a number was stored as `"5.0"` on
