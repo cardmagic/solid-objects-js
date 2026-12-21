@@ -137,13 +137,15 @@ export async function runCli(
       return 0
     }
     if (command === "reminders") {
-      assertOptions(parsed, { command, options: ["actor-type", "status"] })
+      assertOptions(parsed, { command, options: ["actor-type", "actor-id", "status"] })
       assertNoPositionals(parsed, command)
       const actorType = stringOption(parsed, "actor-type")
+      const actorId = stringOption(parsed, "actor-id")
       const status = stringOption(parsed, "status")
       const page = await runtime.reminders.all({
         authorizationContext: administrationContext,
         ...(actorType === undefined ? {} : { actorType }),
+        ...(actorId === undefined ? {} : { actorId }),
         ...(status === undefined ? {} : { status: reminderStatus(status) }),
       })
       writeJson(write, page)
@@ -300,7 +302,7 @@ Commands:
   cleanup
   dead-letters [--actor-type TYPE] [--actor-id ID]
   retry-dead-letter ID
-  reminders [--actor-type TYPE] [--status STATUS]
+  reminders [--actor-type TYPE] [--actor-id ID] [--status STATUS]
   resume-reminder ID [--run-at ISO_DATE]
   prune messages|instances|processes [--execute]
 

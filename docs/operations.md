@@ -207,7 +207,9 @@ It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
 `solid-objects inspect Counter -- --shard`. `dead-letters [--actor-type TYPE]
 [--actor-id ID]` lists dead letters, filtered by actor when given; an option
 value that starts with `-` takes the long `--option=value` form, for example
-`solid-objects dead-letters --actor-id=--shard`. Output is JSON, and
+`solid-objects dead-letters --actor-id=--shard`. `reminders [--actor-type TYPE]
+[--actor-id ID] [--status STATUS]` lists reminders, filtered by actor type,
+actor ID, or status when given. Output is JSON, and
 destructive retention requires `prune TARGET --execute`; the
 unqualified command is a preview. Administrative commands consistently pass
 `{ source: "cli" }` through the ordinary policy boundary.
@@ -231,11 +233,11 @@ class names. The runtime catches sink exceptions and reports only the failed
 event name and sink error class through the configured logger.
 
 `runtime.reminders.all()` provides administration-authorized, cursor-paginated
-alarm metadata filtered by actor type or status. Arguments and error messages
-remain private. `resume()` moves a paused reminder back to `scheduled`, clears
-its claim and stored error, and optionally assigns a new run time. Repeating
-resume on an already scheduled reminder is a no-op; completed reminders cannot
-be resumed.
+alarm metadata filtered by actor type, actor ID, or status. Arguments and error
+messages remain private. `resume()` moves a paused reminder back to `scheduled`,
+clears its claim and stored error, and optionally assigns a new run time.
+Repeating resume on an already scheduled reminder is a no-op; completed
+reminders cannot be resumed.
 
 Scheduling an existing actor operation for a different time emits
 `solid_objects.reminder.replaced` after the fenced actor commit. Scheduling it
