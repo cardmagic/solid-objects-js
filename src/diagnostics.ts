@@ -19,6 +19,17 @@ export interface ActorDiagnostics {
   /** Present in SQL diagnostics; the Durable Objects host omits it. */
   readonly claimed?: DiagnosticSummary
   readonly outbox: DiagnosticSummary
+  /** Present in SQL diagnostics; the Durable Objects host omits it. */
+  readonly outboxBreakdown?: {
+    readonly effects: {
+      readonly pending: DiagnosticSummary
+      readonly processing: DiagnosticSummary
+    }
+    readonly broadcasts: {
+      readonly pending: DiagnosticSummary
+      readonly processing: DiagnosticSummary
+    }
+  }
   readonly reminders: DiagnosticSummary
   readonly retries: DiagnosticSummary
   readonly recoveryFailures: DiagnosticSummary
@@ -56,6 +67,10 @@ export async function actorDiagnostics(options: {
       mailbox: `SELECT available_at_ms AS at FROM ${table("ready_messages")} WHERE instance_id = ? UNION ALL SELECT claimed_at_ms AS at FROM ${table("claimed_messages")} WHERE instance_id = ?`,
       claimed: `SELECT claimed_at_ms AS at FROM ${table("claimed_messages")} WHERE instance_id = ?`,
       outbox: `SELECT available_at_ms AS at FROM ${table("effects")} WHERE instance_id = ? AND status IN ('pending', 'processing') UNION ALL SELECT available_at_ms AS at FROM ${table("broadcasts")} WHERE instance_id = ? AND status IN ('pending', 'processing')`,
+      effectsPending: `SELECT available_at_ms AS at FROM ${table("effects")} WHERE instance_id = ? AND status = 'pending'`,
+      effectsProcessing: `SELECT available_at_ms AS at FROM ${table("effects")} WHERE instance_id = ? AND status = 'processing'`,
+      broadcastsPending: `SELECT available_at_ms AS at FROM ${table("broadcasts")} WHERE instance_id = ? AND status = 'pending'`,
+      broadcastsProcessing: `SELECT available_at_ms AS at FROM ${table("broadcasts")} WHERE instance_id = ? AND status = 'processing'`,
       reminders: `SELECT run_at_ms AS at FROM ${table("reminders")} WHERE instance_id = ? AND status IN ('scheduled', 'paused')`,
       retries: `SELECT ready.available_at_ms AS at FROM ${table("ready_messages")} ready JOIN ${table("messages")} message ON message.id = ready.message_id WHERE ready.instance_id = ? AND message.attempt_count > 0 AND message.error IS NOT NULL`,
       recoveryFailures: `SELECT dead.created_at_ms AS at FROM ${table("dead_letters")} dead JOIN ${table("messages")} message ON message.id = dead.message_id WHERE dead.instance_id = ? AND message.delivery_mode = 'internal' AND message.idempotency_key LIKE 'effect:%:recovery'`,
@@ -86,6 +101,16 @@ export async function actorDiagnostics(options: {
       mailbox: await summarize("mailbox"),
       claimed: await summarize("claimed"),
       outbox: await summarize("outbox"),
+      outboxBreakdown: Object.freeze({
+        effects: Object.freeze({
+          pending: await summarize("effectsPending"),
+          processing: await summarize("effectsProcessing"),
+        }),
+        broadcasts: Object.freeze({
+          pending: await summarize("broadcastsPending"),
+          processing: await summarize("broadcastsProcessing"),
+        }),
+      }),
       reminders: await summarize("reminders"),
       retries: await summarize("retries"),
       recoveryFailures: await summarize("recoveryFailures"),
