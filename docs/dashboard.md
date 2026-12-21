@@ -101,6 +101,7 @@ route reads a record, so a denied caller cannot probe identifiers.
 | Instance pause/resume                      | `pause` / `resume`         | `instances`                   |
 | Mailbox/message detail                     | `index` / `show`           | `messages`                    |
 | Reminder, effect, broadcast, process lists | `index`                    | corresponding plural resource |
+| Reminder resume                            | `resume`                   | `reminders`                   |
 | Dead-letter list/detail/retry              | `index` / `show` / `retry` | `dead_letters`                |
 
 The policy receives the route ID as `resourceId` when one exists and receives
@@ -149,6 +150,10 @@ See [Operations](operations.md) for both.
 Every retry and every redrive transition writes one row to
 `solid_objects_administration_events`, holding the action, the kind, the
 subject, and the identity that asked for it.
+
+The reminders page shows a Resume action on paused rows and calls
+`runtime.reminders.resume()`. If the runtime refuses a resume, the list renders
+again with status 422, keeping the current filter and page.
 
 `HEAD /` performs only a schema reachability query and creates no CSRF session
 state. Use it for liveness checks instead of polling the full dashboard.
