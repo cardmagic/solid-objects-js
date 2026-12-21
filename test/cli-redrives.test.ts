@@ -41,28 +41,57 @@ describe("solid-objects redrives", () => {
   it("lists the same tasks as the API and filters by --status", async () => {
     runtime = configuredRuntime()
     await runtime.install()
-    await createDeadEffects(runtime, 3)
+    await createDeadEffects(runtime, 5)
 
-    const task = await runtime.deadLetters.effects.redrive()
+    const completed = await runtime.deadLetters.effects.redrive({ limit: 2 })
+    await drainRedrives(runtime)
+    expect((await runtime.redrives.find(completed.id)).status).toBe("completed")
+
+    const cancelled = await runtime.deadLetters.effects.redrive()
+    expect((await cancelled.cancel()).status).toBe("cancelled")
+
+    const running = await runtime.deadLetters.effects.redrive()
     const cliTasks = await listRedrives(runtime)
     const apiTasks = await runtime.redrives.all({
       authorizationContext: { source: "cli" },
     })
 
     expect(cliTasks.map(taskSummary)).toEqual(apiTasks.map(taskSummary))
-    expect(cliTasks).toHaveLength(1)
-    expect(cliTasks[0]).toMatchObject({
-      id: task.id,
+    expect(cliTasks).toHaveLength(3)
+    expect(cliTasks.find(({ id }) => id === running.id)).toMatchObject({
+      id: running.id,
       kind: "effect",
       status: "running",
       moved: 0,
       remaining: 3,
     })
+    expect(cliTasks.find(({ id }) => id === completed.id)).toMatchObject({
+      id: completed.id,
+      kind: "effect",
+      status: "completed",
+      moved: 2,
+      remaining: 0,
+    })
+    expect(cliTasks.find(({ id }) => id === cancelled.id)).toMatchObject({
+      id: cancelled.id,
+      kind: "effect",
+      status: "cancelled",
+      moved: 0,
+      remaining: 0,
+    })
 
     expect((await listRedrives(runtime, "--status", "running")).map(({ id }) => id)).toEqual([
-      task.id,
+      running.id,
     ])
-    expect(await listRedrives(runtime, "--status", "cancelled")).toEqual([])
+    expect((await listRedrives(runtime, "--status=running")).map(({ id }) => id)).toEqual([
+      running.id,
+    ])
+    expect((await listRedrives(runtime, "--status", "completed")).map(({ id }) => id)).toEqual([
+      completed.id,
+    ])
+    expect((await listRedrives(runtime, "--status", "cancelled")).map(({ id }) => id)).toEqual([
+      cancelled.id,
+    ])
   })
 
   it("rejects an unknown --status value", async () => {
@@ -128,9 +157,14 @@ describe("solid-objects redrives", () => {
     await expect(run(["cancel-redrive", "one", "two"])).rejects.toThrow(
       "cancel-redrive requires exactly one argument",
     )
+    await expect(run(["cancel-redrive", "--bogus", "value"])).rejects.toThrow(
+      "cancel-redrive does not accept --bogus",
+    )
     await expect(run(["redrives", "--bogus", "value"])).rejects.toThrow(
       "redrives does not accept --bogus",
     )
+    await expect(run(["redrives", "--status"])).rejects.toThrow("--status requires a value")
+    await expect(run(["redrives", "--status="])).rejects.toThrow("--status requires a value")
     await expect(run(["redrives", "extra"])).rejects.toThrow(
       "redrives does not accept positional arguments",
     )
@@ -200,6 +234,10 @@ function taskSummary(task: { id: string; status: string; moved: number; remainin
   remaining: number
 } {
   return { id: task.id, status: task.status, moved: task.moved, remaining: task.remaining }
+}
+
+async function drainRedrives(currentRuntime: SolidObjectsRuntime): Promise<void> {
+  while (await currentRuntime.redrives.advance()) continue
 }
 
 async function listRedrives(
