@@ -237,8 +237,8 @@ alarm metadata filtered by actor type, actor ID, or status. Arguments and error
 messages remain private. `resume()` moves a paused reminder back to `scheduled`,
 clears its claim and stored error, and optionally assigns a new run time.
 Repeating resume on an already scheduled reminder is a no-op; completed
-reminders cannot be resumed. A resume that moves a paused reminder to
-`scheduled` writes one `reminder.resume` row to
+reminders cannot be resumed. On the SQL runtime, a resume that moves a paused
+reminder to `scheduled` writes one `reminder.resume` row to
 `solid_objects_administration_events`.
 
 Scheduling an existing actor operation for a different time emits

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Actor } from "../src/actor.js"
 import { runCli } from "../src/cli.js"
 import type { SolidObjectsConfiguration } from "../src/configuration.js"
@@ -57,6 +57,26 @@ describe("reminder resume audit", () => {
     })
   })
 
+  it("runs the resume transaction at READ COMMITTED", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const reminderId = await pauseReminder(runtime, "read-committed")
+    const database = runtime.settings.database
+    const originalTransaction = database.transaction.bind(database)
+    const transactionOptions: unknown[] = []
+    const transaction = vi
+      .spyOn(database, "transaction")
+      .mockImplementation((callback, options) => {
+        transactionOptions.push(options)
+        return originalTransaction(callback, options)
+      })
+
+    await runtime.reminders.resume(reminderId, { authorizationContext: "operator" })
+
+    expect(transactionOptions).toEqual([{ isolationLevel: "read_committed" }])
+    transaction.mockRestore()
+  })
+
   it("writes no second row when the reminder is already scheduled", async () => {
     runtime = configuredRuntime()
     await runtime.install()
@@ -79,6 +99,24 @@ describe("reminder resume audit", () => {
     await runtime.reminders.resume(reminderId, { authorizationContext: { id: 42 } })
 
     expect((await auditRows(runtime))[0]).toMatchObject({ actor: "user:42" })
+  })
+
+  it("resolves administrationIdentity only for the resume that writes the row", async () => {
+    const contexts: unknown[] = []
+    runtime = configuredRuntime({
+      administrationIdentity: (context) => {
+        contexts.push(context)
+        return "operator"
+      },
+    })
+    await runtime.install()
+    const reminderId = await pauseReminder(runtime, "identity-scope")
+
+    await runtime.reminders.resume(reminderId, { authorizationContext: "first" })
+    await runtime.reminders.resume(reminderId, { authorizationContext: "repeat" })
+
+    expect(contexts).toEqual(["first"])
+    expect((await auditRows(runtime)).map(({ actor }) => actor)).toEqual(["operator"])
   })
 
   it("stores the CLI context through the configured administrationIdentity", async () => {
@@ -158,6 +196,53 @@ describe("reminder resume audit", () => {
     ).rejects.toThrow(new TypeError("reminder runAt must be a valid date"))
 
     expect(await auditRows(runtime)).toHaveLength(0)
+  })
+
+  it("does not consult administrationIdentity when no audit row is written", async () => {
+    runtime = configuredRuntime({
+      administrationIdentity: () => {
+        throw new Error("administrationIdentity must not run")
+      },
+    })
+    await runtime.install()
+    await ReminderAuditActor.ref("already-scheduled").arm({
+      at: new Date(Date.now() + 60_000).toISOString(),
+    })
+    const scheduled = await runtime.reminders.all({
+      actorType: ReminderAuditActor.actorType,
+      status: "scheduled",
+      authorizationContext: "operator",
+    })
+    const scheduledId = scheduled.items.find((item) => item.actorId === "already-scheduled")?.id
+    expect(scheduledId).toBeDefined()
+    await ReminderAuditActor.ref("completed").arm({
+      at: new Date(Date.now() - 1_000).toISOString(),
+    })
+    expect(await runtime.reminderScheduler().runOnce()).toBe(1)
+    const completed = await runtime.reminders.all({
+      actorType: ReminderAuditActor.actorType,
+      status: "completed",
+      authorizationContext: "operator",
+    })
+    const completedId = completed.items.find((item) => item.actorId === "completed")?.id
+    expect(completedId).toBeDefined()
+
+    await expect(
+      runtime.reminders.resume(scheduledId!, { authorizationContext: "operator" }),
+    ).resolves.toMatchObject({ status: "scheduled" })
+    await expect(
+      runtime.reminders.resume("missing", { authorizationContext: "operator" }),
+    ).rejects.toThrow("unknown reminder")
+    await expect(
+      runtime.reminders.resume(completedId!, { authorizationContext: "operator" }),
+    ).rejects.toThrow("completed reminder")
+    await expect(
+      runtime.reminders.resume(scheduledId!, {
+        // @ts-expect-error Exercise invalid JavaScript input.
+        runAt: null,
+        authorizationContext: "operator",
+      }),
+    ).rejects.toThrow(new TypeError("reminder runAt must be a valid date"))
   })
 
   it("rolls back the resume when the audit write fails", async () => {
