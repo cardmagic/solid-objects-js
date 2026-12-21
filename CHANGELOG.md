@@ -15,6 +15,28 @@
   string IDs, numeric IDs (including `0`), and empty arrays still work as
   before. A caller that passed a non-array list or an invalid element must now
   pass an array of non-empty string or number actor IDs.
+- **Breaking:** `idempotencyKey` must now be a string on the Cloudflare runtime.
+  The TypeScript options already declared `string`, but a JavaScript caller or
+  dynamic config could pass another type: a number was stored as `"5"`, so
+  `counter.send.with({ idempotencyKey: 5 }).increment()` and a later
+  `counter.send.with({ idempotencyKey: "5" }).increment()` on the same actor
+  deduplicated against each other, `{}` matched `"[object Object]"`, and `NaN`
+  and `true` were accepted and deduplicated on repeat. Now
+  `counter.send.with({ idempotencyKey })` and `counter.with({ idempotencyKey })`
+  throw `TypeError` with the message "idempotencyKey must be a string" before
+  any message is stored, and `reference.findBy({ idempotencyKey })` throws the
+  same error for a non-null, non-undefined non-string value before any message
+  is read. A value that cannot cross the Durable Object RPC boundary, such as
+  a symbol, fails before this check. `Actor#sendTo()` stages the key in the
+  outbox without this check, so a non-null JSON-compatible non-string key such
+  as `5`, `true`, or `{}` lets the source turn succeed and is rejected only
+  during outbound delivery, which can then be retried or dead-lettered (an
+  omitted or `null` key falls back to the outbox ID on delivery); a value the
+  outbox cannot serialize, such as `NaN`, a function, or a symbol, fails the
+  source turn when it is staged. In `counter.send.with(...)` and
+  `counter.with(...)`, `undefined` and `null` still mean no key, and an empty
+  string still works. A caller that passed a number or other non-string value
+  must pass a string.
 - **Breaking:** `idempotencyKey` must now be a string on the SQL runtime. The
   TypeScript options already declared `string`, but a JavaScript caller or
   dynamic config could pass another type: a number was stored as `"5.0"` on

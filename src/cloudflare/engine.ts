@@ -239,10 +239,7 @@ export class ActorEngine {
     if (requestId.length === 0 || requestId.length > 512) throw new TypeError("invalid request ID")
     const availableAt = Number(input.payload.availableAt)
     if (!Number.isFinite(availableAt)) throw new TypeError("invalid availability time")
-    const idempotencyKey =
-      input.payload.idempotencyKey === null || input.payload.idempotencyKey === undefined
-        ? null
-        : String(input.payload.idempotencyKey)
+    const idempotencyKey = idempotencyKeyOf(input.payload.idempotencyKey)
     const instance = this.ensureInstance(input)
     const receipt = this.store.storage.sql
       .exec<{ message_id: string }>(
@@ -346,9 +343,10 @@ export class ActorEngine {
   }
 
   private lookUp(input: HostRequest): Message | undefined {
-    if (input.payload.idempotencyKey !== undefined) {
+    const idempotencyKey = idempotencyKeyOf(input.payload.idempotencyKey)
+    if (idempotencyKey !== null) {
       return this.store.rows<Message>("SELECT record FROM messages WHERE idempotency_key = ?", [
-        String(input.payload.idempotencyKey),
+        idempotencyKey,
       ])[0]
     }
     const receipt = this.store.storage.sql
@@ -1274,6 +1272,12 @@ export class ActorEngine {
 
 function errorName<ErrorValue>(error: ErrorValue): string {
   return error instanceof Error ? error.name : "Error"
+}
+
+function idempotencyKeyOf(value: JsonValue | undefined): string | null {
+  if (value === null || value === undefined) return null
+  if (typeof value !== "string") throw new TypeError("idempotencyKey must be a string")
+  return value
 }
 
 function stringList(value: JsonValue): string[] {
