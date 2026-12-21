@@ -9,6 +9,7 @@ import type {
 interface ViewOptions {
   readonly mountPath: string
   readonly currentPath: string
+  readonly currentSearch?: string
   readonly nonce: string
   readonly csrfToken?: string
   readonly readOnly: boolean
@@ -25,12 +26,14 @@ interface RecordsPageOptions {
   readonly status?: string | null
   readonly statuses?: readonly string[]
   readonly extraQuery?: Readonly<Record<string, string | null | undefined>>
+  /** List route used for the filter form and pagination links when the list renders outside its GET route. */
+  readonly path?: string
 }
 
 interface Column {
   readonly key: string
   readonly label: string
-  readonly kind?: "actor" | "date" | "duration" | "json" | "link" | "paused" | "status"
+  readonly kind?: "actor" | "date" | "duration" | "json" | "link" | "paused" | "resume" | "status"
   readonly path?: string
 }
 
@@ -97,10 +100,16 @@ export class DashboardView {
   }
 
   recordsPage(options: RecordsPageOptions): string {
+    const action =
+      options.path === undefined ? "" : ` action="${escapeHtml(this.path(options.path))}"`
     const filter = options.statuses
-      ? `<form class="filters" method="get"><select name="status"><option value="">All statuses</option>${options.statuses.map((status) => `<option value="${escapeHtml(status)}"${options.status === status ? " selected" : ""}>${escapeHtml(status)}</option>`).join("")}</select><button type="submit">Filter</button></form>`
+      ? `<form class="filters" method="get"${action}><select name="status"><option value="">All statuses</option>${options.statuses.map((status) => `<option value="${escapeHtml(status)}"${options.status === status ? " selected" : ""}>${escapeHtml(status)}</option>`).join("")}</select><button type="submit">Filter</button></form>`
       : ""
-    return `${filter}${this.table(options.page.records, options.columns)}${this.pagination(options.page, options.extraQuery ?? { status: options.status })}`
+    return `${filter}${this.table(options.page.records, options.columns)}${this.pagination({
+      page: options.page,
+      query: options.extraQuery ?? { status: options.status },
+      ...(options.path === undefined ? {} : { path: options.path }),
+    })}`
   }
 
   instance(detail: DashboardInstanceDetail): string {
@@ -177,6 +186,11 @@ export class DashboardView {
     if (column.kind === "json") return jsonBlock(jsonValue(value))
     if (column.kind === "status") return statusLabel(text(value))
     if (column.kind === "paused") return statusLabel(numeric(value) === 0 ? "active" : "paused")
+    if (column.kind === "resume") {
+      if (this.options.readOnly || text(record.status) !== "paused") return ""
+      const action = `${this.path(`/reminders/${text(record.id)}/resume`)}${this.options.currentSearch ?? ""}`
+      return `<form class="inline" method="post" action="${escapeHtml(action)}">${this.csrfInput()}<button type="submit">Resume</button></form>`
+    }
     if (column.kind === "link") {
       const prefix = column.path ?? ""
       return `<a href="${escapeHtml(this.path(`${prefix}/${text(record.id)}`))}">${escapeHtml(text(value))}</a>`
@@ -184,19 +198,24 @@ export class DashboardView {
     return escapeHtml(text(value))
   }
 
-  private pagination(
-    page: DashboardPageResult,
-    query: Readonly<Record<string, string | null | undefined>>,
-  ): string {
+  private pagination(options: {
+    page: DashboardPageResult
+    query: Readonly<Record<string, string | null | undefined>>
+    path?: string
+  }): string {
+    const { page } = options
     if (page.total === 0) return ""
     const parameters = new URLSearchParams()
-    for (const [key, value] of Object.entries(query)) {
+    for (const [key, value] of Object.entries(options.query)) {
       if (value) parameters.set(key, value)
     }
     parameters.set("per_page", String(page.perPage))
     const link = (target: number, label: string) => {
       parameters.set("page", String(target))
-      return `<a class="button button-secondary" href="?${escapeHtml(parameters.toString())}">${label}</a>`
+      const queryString = `?${parameters.toString()}`
+      const href =
+        options.path === undefined ? queryString : this.path(`${options.path}${queryString}`)
+      return `<a class="button button-secondary" href="${escapeHtml(href)}">${label}</a>`
     }
     return `<div class="pagination"><span>${number((page.page - 1) * page.perPage + 1)}–${number(Math.min(page.page * page.perPage, page.total))} of ${number(page.total)}</span><span>${page.page > 1 ? link(page.page - 1, "Previous") : ""} ${page.page < page.lastPage ? link(page.page + 1, "Next") : ""}</span></div>`
   }
@@ -355,6 +374,10 @@ function reminderColumns(): readonly Column[] {
   ]
 }
 
+function reminderActionsColumn(): Column {
+  return { key: "id", label: "Actions", kind: "resume" }
+}
+
 function effectColumns(): readonly Column[] {
   return [
     { key: "name", label: "Effect" },
@@ -395,7 +418,7 @@ function processColumns(): readonly Column[] {
 
 export const DASHBOARD_COLUMNS = Object.freeze({
   messages: messageColumns(),
-  reminders: reminderColumns(),
+  reminders: [...reminderColumns(), reminderActionsColumn()],
   effects: effectColumns(),
   broadcasts: broadcastColumns(),
   deadLetters: deadLetterColumns(),

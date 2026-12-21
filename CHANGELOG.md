@@ -77,6 +77,12 @@
   caller still receives `Unauthorized`. `DeadLetterListOptions` is exported for
   TypeScript callers, and `all()` with no filters returns the same list as
   before.
+- Resume a paused reminder from the operator dashboard. `/reminders` now shows
+  an Actions column with a Resume form on paused rows, and
+  `POST /reminders/:id/resume` calls `runtime.reminders.resume()` with the
+  request's authorization context before redirecting back to the list. Read-only
+  dashboards hide the form and refuse the POST. If the runtime refuses the
+  resume, the reminders list renders again with status 422 and the error.
 - Fix `schedule()` failing with a raw property or call error when `at` is
   missing, `null`, or not a `Date`. Passing `at: "2030-01-02"`, an epoch
   number, `at: null`, omitting `at`, or calling `schedule(null)` failed inside

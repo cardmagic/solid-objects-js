@@ -193,6 +193,7 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       view: new DashboardView({
         mountPath: this.mountPath,
         currentPath: options.relativePath,
+        currentSearch: new URL(options.request.url).search,
         nonce: randomBytes(16).toString("base64"),
         ...(csrfToken === undefined ? {} : { csrfToken }),
         readOnly: this.readOnly(),
@@ -332,14 +333,25 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         method: "GET",
         path: "/reminders",
         policy: policy("index", "reminders"),
-        handle: async (context) =>
-          this.statusPage({
-            context: internalContext(context),
-            title: "Reminders",
-            statuses: ["scheduled", "paused", "completed"],
-            load: (search) => this.store.reminders(pageOptions(search)),
-            columns: DASHBOARD_COLUMNS.reminders,
-          }),
+        handle: async (context) => this.remindersPage(internalContext(context)),
+      }),
+      route({
+        method: "POST",
+        path: "/reminders/:id/resume",
+        policy: policy("resume", "reminders"),
+        handle: async (context) => {
+          const { params, request, requestContext } = internalContext(context)
+          const id = requiredParam(params, "id")
+          try {
+            await this.options.runtime.reminders.resume(id, {
+              authorizationContext: requestContext.authorizationContext,
+            })
+            return redirectResponse(`${this.path("/reminders")}${new URL(request.url).search}`)
+          } catch (error) {
+            if (error instanceof Unauthorized || !(error instanceof SolidObjectsError)) throw error
+            return this.remindersPage(internalContext(context), `${error.name}: ${error.message}`)
+          }
+        },
       }),
       route({
         method: "GET",
@@ -436,12 +448,35 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     ]
   }
 
+  private async remindersPage(
+    context: InternalDashboardRouteContext,
+    error?: string,
+  ): Promise<DashboardPage> {
+    const page = await this.statusPage({
+      context,
+      title: "Reminders",
+      statuses: ["scheduled", "paused", "completed"],
+      load: (search) => this.store.reminders(pageOptions(search)),
+      columns: DASHBOARD_COLUMNS.reminders.filter(
+        (column) => !this.readOnly() || column.kind !== "resume",
+      ),
+      path: "/reminders",
+    })
+    if (error === undefined) return page
+    return {
+      title: page.title,
+      status: 422,
+      content: `<div class="flash-error" role="alert">${escapeHtml(error)}</div>${page.content}`,
+    }
+  }
+
   private async statusPage(options: {
     context: InternalDashboardRouteContext
     title: string
     statuses: readonly string[]
     load(search: URLSearchParams): ReturnType<DashboardStore["effects"]>
     columns: typeof DASHBOARD_COLUMNS.effects
+    path?: string
   }): Promise<DashboardPage> {
     const search = new URL(options.context.request.url).searchParams
     const status = options.statuses.includes(search.get("status") ?? "")
@@ -457,6 +492,7 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         columns: options.columns,
         status,
         statuses: options.statuses,
+        ...(options.path === undefined ? {} : { path: options.path }),
       }),
     }
   }
