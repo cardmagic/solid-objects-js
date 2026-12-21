@@ -73,6 +73,13 @@ export class SQLiteDatabase implements Database {
     if (!Number.isSafeInteger(this.lockRetryAttempts) || this.lockRetryAttempts < 1) {
       throw new TypeError("lockRetryAttempts must be a positive safe integer")
     }
+    if (!Number.isSafeInteger(this.timeoutMilliseconds) || this.timeoutMilliseconds < 0) {
+      throw new TypeError("timeoutMilliseconds must be a non-negative safe integer")
+    }
+    if (this.timeoutMilliseconds > 2_147_483_647) {
+      throw new TypeError("timeoutMilliseconds must be at most 2147483647")
+    }
+    if (Object.is(this.timeoutMilliseconds, -0)) this.timeoutMilliseconds = 0
     this.database = new DatabaseSync(options.path, {
       timeout: this.timeoutMilliseconds,
       readBigInts: true,

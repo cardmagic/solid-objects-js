@@ -83,6 +83,57 @@ describe("SQLite adapter", () => {
     )
   })
 
+  it("rejects a timeout that is not a non-negative safe integer", () => {
+    const invalidTimeouts: unknown[] = [
+      -1,
+      -5_000,
+      1.5,
+      Number.NaN,
+      Number.NEGATIVE_INFINITY,
+      Number.POSITIVE_INFINITY,
+      Number.MAX_SAFE_INTEGER + 1,
+      "100",
+      100n,
+      new Number(100),
+    ]
+    for (const timeoutMilliseconds of invalidTimeouts) {
+      expect(
+        () => sqlite({ path: ":memory:", timeoutMilliseconds: timeoutMilliseconds as number }),
+        `timeoutMilliseconds ${String(timeoutMilliseconds)}`,
+      ).toThrow(new TypeError("timeoutMilliseconds must be a non-negative safe integer"))
+    }
+  })
+
+  it("keeps the largest timeout node:sqlite accepts and rejects larger integers", async () => {
+    database = sqlite({ path: ":memory:", timeoutMilliseconds: 2_147_483_647 })
+    await expect(busyTimeout(database)).resolves.toBe(2_147_483_647)
+    for (const timeoutMilliseconds of [2_147_483_648, Number.MAX_SAFE_INTEGER]) {
+      expect(() => sqlite({ path: ":memory:", timeoutMilliseconds })).toThrow(
+        new TypeError("timeoutMilliseconds must be at most 2147483647"),
+      )
+    }
+  })
+
+  it("keeps zero, positive, omitted, and null timeouts working", async () => {
+    const cases: Array<[number | null, number]> = [
+      [0, 0],
+      [-0, 0],
+      [1, 1],
+      [null, 5_000],
+    ]
+    for (const [timeoutMilliseconds, expectedBusyTimeout] of cases) {
+      database = sqlite({
+        path: ":memory:",
+        timeoutMilliseconds: timeoutMilliseconds as number,
+      })
+      await expect(busyTimeout(database)).resolves.toBe(expectedBusyTimeout)
+      await database.close()
+      database = undefined
+    }
+    database = sqlite({ path: ":memory:" })
+    await expect(busyTimeout(database)).resolves.toBe(5_000)
+  })
+
   it("stops retrying after its transaction retry budget", async () => {
     path = `/tmp/solid-objects-sqlite-${crypto.randomUUID()}.sqlite3`
     const setup = new DatabaseSync(path)
@@ -103,6 +154,13 @@ describe("SQLite adapter", () => {
     expect(performance.now() - startedAt).toBeLessThan(100)
   })
 })
+
+async function busyTimeout(target: SQLiteDatabase): Promise<number> {
+  return target.connection(async (connection) => {
+    const row = await connection.get<{ timeout: number | bigint }>("PRAGMA busy_timeout")
+    return Number(row!.timeout)
+  })
+}
 
 async function journalSettings(
   target: SQLiteDatabase,

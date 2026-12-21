@@ -96,6 +96,20 @@
   request's authorization context before redirecting back to the list. Read-only
   dashboards hide the form and refuse the POST. If the runtime refuses the
   resume, the reminders list renders again with status 422 and the error.
+- Fix `sqlite()` silently disabling lock waiting for a negative
+  `timeoutMilliseconds` and leaking the raw `node:sqlite` argument error for
+  other invalid values. `sqlite({ path, timeoutMilliseconds: -1 })` used to open
+  with `PRAGMA busy_timeout` set to `0`, so a locked database failed at once
+  instead of waiting, while a fractional number, `Number.NaN`,
+  `Number.POSITIVE_INFINITY`, or a string such as `"100"` threw Node's error
+  that the `options.timeout` argument must be an integer. Now
+  `sqlite({ path, timeoutMilliseconds })` throws `TypeError` with the message
+  "timeoutMilliseconds must be a non-negative safe integer" before opening the
+  database. `0` (explicit no-wait, including `-0`), `1`, and integers up to
+  2147483647 still work, and larger values throw `TypeError` with the message
+  "timeoutMilliseconds must be at most 2147483647" because Node's SQLite
+  timeout is a 32-bit integer. Omitting the option or passing `null` still uses
+  the 5,000 ms default.
 - Fix `schedule()` failing with a raw property or call error when `at` is
   missing, `null`, or not a `Date`. Passing `at: "2030-01-02"`, an epoch
   number, `at: null`, omitting `at`, or calling `schedule(null)` failed inside
