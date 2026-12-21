@@ -106,8 +106,8 @@
   `sqlite({ path, timeoutMilliseconds })` throws `TypeError` with the message
   "timeoutMilliseconds must be a non-negative safe integer" before opening the
   database. `0` (explicit no-wait, including `-0`), `1`, and integers up to
-  2147483647 still work, and larger values throw `TypeError` with the message
-  "timeoutMilliseconds must be at most 2147483647" because Node's SQLite
+  2147483647 still work, and larger safe integers throw `TypeError` with the
+  message "timeoutMilliseconds must be at most 2147483647" because Node's SQLite
   timeout is a 32-bit integer. Omitting the option or passing `null` still uses
   the 5,000 ms default.
 - Fix `schedule()` failing with a raw property or call error when `at` is

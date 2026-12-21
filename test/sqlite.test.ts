@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it } from "vitest"
+import { existsSync } from "node:fs"
 import { rm } from "node:fs/promises"
 import { DatabaseSync } from "node:sqlite"
 import { Worker } from "node:worker_threads"
@@ -83,7 +84,7 @@ describe("SQLite adapter", () => {
     )
   })
 
-  it("rejects a timeout that is not a non-negative safe integer", () => {
+  it("rejects a timeout that is not a non-negative safe integer before opening the database", () => {
     const invalidTimeouts: unknown[] = [
       -1,
       -5_000,
@@ -97,20 +98,32 @@ describe("SQLite adapter", () => {
       new Number(100),
     ]
     for (const timeoutMilliseconds of invalidTimeouts) {
+      const timeoutPath = `/tmp/solid-objects-sqlite-${crypto.randomUUID()}.sqlite3`
+      path = timeoutPath
       expect(
-        () => sqlite({ path: ":memory:", timeoutMilliseconds: timeoutMilliseconds as number }),
+        () => sqlite({ path: timeoutPath, timeoutMilliseconds: timeoutMilliseconds as number }),
         `timeoutMilliseconds ${String(timeoutMilliseconds)}`,
       ).toThrow(new TypeError("timeoutMilliseconds must be a non-negative safe integer"))
+      expect(
+        existsSync(timeoutPath),
+        `database file for timeoutMilliseconds ${String(timeoutMilliseconds)}`,
+      ).toBe(false)
     }
   })
 
-  it("keeps the largest timeout node:sqlite accepts and rejects larger integers", async () => {
+  it("keeps the largest timeout node:sqlite accepts and rejects larger safe integers before opening the database", async () => {
     database = sqlite({ path: ":memory:", timeoutMilliseconds: 2_147_483_647 })
     await expect(busyTimeout(database)).resolves.toBe(2_147_483_647)
     for (const timeoutMilliseconds of [2_147_483_648, Number.MAX_SAFE_INTEGER]) {
-      expect(() => sqlite({ path: ":memory:", timeoutMilliseconds })).toThrow(
+      const timeoutPath = `/tmp/solid-objects-sqlite-${crypto.randomUUID()}.sqlite3`
+      path = timeoutPath
+      expect(() => sqlite({ path: timeoutPath, timeoutMilliseconds })).toThrow(
         new TypeError("timeoutMilliseconds must be at most 2147483647"),
       )
+      expect(
+        existsSync(timeoutPath),
+        `database file for timeoutMilliseconds ${String(timeoutMilliseconds)}`,
+      ).toBe(false)
     }
   })
 
