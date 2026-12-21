@@ -1201,7 +1201,7 @@ export class SolidObjectsRuntime {
       resource: "instances",
       authorizationContext: options.authorizationContext,
     })
-    const actorIds = [...new Set(options.actorIds.map(String))]
+    const actorIds = reconciliationIds(options.actorIds, "actorIds")
     if (actorIds.length > 1_000) {
       throw new TypeError("statesFor accepts at most 1000 actor IDs per batch")
     }
@@ -1228,7 +1228,7 @@ export class SolidObjectsRuntime {
       resource: "instances",
       authorizationContext: options.authorizationContext,
     })
-    const actorIds = [...new Set(options.actorIds.map(String))]
+    const actorIds = reconciliationIds(options.actorIds, "actorIds")
     if (actorIds.length > 1_000) {
       throw new TypeError("instancesFor accepts at most 1000 actor IDs per batch")
     }
@@ -1300,7 +1300,7 @@ export class SolidObjectsRuntime {
     const limit = reconciliationLimit(options.limit)
     const rows = await this.repository.orphanedInstances({
       actorType: options.actorType,
-      ownerIds: [...new Set(options.ownerIds.map(String))],
+      ownerIds: reconciliationIds(options.ownerIds, "ownerIds"),
       limit,
       ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
     })
@@ -2804,6 +2804,18 @@ function confirmedEffectId(
   const [candidate] = callbackKeyCandidates(row)
   if (candidate === undefined) return null
   return ownedEffects.has(`${candidate}\0${row.actor_type}\0${row.actor_id}`) ? candidate : null
+}
+
+function reconciliationIds(values: unknown, name: string): string[] {
+  if (!Array.isArray(values)) {
+    throw new TypeError(`${name} must be an array of actor IDs`)
+  }
+  if (
+    values.some((value) => (typeof value !== "string" && typeof value !== "number") || value === "")
+  ) {
+    throw new TypeError(`${name} must contain only non-empty string or number actor IDs`)
+  }
+  return [...new Set(values.map(String))]
 }
 
 function reconciliationLimit(value: number | undefined): number {
