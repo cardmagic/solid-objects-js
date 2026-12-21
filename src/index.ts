@@ -93,6 +93,11 @@ export {
 } from "./realtime.js"
 export { DeadLetterManager, type DeadLetter, type DeadLetterListOptions } from "./dead-letters.js"
 export {
+  AdministrationEventManager,
+  type AdministrationEvent,
+  type AdministrationEventListOptions,
+} from "./administration-events.js"
+export {
   AdministrationManager,
   ProcessManager,
   type ProcessCleanupResult,

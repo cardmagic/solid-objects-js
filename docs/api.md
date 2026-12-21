@@ -681,6 +681,10 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
 - `runtime.administration` / `AdministrationManager`: an authorized
   `processes()` query for inspecting live and stale process rows through the
   runtime's own database adapter.
+- `runtime.administrationEvents` / `AdministrationEventManager`: authorized,
+  read-only `all()` over the `administration_events` audit rows, newest first,
+  optionally filtered by `action`, `kind`, or `subjectId` and bounded by
+  `limit` (default 100, maximum 1,000).
 - `runtime.reconciliation` / `ReconciliationManager`: `active()`,
   `withoutPendingWork()`, `statesFor()`, `instancesFor()`, `outcomesFor()`, and
   `orphaned()` bounded reads. See [Reconciliation batch reads](#reconciliation-batch-reads).
@@ -693,7 +697,8 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
 - `runtime.realtime` / `RealtimeManager`: `connect()`, process-local
   `publish()`, and `close()`.
 
-The manager types are `DeadLetter`, `DeadLetterListOptions`; `ReminderPage`,
+The manager types are `AdministrationEvent`, `AdministrationEventListOptions`,
+`DeadLetter`, `DeadLetterListOptions`; `ReminderPage`,
 `ReminderPageOptions`,
 `ReminderRecord`, `ReminderStatus`, and `ResumeReminderOptions`;
 `ProcessCleanupResult`, `ProcessMetadata`, `ProcessRecord`, and
@@ -717,6 +722,12 @@ application runtime configured through `--config`.
 `ProcessRecord.shutdownState` is `"running"`, `"draining"`, or `"stopped"`;
 there is no separate `running` field. `RetentionResult.count` means eligible
 rows for `preview()` and rows actually deleted for `prune()`.
+
+`AdministrationEvent` carries `id`, `action`, `kind`, `subjectId`, parsed
+`filters` (`null` when the row has none), `actor`, and `occurredAt` (`Date`).
+`runtime.administrationEvents.all()` authorizes with `action: "inspect"` and
+`resource: "administration_events"`, and throws `RangeError` unless `limit` is
+an integer from 1 to 1,000.
 
 ### Reconciliation batch reads
 
