@@ -25,9 +25,9 @@
   `counter.send.with({ idempotencyKey })` and `counter.with({ idempotencyKey })`
   throw `TypeError` with the message "idempotencyKey must be a string" before
   any message is stored, and `reference.findBy({ idempotencyKey })` throws the
-  same error before any message is read. `undefined` and `null` still mean no
-  key, and an empty string still works. A caller that passed a number or other
-  non-string value must pass a string.
+  same error before any message is read. In the send options, `undefined` and
+  `null` still mean no key, and an empty string still works. A caller that
+  passed a number or other non-string value must pass a string.
 - **Breaking:** `idempotencyKey` must now be a string on the SQL runtime. The
   TypeScript options already declared `string`, but a JavaScript caller or
   dynamic config could pass another type: a number was stored as `"5.0"` on

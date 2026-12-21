@@ -67,6 +67,9 @@ describe("Cloudflare runtime idempotencyKey validation", () => {
     expect((await reference.findBy({ authorizationContext, idempotencyKey: "5" }))?.id).toBe(
       numericString.id,
     )
+    await expect(
+      reference.findBy({ authorizationContext, idempotencyKey: 5 as never }),
+    ).rejects.toThrow(new TypeError("idempotencyKey must be a string"))
     expect((await reference.findBy({ authorizationContext, idempotencyKey: "" }))?.id).toBe(
       empty.id,
     )
