@@ -156,6 +156,39 @@ describe("reminder resume audit", () => {
     expect((await auditRows(runtime)).map(({ actor }) => actor)).toEqual(["operator"])
   })
 
+  it("writes one row for two concurrent resumes", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const reminderId = await pauseReminder(runtime, "concurrent")
+
+    const resumed = await Promise.all([
+      runtime.reminders.resume(reminderId, { authorizationContext: "operator" }),
+      runtime.reminders.resume(reminderId, { authorizationContext: "operator" }),
+    ])
+
+    expect(resumed.map(({ status }) => status)).toEqual(["scheduled", "scheduled"])
+    expect((await auditRows(runtime)).map(({ action }) => action)).toEqual(["reminder.resume"])
+  })
+
+  it("rolls back a resume when the reminder state changes after the identity read", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const reminderId = await pauseReminder(runtime, "pre-read-race")
+    const reminder = await runtime.repository.findReminder(reminderId)
+    expect(reminder?.status).toBe("paused")
+    const findReminder = vi
+      .spyOn(runtime.repository, "findReminder")
+      .mockResolvedValueOnce({ ...reminder!, status: "scheduled" })
+
+    await expect(
+      runtime.reminders.resume(reminderId, { authorizationContext: "operator" }),
+    ).rejects.toThrow("changed while resuming")
+
+    findReminder.mockRestore()
+    expect((await runtime.repository.findReminder(reminderId))?.status).toBe("paused")
+    expect(await auditRows(runtime)).toHaveLength(0)
+  })
+
   it("stores the CLI context through the configured administrationIdentity", async () => {
     runtime = configuredRuntime({
       administrationIdentity: (context) => `source:${(context as { source: string }).source}`,

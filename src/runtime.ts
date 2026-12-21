@@ -1380,24 +1380,25 @@ export class SolidObjectsRuntime {
     }
     // Resolve the identity only when the reminder is paused, and before the transaction opens:
     // the identity callback may query the database and would otherwise wait behind the
-    // transaction's access lock.
-    const reminder = await this.repository.findReminder(id)
-    let audit: ((connection: DatabaseConnection) => Promise<void>) | undefined
-    if (reminder?.status === "paused") {
-      const actorIdentity = await this.administrationIdentity(options.authorizationContext)
-      audit = (connection) =>
-        this.writeAdministrationEvent({
+    // transaction's access lock. If the reminder pauses or resumes between this read and the
+    // transaction, the audit callback below refuses to move it without recording a row.
+    const paused = (await this.repository.findReminder(id))?.status === "paused"
+    const actorIdentity = paused
+      ? await this.administrationIdentity(options.authorizationContext)
+      : null
+    const result = await this.repository.resumeReminder({
+      id,
+      ...(runAtMilliseconds === undefined ? {} : { runAtMilliseconds }),
+      audit: async (connection) => {
+        if (!paused) throw new Error(`reminder ${id} changed while resuming`)
+        await this.writeAdministrationEvent({
           connection,
           action: "reminder.resume",
           kind: "reminder",
           subjectId: id,
           actor: actorIdentity,
         })
-    }
-    const result = await this.repository.resumeReminder({
-      id,
-      ...(runAtMilliseconds === undefined ? {} : { runAtMilliseconds }),
-      ...(audit === undefined ? {} : { audit }),
+      },
     })
     if (result.resumed) {
       this.emitInstrumentation("reminder.resumed", {
