@@ -35,6 +35,7 @@ export interface ActorDiagnostics {
     readonly paused: boolean
     readonly active: boolean
     readonly generation: string
+    /** UTC ISO 8601 time of the latest completed, rejected, or dead message still retained. */
     readonly lastCompletedAt: string | null
   }
   readonly reminders: DiagnosticSummary
@@ -99,7 +100,13 @@ export async function actorDiagnostics(options: {
     }
     const lastCompletion = instance
       ? await connection.get<{ at: number | bigint | null }>(
-          `SELECT MAX(completed_at_ms) AS at FROM ${table("messages")} WHERE instance_id = ? AND completed_at_ms IS NOT NULL`,
+          // An actor runs one turn at a time in mailbox sequence order, so the
+          // last completed message is the completed row with the highest
+          // sequence. The unique (instance_id, sequence) index finds it without
+          // walking the retained message history.
+          `SELECT completed_at_ms AS at FROM ${table("messages")}
+           WHERE instance_id = ? AND completed_at_ms IS NOT NULL
+           ORDER BY sequence DESC LIMIT 1`,
           [instance.id],
         )
       : undefined

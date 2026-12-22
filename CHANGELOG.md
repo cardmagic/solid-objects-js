@@ -185,9 +185,11 @@
   `reference.diagnostics()`, `runtime.diagnostics()`, and `solid-objects inspect`
   return `paused` (whether an operator paused the actor), `active` (whether a
   worker holds an unexpired activation lease), `generation` (the activation
-  generation as a decimal string), and `lastCompletedAt` (the UTC ISO 8601 time
-  the latest completed, rejected, or dead message finished, or null). The
-  Durable Objects host omits the `activation` object.
+  generation as a decimal string), and `lastCompletedAt` (the UTC ISO 8601
+  completion time of the latest completed, rejected, or dead message still
+  retained, or null). Message retention removes older message rows, so an actor
+  that has been idle past the retention window reports `lastCompletedAt: null`.
+  The Durable Objects host omits the `activation` object.
 - `runtime.deadLetters.all()` now accepts optional `actorType` and `actorId`
   filters, so an operator can ask for only the dead letters of one actor type or
   one actor ID. `all({ authorizationContext, actorType: "Order" })` and

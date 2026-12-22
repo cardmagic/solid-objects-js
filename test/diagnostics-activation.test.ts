@@ -111,6 +111,26 @@ describe("actor diagnostics activation", () => {
     })
   })
 
+  it("reports the latest completed time when newer messages are still queued", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const reference = ActivationCounter.ref("queued-tail")
+    const first = await reference.send.increment()
+    expect(await runtime.worker().runUntilIdle()).toBe(1)
+    const completedAt = await completedAtMilliseconds(runtime, first.id)
+    await reference.send.increment()
+    await reference.send.increment()
+
+    const summary = await reference.diagnostics({ authorizationContext: "operator" })
+
+    expect(summary.activation).toEqual({
+      paused: false,
+      active: false,
+      generation: "1",
+      lastCompletedAt: new Date(completedAt).toISOString(),
+    })
+  })
+
   it("counts a synchronous operation in the activation generation", async () => {
     runtime = configuredRuntime()
     await runtime.install()
@@ -164,6 +184,31 @@ describe("actor diagnostics activation", () => {
       active: false,
       generation: "1",
       lastCompletedAt: new Date(completedAt).toISOString(),
+    })
+  })
+
+  it("reports lastCompletedAt as null once message retention prunes the completion", async () => {
+    runtime = configuredRuntime({ messageRetentionMilliseconds: 1 })
+    await runtime.install()
+    const reference = ActivationCounter.ref("pruned")
+    const message = await reference.send.increment()
+    expect(await runtime.worker().runUntilIdle()).toBe(1)
+    const completedAt = await completedAtMilliseconds(runtime, message.id)
+    const retained = await reference.diagnostics({ authorizationContext: "operator" })
+    expect(retained.activation?.lastCompletedAt).toBe(new Date(completedAt).toISOString())
+
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(
+      await runtime.retention.prune({ target: "messages", authorizationContext: "operator" }),
+    ).toEqual({ target: "messages", count: 1 })
+    expect(await runtime.repository.findMessage(message.id)).toBeUndefined()
+
+    const pruned = await reference.diagnostics({ authorizationContext: "operator" })
+    expect(pruned.activation).toEqual({
+      paused: false,
+      active: false,
+      generation: "1",
+      lastCompletedAt: null,
     })
   })
 

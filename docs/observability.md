@@ -180,7 +180,9 @@ summaries, each bounded by `limit`. It also reports `activation`, with `paused`
 (whether an operator paused the actor), `active` (whether a worker holds an
 unexpired activation lease), `generation` (a decimal string), and
 `lastCompletedAt` (the UTC ISO 8601 completion time of the latest completed,
-rejected, or dead message, or null). The Durable Objects host reports claimed
+rejected, or dead message still retained, or null). Message retention removes
+older message rows, so `lastCompletedAt` is null once the last completed message
+has been pruned. The Durable Objects host reports claimed
 messages only in `mailbox` and omits the `claimed`, `outboxBreakdown`, and
 `activation` summaries. Durable Objects does not implement process-heartbeat
 effect recovery; its recoveryFailures category is empty. Recovery failures are
