@@ -140,7 +140,9 @@ clears the brake and normal polling resumes delivery.
 
 Dead-letter retry calls `runtime.deadLetters.retry()`. It keeps the durable
 idempotency and the actor-operation validation of that method. If the runtime
-refuses a retry, the detail page shows it with status 422.
+refuses a retry because the `authorizeAdministration` policy denies it, the
+request receives 403 Forbidden; any other refusal renders the detail page with
+status 422.
 
 Dead effects and broadcasts have the same API, which the dashboard does not yet
 surface. `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts` read

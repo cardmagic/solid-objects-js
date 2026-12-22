@@ -119,6 +119,36 @@ describe("dashboard dead-letter retry", () => {
     expect(deadLetters).toHaveLength(1)
     expect(deadLetters[0]?.retriedMessageId).toBeNull()
   })
+
+  it("returns 500 when the runtime throws a non-domain error during the retry", async () => {
+    runtime = configuredRuntime({
+      authorizeAdministration: () => true,
+      administrationIdentity: () => {
+        throw new Error("identity boom")
+      },
+    })
+    await runtime.install()
+    const deadLetterId = await createDeadLetter(runtime)
+    const dashboard = createDashboard({ runtime, mountPath: "/" })
+    const requestContext = context()
+    const page = await dashboard.fetch(request(`/dead-letters/${deadLetterId}`), requestContext)
+    const token = (await page.text()).match(/name="authenticity_token" value="([^"]+)"/)?.[1] ?? ""
+    expect(token).not.toBe("")
+
+    const response = await dashboard.fetch(
+      request(`/dead-letters/${deadLetterId}/retry`, {
+        method: "POST",
+        body: new URLSearchParams({ authenticity_token: token }),
+      }),
+      requestContext,
+    )
+
+    expect(response.status).toBe(500)
+    expect(await response.text()).toBe("Internal Server Error")
+    const deadLetters = await runtime.deadLetters.all({ authorizationContext: "operator" })
+    expect(deadLetters).toHaveLength(1)
+    expect(deadLetters[0]?.retriedMessageId).toBeNull()
+  })
 })
 
 async function createDeadLetter(started: SolidObjectsRuntime): Promise<string> {
@@ -135,6 +165,7 @@ function configuredRuntime(
     authorizeAdministration?: NonNullable<
       Parameters<typeof configure>[0]["authorizeAdministration"]
     >
+    administrationIdentity?: NonNullable<Parameters<typeof configure>[0]["administrationIdentity"]>
   } = {},
 ): SolidObjectsRuntime {
   const started = configure({
@@ -143,6 +174,9 @@ function configuredRuntime(
     authorizeQuery: () => true,
     authorizeDestroy: () => true,
     authorizeAdministration: overrides.authorizeAdministration ?? (() => false),
+    ...(overrides.administrationIdentity === undefined
+      ? {}
+      : { administrationIdentity: overrides.administrationIdentity }),
     maxAttempts: 1,
   })
   started.register(DeadLetterRetryActor)
