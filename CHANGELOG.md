@@ -146,6 +146,18 @@
   numeric UTC offset; a malformed value, an impossible date such as
   `2026-02-30`, or a date-time without a timezone fails with `TypeError`
   ("--failed-after must be an ISO date").
+- Add `solid-objects audit-events` to print the SQL administration audit trail
+  as JSON, matching `runtime.administrationEvents.all()`. It accepts
+  `--action ACTION`, `--kind KIND`, `--subject-id ID`, and `--limit N`, so an
+  operator can look up one action (for example `dead_letter.retry` or
+  `redrive.start`), one kind (such as `effect`, `broadcast`, `message`, or
+  `reminder`), or one subject such as a dead-letter or redrive ID, with `--limit`
+  between 1 and 1,000 (default 100).
+  The list is newest first. The command authorizes with `action: "inspect"`,
+  `resource: "administration_events"`, and the `{ source: "cli" }` authorization
+  context; an invalid `--limit` fails with the runtime `RangeError` and a
+  refused caller fails with `Unauthorized`. It is listed in `--help`, and every
+  option also accepts the `--option=value` form.
 - Add `solid-objects inspect ACTOR_TYPE ACTOR_ID [--limit N]` to print one
   actor's diagnostics as JSON, matching `runtime.diagnostics()`: incarnation,
   revision, adapter, and bounded mailbox, claimed, outbox, reminder, retry, and

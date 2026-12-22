@@ -25,6 +25,7 @@ const COMMANDS = new Set([
   "redrives",
   "start-redrive",
   "cancel-redrive",
+  "audit-events",
   "prune",
 ])
 
@@ -224,6 +225,26 @@ export async function runCli(
       return 0
     }
 
+    if (command === "audit-events") {
+      assertOptions(parsed, { command, options: ["action", "kind", "subject-id", "limit"] })
+      assertNoPositionals(parsed, command)
+      const action = stringOption(parsed, "action")
+      const kind = stringOption(parsed, "kind")
+      const subjectId = stringOption(parsed, "subject-id")
+      const limit = stringOption(parsed, "limit")
+      writeJson(
+        write,
+        await runtime.administrationEvents.all({
+          authorizationContext: administrationContext,
+          ...(action === undefined ? {} : { action }),
+          ...(kind === undefined ? {} : { kind }),
+          ...(subjectId === undefined ? {} : { subjectId }),
+          ...(limit === undefined ? {} : { limit: Number(limit) }),
+        }),
+      )
+      return 0
+    }
+
     assertOptions(parsed, { command, flags: ["execute"] })
     const target = retentionTarget(requiredPositional(parsed, command))
     const result = parsed.flags.has("execute")
@@ -392,6 +413,7 @@ Commands:
   redrives [--status STATUS]
   start-redrive effects|broadcasts [--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]
   cancel-redrive ID
+  audit-events [--action ACTION] [--kind KIND] [--subject-id ID] [--limit N]
   prune messages|instances|processes [--execute]
 
 Options:
