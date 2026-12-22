@@ -344,9 +344,27 @@ function redriveStatus(value: string): "running" | "completed" | "cancelled" {
   throw new TypeError("redrive status must be running, completed, or cancelled")
 }
 
+const isoDatePattern =
+  /^(\d{4})-(\d{2})-(\d{2})(?:T\d{2}:\d{2}(?::\d{2}(?:\.\d+)?)?(?:Z|[+-]\d{2}:?\d{2}))?$/
+
 function dateOption(value: string, name: string): Date {
-  const date = new Date(value)
-  if (!Number.isFinite(date.getTime())) throw new TypeError(`--${name} must be an ISO date`)
+  const match = isoDatePattern.exec(value)
+  const date = match ? new Date(value) : undefined
+  if (!match || !date || !Number.isFinite(date.getTime())) {
+    throw new TypeError(`--${name} must be an ISO date`)
+  }
+  const year = Number(match[1])
+  const month = Number(match[2])
+  const day = Number(match[3])
+  const calendar = new Date(0)
+  calendar.setUTCFullYear(year, month - 1, day)
+  if (
+    calendar.getUTCFullYear() !== year ||
+    calendar.getUTCMonth() !== month - 1 ||
+    calendar.getUTCDate() !== day
+  ) {
+    throw new TypeError(`--${name} must be an ISO date`)
+  }
   return date
 }
 
@@ -366,7 +384,8 @@ Commands:
   status
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
   cleanup
-  dead-letters [--actor-type TYPE] [--actor-id ID] [--kind effects|broadcasts]
+  dead-letters [--actor-type TYPE] [--actor-id ID]
+  dead-letters --kind effects|broadcasts
   retry-dead-letter ID
   reminders [--actor-type TYPE] [--actor-id ID] [--status STATUS]
   resume-reminder ID [--run-at ISO_DATE]

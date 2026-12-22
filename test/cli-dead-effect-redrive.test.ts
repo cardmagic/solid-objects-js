@@ -198,6 +198,35 @@ describe("solid-objects start-redrive", () => {
     expect(tasks).toHaveLength(1)
     expect(tasks[0]!.id).toBe(printed.id)
     expect(tasks[0]!.filters).toEqual(printed.filters)
+
+    for (const failedAfterValue of ["2020-01-01", "2020-01-01T02:00:00+02:00"]) {
+      const repeated = await cliJson<PrintedTask>(runtime, [
+        "start-redrive",
+        "broadcasts",
+        "--actor-type",
+        "RedriveCliBroadcastActor",
+        "--failed-after",
+        failedAfterValue,
+        "--limit",
+        "2",
+      ])
+      expect(repeated.id).toBe(printed.id)
+    }
+  })
+
+  it("accepts an ISO date in the first century for --failed-after", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await createDeadBroadcast(runtime)
+
+    const printed = await cliJson<PrintedTask>(runtime, [
+      "start-redrive",
+      "broadcasts",
+      "--failed-after",
+      "0050-01-01T00:00:00Z",
+    ])
+
+    expect(printed.filters.failedAfter).toBe(Date.parse("0050-01-01T00:00:00Z"))
   })
 
   it("rejects an unknown or missing kind and invalid options", async () => {
@@ -215,9 +244,21 @@ describe("solid-objects start-redrive", () => {
     await expect(run(["start-redrive", "effects", "--limit", "0"])).rejects.toThrow(
       new TypeError("limit must be a positive safe integer"),
     )
-    await expect(run(["start-redrive", "effects", "--failed-after", "nonsense"])).rejects.toThrow(
-      "--failed-after must be an ISO date",
-    )
+    for (const failedAfter of [
+      "nonsense",
+      "Jan 1 2026",
+      "1/1/2026",
+      "2020-1-1",
+      "2020-01-01 00:00:00",
+      "2026-01-01T00:00:00",
+      "2026-01-01T00:00",
+      "2026-02-30",
+      "2026-02-30T00:00:00Z",
+    ]) {
+      await expect(
+        run(["start-redrive", "effects", "--failed-after", failedAfter]),
+      ).rejects.toThrow(new TypeError("--failed-after must be an ISO date"))
+    }
     await expect(run(["start-redrive", "effects", "--bogus", "value"])).rejects.toThrow(
       "start-redrive does not accept --bogus",
     )
@@ -260,9 +301,9 @@ describe("solid-objects start-redrive", () => {
         write: (value) => output.push(value),
       }),
     ).toBe(0)
-    expect(output.join("")).toContain(
-      "dead-letters [--actor-type TYPE] [--actor-id ID] [--kind effects|broadcasts]",
-    )
+    expect(output.join("")).toContain("dead-letters [--actor-type TYPE] [--actor-id ID]\n")
+    expect(output.join("")).toContain("dead-letters --kind effects|broadcasts\n")
+    expect(output.join("")).not.toContain("[--kind effects|broadcasts]")
     expect(output.join("")).toContain(
       "start-redrive effects|broadcasts [--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]",
     )
