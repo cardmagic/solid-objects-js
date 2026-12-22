@@ -95,6 +95,18 @@
   A caller that passed `""` must pass a non-empty actor ID. Non-empty string
   and numeric IDs still return a reference whose `actorId` is the string form
   of the ID, so `0` reports `"0"`.
+- **Breaking:** `solid-objects resume-reminder --run-at` now accepts only an ISO
+  8601 date or a date-time with a `Z` or numeric UTC offset. A non-ISO value
+  used to be converted with `new Date()`: `Jan 1 2026`, `1/1/2026`, and
+  `2020-01-01 00:00:00` were read in local time, `2020-01-01T00:00:00` was read
+  in the host's local time zone, and `2026-02-30` rolled over to March 2, so a
+  resumed reminder could run at an unintended time. Now a malformed value, an
+  impossible date, or a date-time without a timezone throws `TypeError` with
+  the message "--run-at must be an ISO date" before any reminder is changed,
+  and values such as `2026-01-01`, `2026-01-01T00:00:00Z`, and
+  `2026-01-01T00:00:00.000+02:00` still work. A caller that passed a non-ISO
+  value or a date-time without a timezone must pass an ISO 8601 date or a
+  date-time with `Z` or a numeric offset.
 - Add `runtime.administrationEvents.all()` to read the `administration_events`
   audit trail through the public API. The list is newest first and frozen,
   accepts optional `action`, `kind`, `subjectId`, and `limit` filters (`limit`
@@ -114,6 +126,26 @@
   `runtime.redrives.cancel()` and its `redrive.cancel` audit row. Both commands
   authorize with the `{ source: "cli" }` authorization context; an unknown
   redrive ID fails with `UnknownRedrive` and a denied caller with `Unauthorized`.
+- Add `solid-objects start-redrive effects|broadcasts` (options
+  `[--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]`) and
+  `solid-objects dead-letters --kind effects|broadcasts` so an operator can
+  list the dead effects or broadcasts in a scope and start a background
+  dead-letter redrive from the shell without writing a script. `start-redrive`
+  calls the same authorized API as `runtime.deadLetters.effects.redrive()` or
+  `.broadcasts.redrive()`, prints the new task as JSON matching
+  `solid-objects redrives` without its `cancel` method, and writes the
+  `redrive.start` audit row; starting the same scope with the same filters
+  again returns the running task. `dead-letters --kind` prints the dead effects
+  or dead broadcasts currently in that scope, cannot be combined with
+  `--actor-type` or `--actor-id`, and leaves plain `solid-objects dead-letters`
+  listing message dead letters. Both commands authorize with the `{ source: "cli" }`
+  authorization context; a denied caller fails with `Unauthorized`, an unknown
+  kind or `--kind` with an actor filter fails with `TypeError`, and an invalid
+  `--limit` fails with `TypeError` ("limit must be a positive safe integer").
+  `--failed-after` accepts only an ISO 8601 date or a date-time with a `Z` or
+  numeric UTC offset; a malformed value, an impossible date such as
+  `2026-02-30`, or a date-time without a timezone fails with `TypeError`
+  ("--failed-after must be an ISO date").
 - Add `solid-objects inspect ACTOR_TYPE ACTOR_ID [--limit N]` to print one
   actor's diagnostics as JSON, matching `runtime.diagnostics()`: incarnation,
   revision, adapter, and bounded mailbox, claimed, outbox, reminder, retry, and

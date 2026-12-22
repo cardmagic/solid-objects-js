@@ -223,6 +223,44 @@ describe("reminder resume audit", () => {
     })
   })
 
+  it("passes an ISO --run-at through the CLI and rejects non-ISO values", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const reminderId = await pauseReminder(runtime, "cli-run-at")
+    const output: string[] = []
+
+    for (const runAt of [
+      "nonsense",
+      "Jan 1 2026",
+      "1/1/2026",
+      "2026-01-01T00:00:00",
+      "2026-02-30",
+    ]) {
+      await expect(
+        runCli(["resume-reminder", reminderId, "--run-at", runAt], {
+          loadRuntime: async () => runtime!,
+          write: (value) => output.push(value),
+          closeRuntime: false,
+        }),
+      ).rejects.toThrow(new TypeError("--run-at must be an ISO date"))
+    }
+    expect(await auditRows(runtime)).toHaveLength(0)
+
+    const runAt = "2030-01-02T03:04:05.000Z"
+    const exitCode = await runCli(["resume-reminder", reminderId, "--run-at", runAt], {
+      loadRuntime: async () => runtime!,
+      write: (value) => output.push(value),
+      closeRuntime: false,
+    })
+    expect(exitCode).toBe(0)
+    expect(JSON.parse(output.join(""))).toMatchObject({
+      id: reminderId,
+      status: "scheduled",
+      runAt,
+    })
+    expect(await auditRows(runtime)).toHaveLength(1)
+  })
+
   it("writes no row for a refused caller", async () => {
     runtime = configuredRuntime({
       authorizeAdministration: (input) => input.action !== "resume",
