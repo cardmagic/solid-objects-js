@@ -30,6 +30,13 @@ export interface ActorDiagnostics {
       readonly processing: DiagnosticSummary
     }
   }
+  /** Present in SQL diagnostics; the Durable Objects host omits it. */
+  readonly activation?: {
+    readonly paused: boolean
+    readonly active: boolean
+    readonly generation: string
+    readonly lastCompletedAt: string | null
+  }
   readonly reminders: DiagnosticSummary
   readonly retries: DiagnosticSummary
   readonly recoveryFailures: DiagnosticSummary
@@ -90,6 +97,12 @@ export async function actorDiagnostics(options: {
         limit,
       })
     }
+    const lastCompletion = instance
+      ? await connection.get<{ at: number | bigint | null }>(
+          `SELECT MAX(completed_at_ms) AS at FROM ${table("messages")} WHERE instance_id = ? AND completed_at_ms IS NOT NULL`,
+          [instance.id],
+        )
+      : undefined
     const result: ActorDiagnostics = Object.freeze({
       actorType,
       actorId,
@@ -110,6 +123,19 @@ export async function actorDiagnostics(options: {
           pending: await summarize("broadcastsPending"),
           processing: await summarize("broadcastsProcessing"),
         }),
+      }),
+      activation: Object.freeze({
+        paused: instance ? Number(instance.paused) === 1 : false,
+        active:
+          instance !== undefined &&
+          instance.activation_owner_id !== null &&
+          instance.activation_expires_at_ms !== null &&
+          Number(instance.activation_expires_at_ms) > now,
+        generation: instance ? String(instance.activation_generation) : "0",
+        lastCompletedAt:
+          lastCompletion?.at === null || lastCompletion?.at === undefined
+            ? null
+            : new Date(Number(lastCompletion.at)).toISOString(),
       }),
       reminders: await summarize("reminders"),
       retries: await summarize("retries"),
