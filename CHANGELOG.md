@@ -425,6 +425,12 @@
   Durable Object. A past or invalid `Date` still rejects with the message
   "session expiry must be in the future", and a future `Date`, including a
   `Date` subclass, still opens the session.
+- Fix the operator dashboard's dead-letter Retry action reporting an
+  authorization refusal as a 422 error page instead of a 403 response.
+  `POST /dead-letters/:id/retry` now returns 403 Forbidden when the runtime's
+  `authorizeAdministration` policy refuses the retry, matching the reminder
+  Resume action, while other refusals such as `UnknownOperation` still re-render
+  the dead letter with status 422.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor

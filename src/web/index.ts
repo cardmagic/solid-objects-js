@@ -421,7 +421,7 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
             })
             return redirectResponse(this.path("/dead-letters"))
           } catch (error) {
-            if (!(error instanceof SolidObjectsError)) throw error
+            if (error instanceof Unauthorized || !(error instanceof SolidObjectsError)) throw error
             const record = await this.store.deadLetter(id)
             if (!record) return notFoundResponse()
             return {
