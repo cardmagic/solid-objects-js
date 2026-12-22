@@ -102,8 +102,10 @@ export async function actorDiagnostics(options: {
       ? await connection.get<{ at: number | bigint | null }>(
           // An actor runs one turn at a time in mailbox sequence order, so the
           // last completed message is the completed row with the highest
-          // sequence. The unique (instance_id, sequence) index finds it without
-          // walking the retained message history.
+          // sequence. The unique (instance_id, sequence) index scans backward
+          // from the highest sequence and stops at the first completed row, so
+          // it probes at most the queued or in-flight mailbox tail instead of
+          // all retained history.
           `SELECT completed_at_ms AS at FROM ${table("messages")}
            WHERE instance_id = ? AND completed_at_ms IS NOT NULL
            ORDER BY sequence DESC LIMIT 1`,

@@ -187,8 +187,8 @@
   worker holds an unexpired activation lease), `generation` (the activation
   generation as a decimal string), and `lastCompletedAt` (the UTC ISO 8601
   completion time of the latest completed, rejected, or dead message still
-  retained, or null). Message retention removes older message rows, so an actor
-  that has been idle past the retention window reports `lastCompletedAt: null`.
+  retained, or null). Message retention can remove older message rows, so
+  `lastCompletedAt` becomes null once the last completed message is pruned.
   The Durable Objects host omits the `activation` object.
 - `runtime.deadLetters.all()` now accepts optional `actorType` and `actorId`
   filters, so an operator can ask for only the dead letters of one actor type or
