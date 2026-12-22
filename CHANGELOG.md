@@ -181,6 +181,15 @@
   work from work a worker holds. `outbox` still counts pending and processing
   effects and broadcasts together. The Durable Objects host omits the
   `outboxBreakdown` summary.
+- Actor diagnostics on the SQL runtime now report an `activation` object.
+  `reference.diagnostics()`, `runtime.diagnostics()`, and `solid-objects inspect`
+  return `paused` (whether an operator paused the actor), `active` (whether a
+  worker holds an unexpired activation lease), `generation` (the activation
+  generation as a decimal string), and `lastCompletedAt` (the UTC ISO 8601
+  completion time of the latest completed, rejected, or dead message still
+  retained, or null). Message retention can remove older message rows, so
+  `lastCompletedAt` becomes null once the last completed message is pruned.
+  The Durable Objects host omits the `activation` object.
 - `runtime.deadLetters.all()` now accepts optional `actorType` and `actorId`
   filters, so an operator can ask for only the dead letters of one actor type or
   one actor ID. `all({ authorizationContext, actorType: "Order" })` and

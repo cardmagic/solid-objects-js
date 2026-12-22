@@ -30,6 +30,14 @@ export interface ActorDiagnostics {
       readonly processing: DiagnosticSummary
     }
   }
+  /** Present in SQL diagnostics; the Durable Objects host omits it. */
+  readonly activation?: {
+    readonly paused: boolean
+    readonly active: boolean
+    readonly generation: string
+    /** UTC ISO 8601 time of the latest completed, rejected, or dead message still retained. */
+    readonly lastCompletedAt: string | null
+  }
   readonly reminders: DiagnosticSummary
   readonly retries: DiagnosticSummary
   readonly recoveryFailures: DiagnosticSummary
@@ -90,6 +98,20 @@ export async function actorDiagnostics(options: {
         limit,
       })
     }
+    const lastCompletion = instance
+      ? await connection.get<{ at: number | bigint | null }>(
+          // An actor runs one turn at a time in mailbox sequence order, so the
+          // last completed message is the completed row with the highest
+          // sequence. The unique (instance_id, sequence) index scans backward
+          // from the highest sequence and stops at the first completed row, so
+          // it probes at most the queued or in-flight mailbox tail instead of
+          // all retained history.
+          `SELECT completed_at_ms AS at FROM ${table("messages")}
+           WHERE instance_id = ? AND completed_at_ms IS NOT NULL
+           ORDER BY sequence DESC LIMIT 1`,
+          [instance.id],
+        )
+      : undefined
     const result: ActorDiagnostics = Object.freeze({
       actorType,
       actorId,
@@ -110,6 +132,19 @@ export async function actorDiagnostics(options: {
           pending: await summarize("broadcastsPending"),
           processing: await summarize("broadcastsProcessing"),
         }),
+      }),
+      activation: Object.freeze({
+        paused: instance ? Number(instance.paused) === 1 : false,
+        active:
+          instance !== undefined &&
+          instance.activation_owner_id !== null &&
+          instance.activation_expires_at_ms !== null &&
+          Number(instance.activation_expires_at_ms) > now,
+        generation: instance ? String(instance.activation_generation) : "0",
+        lastCompletedAt:
+          lastCompletion?.at === null || lastCompletion?.at === undefined
+            ? null
+            : new Date(Number(lastCompletion.at)).toISOString(),
       }),
       reminders: await summarize("reminders"),
       retries: await summarize("retries"),
