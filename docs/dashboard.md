@@ -103,6 +103,7 @@ route reads a record, so a denied caller cannot probe identifiers.
 | Reminder, effect, broadcast, process lists | `index`                    | corresponding plural resource |
 | Reminder resume                            | `resume`                   | `reminders`                   |
 | Dead-letter list/detail/retry              | `index` / `show` / `retry` | `dead_letters`                |
+| Audit events list                          | `index`                    | `administration_events`       |
 
 The policy receives the route ID as `resourceId` when one exists and receives
 the exact `authorizationContext` supplied by the host. The default policy
@@ -152,6 +153,14 @@ See [Operations](operations.md) for both.
 Every retry and every redrive transition writes one row to
 `solid_objects_administration_events`, holding the action, the kind, the
 subject, and the identity that asked for it.
+
+The read-only Audit events page lists those rows newest first through
+`runtime.administrationEvents.all()`, with the event time, action, kind,
+subject, actor, and filters. The `action`, `kind`, `subject_id`, and `limit`
+query parameters filter the list and stay in the form. The route declares
+`index` on `administration_events`, and the runtime list still requires
+`inspect` on the same resource. A `limit` outside 1–1000 renders the page with
+status 422 and the `RangeError` text.
 
 The reminders page shows a Resume action on paused rows and calls
 `runtime.reminders.resume()`. If the runtime refuses a resume, the list renders

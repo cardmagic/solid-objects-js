@@ -406,6 +406,17 @@ function deadLetterColumns(): readonly Column[] {
   ]
 }
 
+function auditEventColumns(): readonly Column[] {
+  return [
+    { key: "occurredAt", label: "Time", kind: "date" },
+    { key: "action", label: "Action" },
+    { key: "kind", label: "Kind" },
+    { key: "subjectId", label: "Subject" },
+    { key: "actor", label: "Actor" },
+    { key: "filters", label: "Filters", kind: "json" },
+  ]
+}
+
 function processColumns(): readonly Column[] {
   return [
     { key: "kind", label: "Role" },
@@ -423,4 +434,5 @@ export const DASHBOARD_COLUMNS = Object.freeze({
   broadcasts: broadcastColumns(),
   deadLetters: deadLetterColumns(),
   processes: processColumns(),
+  auditEvents: auditEventColumns(),
 })
