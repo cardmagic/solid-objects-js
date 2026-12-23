@@ -153,7 +153,7 @@ describe("SQLite adapter", () => {
     setup.exec("PRAGMA journal_mode = WAL")
     setup.exec("CREATE TABLE records(id INTEGER PRIMARY KEY)")
     setup.close()
-    // The lock outlives the retry budget, so the elapsed bound proves the budget stopped it.
+    // The lock outlasts the default retry budget, so the elapsed bound rejects it.
     blocker = lockDatabase(path, { holdMilliseconds: 10_000 })
     await nextMessage(blocker)
     database = sqlite({ path, timeoutMilliseconds: 1, lockRetryAttempts: 2 })
@@ -165,7 +165,7 @@ describe("SQLite adapter", () => {
       ),
     ).rejects.toThrow("database is locked")
 
-    expect(performance.now() - startedAt).toBeLessThan(2_000)
+    expect(performance.now() - startedAt).toBeLessThan(500)
   }, 20_000)
 })
 
