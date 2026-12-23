@@ -260,29 +260,33 @@ describe("dashboard reminders actor filter", () => {
     expect(broadcastsBody).not.toContain('name="actor_id"')
   })
 
-  it("shows the actor filters and columns in read-only dashboards", async () => {
-    runtime = configuredRuntime()
-    await runtime.install()
-    await seedFilterableReminders(runtime)
-    const dashboard = createDashboard({ runtime, mountPath: "/", access: "authorized-read-only" })
+  it.each(["authorized-read-only", "public-read-only"] as const)(
+    "shows the actor filters and columns in %s dashboards",
+    async (access) => {
+      runtime = configuredRuntime()
+      await runtime.install()
+      await seedFilterableReminders(runtime)
+      const dashboard = createDashboard({ runtime, mountPath: "/", access })
+      const requestContext: DashboardRequestContext = access === "public-read-only" ? {} : context()
 
-    const response = await dashboard.fetch(
-      request("/reminders?actor_type=ProbeActor&actor_id=a1"),
-      context(),
-    )
-    const body = await response.text()
+      const response = await dashboard.fetch(
+        request("/reminders?actor_type=ProbeActor&actor_id=a1"),
+        requestContext,
+      )
+      const body = await response.text()
 
-    expect(response.status).toBe(200)
-    expect(body).toContain("Read only")
-    expect(body).toContain(
-      "<tr><th>Operation</th><th>Actor</th><th>Actor ID</th><th>Status</th><th>Run at</th><th>Occurrence</th></tr>",
-    )
-    expect(body).not.toContain("<th>Actions</th>")
-    expect(body).toContain('name="actor_type" placeholder="Actor type" value="ProbeActor"')
-    expect(body).toContain('name="actor_id" placeholder="Actor ID" value="a1"')
-    expect(body).toContain("1–1 of 1")
-    expect(body).toContain("<td>ProbeActor</td><td>a1</td>")
-  })
+      expect(response.status).toBe(200)
+      expect(body).toContain("Read only")
+      expect(body).toContain(
+        "<tr><th>Operation</th><th>Actor</th><th>Actor ID</th><th>Status</th><th>Run at</th><th>Occurrence</th></tr>",
+      )
+      expect(body).not.toContain("<th>Actions</th>")
+      expect(body).toContain('name="actor_type" placeholder="Actor type" value="ProbeActor"')
+      expect(body).toContain('name="actor_id" placeholder="Actor ID" value="a1"')
+      expect(body).toContain("1–1 of 1")
+      expect(body).toContain("<td>ProbeActor</td><td>a1</td>")
+    },
+  )
 })
 
 interface SeededReminderRow {
