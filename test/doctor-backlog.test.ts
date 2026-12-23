@@ -98,9 +98,13 @@ describe("doctor backlog check", () => {
         runningRedrives: 0,
       },
     })
-    expect(Object.keys(backlog.details ?? {}).sort()).toEqual(
-      ["deadBroadcasts", "deadEffects", "deadLetters", "pausedReminders", "runningRedrives"],
-    )
+    expect(Object.keys(backlog.details ?? {}).sort()).toEqual([
+      "deadBroadcasts",
+      "deadEffects",
+      "deadLetters",
+      "pausedReminders",
+      "runningRedrives",
+    ])
     for (const value of Object.values(backlog.details ?? {})) {
       expect(typeof value).toBe("number")
     }
@@ -116,7 +120,9 @@ describe("doctor backlog check", () => {
       closeRuntime: false,
     })
     expect(exitCode).toBe(0)
-    const printed = JSON.parse(output.join("")) as Awaited<ReturnType<SolidObjectsRuntime["doctor"]["run"]>>
+    const printed = JSON.parse(output.join("")) as Awaited<
+      ReturnType<SolidObjectsRuntime["doctor"]["run"]>
+    >
     expect(printed.healthy).toBe(true)
     expect(printed.checks.find(({ name }) => name === "backlog")).toMatchObject({
       status: "warn",
@@ -195,7 +201,9 @@ describe("doctor backlog check", () => {
     })
 
     expect(exitCode).toBe(0)
-    const report = JSON.parse(output.join("")) as Awaited<ReturnType<SolidObjectsRuntime["doctor"]["run"]>>
+    const report = JSON.parse(output.join("")) as Awaited<
+      ReturnType<SolidObjectsRuntime["doctor"]["run"]>
+    >
     expect(report.healthy).toBe(true)
     expect(report.checks.find(({ name }) => name === "backlog")).toEqual({
       name: "backlog",
@@ -212,10 +220,7 @@ describe("doctor backlog check", () => {
   })
 })
 
-function check(
-  report: Awaited<ReturnType<SolidObjectsRuntime["doctor"]["run"]>>,
-  name: string,
-) {
+function check(report: Awaited<ReturnType<SolidObjectsRuntime["doctor"]["run"]>>, name: string) {
   const result = report.checks.find((candidate) => candidate.name === name)
   if (!result) throw new Error(`missing doctor check ${name}`)
   return result
