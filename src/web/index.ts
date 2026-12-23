@@ -599,7 +599,7 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     title: string
     statuses: readonly string[]
     load(search: URLSearchParams): ReturnType<DashboardStore["effects"]>
-    columns: readonly typeof DASHBOARD_COLUMNS.effects[number][]
+    columns: readonly (typeof DASHBOARD_COLUMNS.effects)[number][]
     path?: string
     error?: string
   }): Promise<DashboardPage> {

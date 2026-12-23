@@ -33,7 +33,8 @@ interface RecordsPageOptions {
 interface Column {
   readonly key: string
   readonly label: string
-  readonly kind?: "actor" | "date" | "duration" | "json" | "link" | "paused" | "resume" | "retry" | "status"
+  readonly kind?:
+    "actor" | "date" | "duration" | "json" | "link" | "paused" | "resume" | "retry" | "status"
   readonly path?: string
 }
 

@@ -149,11 +149,13 @@ status 422.
 The effects and broadcasts pages show a Retry action on dead rows and call
 `runtime.deadLetters.effects.retry()` or `runtime.deadLetters.broadcasts.retry()`.
 Read-only dashboards hide the form and refuse the POST. A successful retry
-redirects back to the list with the current query string, an unknown dead row
-returns 404, and any other refusal renders the list with status 422 and the
-error. `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts` read
-and retry their own kind, and `redrive` moves a whole scope as a durable task.
-See [Operations](operations.md) for both.
+redirects back to the list with the current query string, and an unknown dead
+row returns 404. If the runtime refuses the retry because the
+`authorizeAdministration` policy denies it, the request receives 403 Forbidden;
+any other refusal renders the list with status 422 and the error.
+`runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts` read and
+retry their own kind, and `redrive` moves a whole scope as a durable task. See
+[Operations](operations.md) for both.
 
 Every retry and every redrive transition writes one row to
 `solid_objects_administration_events`, holding the action, the kind, the
