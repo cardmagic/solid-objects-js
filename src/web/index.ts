@@ -515,6 +515,7 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         lastPage: 1,
       },
       columns: DASHBOARD_COLUMNS.auditEvents,
+      paginate: false,
     })
     const filters = auditEventsFilter(context.path("/audit-events"), search)
     const content = `${error === undefined ? "" : `<div class="flash-error" role="alert">${escapeHtml(error)}</div>`}${filters}${table}`

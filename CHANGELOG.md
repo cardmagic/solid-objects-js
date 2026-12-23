@@ -250,12 +250,14 @@
   now includes an Audit events tab, and `/audit-events` lists the same
   newest-first rows as `runtime.administrationEvents.all()` with Time, Action,
   Kind, Subject, Actor, and Filters columns. A GET form filters by `action`,
-  `kind`, `subject_id`, and `limit` and keeps the submitted values. The page
-  authorizes with `action: "inspect"`, `resource: "administration_events"`,
-  and the request's authorization context; an invalid `limit` renders the page
-  with status 422 and the runtime `RangeError` message in place of the table.
-  Read-only dashboards serve the page, and the runtime's
-  `authorizeAdministration` still denies it by default.
+  `kind`, `subject_id`, and `limit` and keeps the submitted values. The route
+  declares `action: "index"` on `administration_events`, and the runtime list
+  requires `action: "inspect"` on the same resource with the request's
+  authorization context. A `limit` that is not an integer from 1 to 1000 renders
+  the page with status 422 and the runtime `RangeError` message. Authorized
+  read-only dashboards serve the page. In `public-read-only` mode the route
+  check is skipped, but the runtime list authorization still runs, so a policy
+  that denies administration checks returns 403.
 - Add a repository-root Agent Skill at `skills/solid-objects/SKILL.md` and
   Claude Code plugin manifests at `.claude-plugin/plugin.json` and
   `.claude-plugin/marketplace.json`. The skill covers when Solid Objects fits,

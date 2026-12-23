@@ -2,8 +2,8 @@
 
 `solid-objects/web` is an optional operator interface over the same relational
 tables used by the runtime. It exposes instances and committed state, ready and
-claimed messages, reminders, effects, broadcasts, dead letters, and processes.
-It needs no separate store or agent.
+claimed messages, reminders, effects, broadcasts, dead letters, processes, and
+administration audit events. It needs no separate store or agent.
 
 The root `solid-objects` entry point does not import the dashboard. A worker
 process that never mounts it does not load its HTTP adapter, renderer, or
@@ -59,7 +59,10 @@ Public read-only mode skips `authorizeAdministration` and requires neither an
 authorization context nor a session. It still exposes committed state,
 arguments, results, errors, actor identifiers, and operational metadata. Only
 use it with synthetic or otherwise public demo data. All extension GET routes
-are public in this mode, while extension POST routes are also rejected.
+are public in this mode, while extension POST routes are also rejected. The
+Audit events page is the exception: `/audit-events` reads through
+`runtime.administrationEvents.all()`, so the runtime list authorization still
+runs and a policy that denies administration checks returns 403.
 
 ## Node and Connect mounting
 
@@ -157,10 +160,11 @@ subject, and the identity that asked for it.
 The read-only Audit events page lists those rows newest first through
 `runtime.administrationEvents.all()`, with the event time, action, kind,
 subject, actor, and filters. The `action`, `kind`, `subject_id`, and `limit`
-query parameters filter the list and stay in the form. The route declares
-`index` on `administration_events`, and the runtime list still requires
-`inspect` on the same resource. A `limit` outside 1–1000 renders the page with
-status 422 and the `RangeError` text.
+query parameters filter the list and stay in the form. The page shows the
+returned rows without a paging range, because the list is capped by `limit`.
+The route declares `index` on `administration_events`, and the runtime list
+still requires `inspect` on the same resource. A `limit` that is not an integer
+from 1 to 1000 renders the page with status 422 and the `RangeError` text.
 
 The reminders page shows a Resume action on paused rows and calls
 `runtime.reminders.resume()`. If the runtime refuses a resume, the list renders

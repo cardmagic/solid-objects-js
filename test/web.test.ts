@@ -232,6 +232,7 @@ describe("operator dashboard", () => {
       "/broadcasts",
       "/dead-letters",
       "/processes",
+      "/audit-events",
       "/stats",
       "/assets/application.css",
       "/assets/application.js",
