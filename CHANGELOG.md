@@ -136,11 +136,11 @@
   `solid-objects redrives` without its `cancel` method, and writes the
   `redrive.start` audit row; starting the same scope with the same filters
   again returns the running task. `dead-letters --kind` prints the dead effects
-  or dead broadcasts currently in that scope, cannot be combined with
-  `--actor-type` or `--actor-id`, and leaves plain `solid-objects dead-letters`
+  or dead broadcasts currently in that scope, filtered by `--actor-type` and/or
+  `--actor-id` when given, and leaves plain `solid-objects dead-letters`
   listing message dead letters. Both commands authorize with the `{ source: "cli" }`
   authorization context; a denied caller fails with `Unauthorized`, an unknown
-  kind or `--kind` with an actor filter fails with `TypeError`, and an invalid
+  kind fails with `TypeError`, and an invalid
   `--limit` fails with `TypeError` ("limit must be a positive safe integer").
   `--failed-after` accepts only an ISO 8601 date or a date-time with a `Z` or
   numeric UTC offset; a malformed value, an impossible date such as
@@ -245,6 +245,19 @@
   passed, for example `solid-objects dead-letters --actor-id=--shard`. It
   authorizes with `action: "inspect"`, `resource: "dead_letters"`, and the
   `{ source: "cli" }` authorization context.
+- `runtime.deadLetters.effects.all()` and `.broadcasts.all()` now accept optional
+  `actorType` and `actorId` filters, so an operator can list only the dead
+  effects or broadcasts of one actor type or one actor ID.
+  `all({ authorizationContext, actorType: "Order" })` and
+  `all({ authorizationContext, actorId: "order-42" })` keep the existing order,
+  both filters combine when given, and a filter that matches nothing returns an
+  empty frozen list. The filters apply after `authorizeAdministration`, so a
+  denied caller still receives `Unauthorized`. `DeadRowListOptions` is exported
+  for TypeScript callers, and `all()` with no filters returns the same list as
+  before. `solid-objects dead-letters --kind effects|broadcasts` accepts the same
+  `--actor-type TYPE` and `--actor-id ID` filters, keeps its JSON output and
+  order, and every long option still accepts the `--option=value` form, for
+  example `solid-objects dead-letters --kind effects --actor-id=--shard`.
 - `runtime.reminders.all()` and `solid-objects reminders` now accept an optional
   actor ID filter, so an operator can list only the reminders of one actor.
   `runtime.reminders.all({ authorizationContext, actorId: "order-42" })` matches

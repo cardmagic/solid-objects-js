@@ -115,20 +115,108 @@ describe("solid-objects dead-letters --kind", () => {
     expect(plain.map(({ actorType }) => actorType)).toEqual(["DeadLetterCliFailureActor"])
   })
 
-  it("rejects an unknown dead-letter kind and the actor filters with --kind", async () => {
+  it("rejects an unknown dead-letter kind", async () => {
     runtime = configuredRuntime()
 
     await expect(run(["dead-letters", "--kind", "messages"])).rejects.toThrow(
       new TypeError("dead-letter kind must be effects or broadcasts"),
     )
-    await expect(run(["dead-letters", "--kind", "effects", "--actor-id", "one"])).rejects.toThrow(
-      new TypeError("dead-letters --kind does not accept --actor-type or --actor-id"),
+  })
+
+  it("filters dead effects and broadcasts with --kind by actor type and actor id", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await createDeadEffects(runtime, 2)
+    await createDeadBroadcast(runtime)
+
+    const effectsById = await cliJson<PrintedDeadRow[]>(runtime, [
+      "dead-letters",
+      "--kind",
+      "effects",
+      "--actor-id",
+      "order-1",
+    ])
+    expect(effectsById).toEqual(
+      jsonValue(
+        await runtime.deadLetters.effects.all({
+          authorizationContext: { source: "cli" },
+          actorId: "order-1",
+        }),
+      ),
     )
-    await expect(
-      run(["dead-letters", "--kind", "broadcasts", "--actor-type", "DeadLetterCliActor"]),
-    ).rejects.toThrow(
-      new TypeError("dead-letters --kind does not accept --actor-type or --actor-id"),
+    expect(effectsById.map(({ actorId }) => actorId)).toEqual(["order-1"])
+
+    const broadcastsByType = await cliJson<PrintedDeadRow[]>(runtime, [
+      "dead-letters",
+      "--kind",
+      "broadcasts",
+      "--actor-type",
+      "RedriveCliBroadcastActor",
+    ])
+    expect(broadcastsByType).toEqual(
+      jsonValue(
+        await runtime.deadLetters.broadcasts.all({
+          authorizationContext: { source: "cli" },
+          actorType: "RedriveCliBroadcastActor",
+        }),
+      ),
     )
+    expect(broadcastsByType).toHaveLength(1)
+
+    const effectByBoth = await cliJson<PrintedDeadRow[]>(runtime, [
+      "dead-letters",
+      "--kind",
+      "effects",
+      "--actor-type",
+      "DeadLetterCliActor",
+      "--actor-id",
+      "order-0",
+    ])
+    expect(effectByBoth).toEqual(
+      jsonValue(
+        await runtime.deadLetters.effects.all({
+          authorizationContext: { source: "cli" },
+          actorType: "DeadLetterCliActor",
+          actorId: "order-0",
+        }),
+      ),
+    )
+    expect(effectByBoth.map(({ actorId }) => actorId)).toEqual(["order-0"])
+
+    expect(
+      await cliJson<PrintedDeadRow[]>(runtime, [
+        "dead-letters",
+        "--kind",
+        "effects",
+        "--actor-type",
+        "RedriveCliBroadcastActor",
+      ]),
+    ).toEqual([])
+    expect(
+      await cliJson<PrintedDeadRow[]>(runtime, [
+        "dead-letters",
+        "--kind",
+        "broadcasts",
+        "--actor-id",
+        "missing",
+      ]),
+    ).toEqual([])
+  })
+
+  it("filters dead effects by a flag-like actor id through the equals option form", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await runtime.ref(DeadLetterCliActor, "--shard").send.place()
+    await runtime.worker().runUntilIdle()
+    await runtime.effectWorker().runUntilIdle()
+    expect(await runtime.deadLetters.effects.all()).toHaveLength(1)
+
+    const effects = await cliJson<PrintedDeadRow[]>(runtime, [
+      "dead-letters",
+      "--kind=effects",
+      "--actor-id=--shard",
+    ])
+    expect(effects.map(({ actorId }) => actorId)).toEqual(["--shard"])
   })
 })
 
@@ -302,7 +390,9 @@ describe("solid-objects start-redrive", () => {
       }),
     ).toBe(0)
     expect(output.join("")).toContain("dead-letters [--actor-type TYPE] [--actor-id ID]\n")
-    expect(output.join("")).toContain("dead-letters --kind effects|broadcasts\n")
+    expect(output.join("")).toContain(
+      "dead-letters --kind effects|broadcasts [--actor-type TYPE] [--actor-id ID]\n",
+    )
     expect(
       output
         .join("")
@@ -310,7 +400,7 @@ describe("solid-objects start-redrive", () => {
         .filter((line) => line.includes("dead-letters ")),
     ).toEqual([
       "  dead-letters [--actor-type TYPE] [--actor-id ID]",
-      "  dead-letters --kind effects|broadcasts",
+      "  dead-letters --kind effects|broadcasts [--actor-type TYPE] [--actor-id ID]",
     ])
     expect(output.join("")).toContain(
       "start-redrive effects|broadcasts [--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]",

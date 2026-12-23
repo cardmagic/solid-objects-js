@@ -32,6 +32,11 @@ export interface RedriveOptions extends AdministrationOptions {
   limit?: number
 }
 
+export interface DeadRowListOptions extends AdministrationOptions {
+  actorType?: string
+  actorId?: string
+}
+
 interface DeadRowShape {
   id: string
   status: string
@@ -63,10 +68,14 @@ export class DeadLetterScope {
     return RESOURCES[this.kind]
   }
 
-  async all(options: AdministrationOptions = {}): Promise<readonly DeadRow[]> {
+  async all(options: DeadRowListOptions = {}): Promise<readonly DeadRow[]> {
     await this.authorize({ action: "inspect", options })
     const rows = await this.runtime.settings.database.connection((connection) =>
-      this.matching({ connection, filters: emptyFilters() }),
+      this.matching({
+        connection,
+        filters: { ...emptyFilters(), actorType: options.actorType ?? null },
+        ...(options.actorId === undefined ? {} : { actorId: options.actorId }),
+      }),
     )
     return Object.freeze(rows.map((row) => this.deadRow(row)))
   }
@@ -107,7 +116,7 @@ export class DeadLetterScope {
     filters: RedriveFilters
     deadBefore?: number
   }): Promise<number> {
-    const { where, parameters } = this.conditions(input.filters, input.deadBefore)
+    const { where, parameters } = this.conditions(input)
     const row = await input.connection.get<{ total: number | bigint }>(
       `SELECT COUNT(*) AS total FROM ${this.table()} AS dead
        JOIN ${this.runtime.repository.table("instances")} AS owner ON owner.id = dead.instance_id
@@ -120,10 +129,11 @@ export class DeadLetterScope {
   async matching(input: {
     connection: DatabaseConnection
     filters: RedriveFilters
+    actorId?: string
     limit?: number
     deadBefore?: number
   }): Promise<DeadRowShape[]> {
-    const { where, parameters } = this.conditions(input.filters, input.deadBefore)
+    const { where, parameters } = this.conditions(input)
     const limit = input.limit === undefined ? "" : ` LIMIT ${Number(input.limit)}`
     return await input.connection.all<DeadRowShape>(
       `SELECT dead.id, dead.status, dead.attempt_count, dead.available_at_ms,
@@ -156,23 +166,27 @@ export class DeadLetterScope {
     return this.runtime.repository.table(TABLES[this.kind])
   }
 
-  private conditions(
-    filters: RedriveFilters,
-    deadBefore?: number,
-  ): { where: string; parameters: DeadRowFilterValue[] } {
+  private conditions(input: { filters: RedriveFilters; actorId?: string; deadBefore?: number }): {
+    where: string
+    parameters: DeadRowFilterValue[]
+  } {
     const clauses = ["dead.status = 'dead'"]
     const parameters: DeadRowFilterValue[] = []
-    if (deadBefore !== undefined) {
+    if (input.deadBefore !== undefined) {
       clauses.push("dead.failed_at_ms <= ?")
-      parameters.push(deadBefore)
+      parameters.push(input.deadBefore)
     }
-    if (filters.actorType !== null) {
+    if (input.filters.actorType !== null) {
       clauses.push("owner.actor_type = ?")
-      parameters.push(filters.actorType)
+      parameters.push(input.filters.actorType)
     }
-    if (filters.failedAfter !== null) {
+    if (input.actorId !== undefined) {
+      clauses.push("owner.actor_id = ?")
+      parameters.push(input.actorId)
+    }
+    if (input.filters.failedAfter !== null) {
       clauses.push("dead.failed_at_ms >= ?")
-      parameters.push(filters.failedAfter)
+      parameters.push(input.filters.failedAfter)
     }
     return { where: `WHERE ${clauses.join(" AND ")}`, parameters }
   }

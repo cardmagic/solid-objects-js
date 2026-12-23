@@ -73,6 +73,7 @@ export {
   UnknownDeadRow,
   type DeadLetterKind,
   type DeadRow,
+  type DeadRowListOptions,
   type RedriveFilters,
   type RedriveOptions,
 } from "./dead-letter-scopes.js"
