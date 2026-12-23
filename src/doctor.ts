@@ -138,6 +138,11 @@ export class Doctor {
         ? check({ name: "runtime", status: "skip", message: "schema check failed" })
         : await this.checkRuntime(),
     )
+    checks.push(
+      schema.status === "fail"
+        ? check({ name: "backlog", status: "skip", message: "schema check failed" })
+        : await this.checkBacklog(),
+    )
     if (options.roundTrip === "skip") {
       checks.push(
         check({ name: "roundTrip", status: "skip", message: "round trip was not requested" }),
@@ -468,6 +473,55 @@ export class Doctor {
       })
     } catch (error) {
       return failedCheck("runtime", error)
+    }
+  }
+
+  private async checkBacklog(): Promise<DoctorCheck> {
+    try {
+      const counts = await this.runtime.settings.database.connection(async (connection) => {
+        const count = async (table: string, where?: string) => {
+          const row = await connection.get<{ count: number | bigint }>(
+            `SELECT COUNT(*) AS count FROM ${this.runtime.repository.table(table)}${
+              where === undefined ? "" : ` WHERE ${where}`
+            }`,
+          )
+          return Number(row?.count ?? 0)
+        }
+        return {
+          deadLetters: await count("dead_letters"),
+          deadEffects: await count("effects", "status = 'dead'"),
+          deadBroadcasts: await count("broadcasts", "status = 'dead'"),
+          pausedReminders: await count("reminders", "status = 'paused'"),
+          runningRedrives: await count("redrives", "status = 'running'"),
+        }
+      })
+      const summary = (
+        [
+          [counts.deadLetters, "dead letter", "dead letters"],
+          [counts.deadEffects, "dead effect", "dead effects"],
+          [counts.deadBroadcasts, "dead broadcast", "dead broadcasts"],
+          [counts.pausedReminders, "paused reminder", "paused reminders"],
+          [counts.runningRedrives, "running redrive", "running redrives"],
+        ] as const
+      )
+        .filter((entry) => entry[0] > 0)
+        .map((entry) => `${entry[0]} ${entry[0] === 1 ? entry[1] : entry[2]}`)
+      if (summary.length === 0) {
+        return check({
+          name: "backlog",
+          status: "pass",
+          message: "no dead letters, paused reminders, or running redrives",
+          details: counts,
+        })
+      }
+      return check({
+        name: "backlog",
+        status: "warn",
+        message: `backlog: ${summary.join(", ")}`,
+        details: counts,
+      })
+    } catch (error) {
+      return failedCheck("backlog", error)
     }
   }
 
