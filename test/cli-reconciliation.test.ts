@@ -276,10 +276,10 @@ describe("solid-objects reconciliation", () => {
 
     await expect(run(["reconciliation", "bogus"])).rejects.toThrow(TypeError)
     await expect(run(["reconciliation", "bogus"])).rejects.toThrow(
-      "reconciliation view must be active, quiet, or orphaned",
+      "reconciliation view must be active, quiet, orphaned, outcomes, or instances",
     )
     await expect(run(["reconciliation"])).rejects.toThrow(
-      "reconciliation view must be active, quiet, or orphaned",
+      "reconciliation view must be active, quiet, orphaned, outcomes, or instances",
     )
   })
 

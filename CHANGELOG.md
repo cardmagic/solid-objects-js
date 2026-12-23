@@ -191,6 +191,18 @@
   an invalid limit or missing `--quiet-for-ms` fails with the runtime `TypeError`,
   and a refused caller fails with `Unauthorized`. They are listed in `--help`,
   and every option also accepts the `--option=value` form.
+- Add `solid-objects reconciliation outcomes MESSAGE_ID [MESSAGE_ID ...]` and
+  `solid-objects reconciliation instances ACTOR_TYPE ACTOR_ID [ACTOR_ID ...]`
+  to read message outcomes and instance summaries in one batch from the shell,
+  matching `runtime.reconciliation.outcomesFor()` and `instancesFor()`. The
+  `outcomes` view prints a map keyed by message ID with the stored outcome for
+  each known message (unknown IDs are omitted), and `instances` prints a map
+  keyed by actor ID with `stateVersion`, `revision`, and `status` for each known
+  instance (unknown IDs are omitted). Both views authorize with the
+  `{ source: "cli" }` authorization context; they do not accept `--cursor`,
+  `--limit`, or `--actor-type`, a missing message ID or actor ID fails with
+  `TypeError`, runtime errors such as a batch over 1,000 IDs or `Unauthorized`
+  propagate unchanged, and both are listed in `--help`.
 - Actor diagnostics on the SQL runtime now report claimed messages separately.
   `reference.diagnostics()`, `runtime.diagnostics()`, and `solid-objects inspect`
   return a `claimed` summary with `sampled`, `truncated`, and
