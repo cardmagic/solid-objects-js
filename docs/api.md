@@ -663,8 +663,10 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   optional `actorId` filter matches that ID across actor types, and both must
   match when both are given. Pass both filters to select one actor identity.
 - `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts`: a
-  `DeadLetterScope` for one `DeadLetterKind`. `all()` lists its dead rows as
-  `DeadRow` values, `retry(id)` returns one to pending, and `redrive(options)`
+  `DeadLetterScope` for one `DeadLetterKind`. `all(options?: DeadRowListOptions)`
+  lists its dead rows as `DeadRow` values; its optional `actorType` and
+  `actorId` filters combine with AND like the dead-message filters.
+  `retry(id)` returns one to pending, and `redrive(options)`
   moves a whole scope. `RedriveOptions` names `actorType`, `failedAfter`, and
   `limit`, which become the `RedriveFilters` the task records. `UnknownDeadRow`
   reports an id that does not exist.
@@ -706,7 +708,7 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   `publish()`, and `close()`.
 
 The manager types are `AdministrationEvent`, `AdministrationEventListOptions`,
-`DeadLetter`, `DeadLetterListOptions`; `ReminderPage`,
+`DeadLetter`, `DeadLetterListOptions`, `DeadRowListOptions`; `ReminderPage`,
 `ReminderPageOptions`,
 `ReminderRecord`, `ReminderStatus`, and `ResumeReminderOptions`;
 `ProcessCleanupResult`, `ProcessMetadata`, `ProcessRecord`, and

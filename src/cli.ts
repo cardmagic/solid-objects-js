@@ -128,12 +128,16 @@ export async function runCli(
         if (kind !== "effects" && kind !== "broadcasts") {
           throw new TypeError("dead-letter kind must be effects or broadcasts")
         }
-        if (actorType !== undefined || actorId !== undefined) {
-          throw new TypeError("dead-letters --kind does not accept --actor-type or --actor-id")
-        }
         const scope =
           kind === "effects" ? runtime.deadLetters.effects : runtime.deadLetters.broadcasts
-        writeJson(write, await scope.all({ authorizationContext: administrationContext }))
+        writeJson(
+          write,
+          await scope.all({
+            authorizationContext: administrationContext,
+            ...(actorType === undefined ? {} : { actorType }),
+            ...(actorId === undefined ? {} : { actorId }),
+          }),
+        )
         return 0
       }
       writeJson(
@@ -524,7 +528,7 @@ Commands:
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
   cleanup
   dead-letters [--actor-type TYPE] [--actor-id ID]
-  dead-letters --kind effects|broadcasts
+  dead-letters --kind effects|broadcasts [--actor-type TYPE] [--actor-id ID]
   retry-dead-letter ID [--kind effects|broadcasts]
   reminders [--actor-type TYPE] [--actor-id ID] [--status STATUS]
   resume-reminder ID [--run-at ISO_DATE]
