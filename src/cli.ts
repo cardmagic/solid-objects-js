@@ -260,6 +260,39 @@ export async function runCli(
     if (command === "reconciliation") {
       const view = reconciliationView(parsed.positionals[0])
       const viewArguments = parsed.positionals.slice(1)
+      if (view === "outcomes") {
+        assertOptions(parsed, { command })
+        if (viewArguments.length === 0) {
+          throw new TypeError("reconciliation outcomes requires at least one message ID")
+        }
+        writeJson(
+          write,
+          await runtime.reconciliation.outcomesFor({
+            authorizationContext: administrationContext,
+            messageIds: viewArguments,
+          }),
+        )
+        return 0
+      }
+      if (view === "instances") {
+        assertOptions(parsed, { command })
+        const [actorType, ...actorIds] = viewArguments
+        if (actorType === undefined) {
+          throw new TypeError("reconciliation instances requires an actor type")
+        }
+        if (actorIds.length === 0) {
+          throw new TypeError("reconciliation instances requires at least one actor ID")
+        }
+        writeJson(
+          write,
+          await runtime.reconciliation.instancesFor({
+            authorizationContext: administrationContext,
+            actorType,
+            actorIds,
+          }),
+        )
+        return 0
+      }
       const cursor = stringOption(parsed, "cursor")
       const limit = stringOption(parsed, "limit")
       if (view === "orphaned") {
@@ -425,9 +458,19 @@ function retentionTarget(value: string): RetentionTarget {
   throw new TypeError(`unknown retention target ${JSON.stringify(value)}`)
 }
 
-function reconciliationView(value: string | undefined): "active" | "quiet" | "orphaned" {
-  if (value === "active" || value === "quiet" || value === "orphaned") return value
-  throw new TypeError("reconciliation view must be active, quiet, or orphaned")
+function reconciliationView(
+  value: string | undefined,
+): "active" | "quiet" | "orphaned" | "outcomes" | "instances" {
+  if (
+    value === "active" ||
+    value === "quiet" ||
+    value === "orphaned" ||
+    value === "outcomes" ||
+    value === "instances"
+  ) {
+    return value
+  }
+  throw new TypeError("reconciliation view must be active, quiet, orphaned, outcomes, or instances")
 }
 
 function reminderStatus(value: string): "scheduled" | "paused" | "completed" {
@@ -492,6 +535,8 @@ Commands:
   reconciliation active [--actor-type TYPE] [--cursor CURSOR] [--limit N]
   reconciliation quiet --quiet-for-ms MS [--actor-type TYPE] [--cursor CURSOR] [--limit N]
   reconciliation orphaned ACTOR_TYPE [OWNER_ID ...] [--cursor CURSOR] [--limit N]
+  reconciliation outcomes MESSAGE_ID [MESSAGE_ID ...]
+  reconciliation instances ACTOR_TYPE ACTOR_ID [ACTOR_ID ...]
   prune messages|instances|processes [--execute]
 
 Options:
