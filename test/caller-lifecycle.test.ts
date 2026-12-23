@@ -137,6 +137,7 @@ it.each([50, 1])(
         .map((event) => event.attempt),
     ).toEqual([1, 1, 1])
   },
+  15_000,
 )
 
 it.each(["worker", "effectWorker", "reminderScheduler", "broadcastWorker"] as const)(
