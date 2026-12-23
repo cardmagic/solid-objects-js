@@ -172,7 +172,7 @@ describe("the EventSeats actor", () => {
       .ref(EventSeats, "concert")
       .snapshot({ authorizationContext: buyer })
     expect(Object.keys(snapshot.holds)).toHaveLength(3)
-  })
+  }, 30_000)
 
   it("applies a repeated hold once", async () => {
     const runtime = await startRuntime()

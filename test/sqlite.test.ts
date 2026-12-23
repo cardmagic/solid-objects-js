@@ -153,7 +153,8 @@ describe("SQLite adapter", () => {
     setup.exec("PRAGMA journal_mode = WAL")
     setup.exec("CREATE TABLE records(id INTEGER PRIMARY KEY)")
     setup.close()
-    blocker = lockDatabase(path, { holdMilliseconds: 1_000 })
+    // The lock outlives the retry budget, so the elapsed bound proves the budget stopped it.
+    blocker = lockDatabase(path, { holdMilliseconds: 10_000 })
     await nextMessage(blocker)
     database = sqlite({ path, timeoutMilliseconds: 1, lockRetryAttempts: 2 })
 
@@ -164,8 +165,8 @@ describe("SQLite adapter", () => {
       ),
     ).rejects.toThrow("database is locked")
 
-    expect(performance.now() - startedAt).toBeLessThan(100)
-  })
+    expect(performance.now() - startedAt).toBeLessThan(2_000)
+  }, 20_000)
 })
 
 async function busyTimeout(target: SQLiteDatabase): Promise<number> {

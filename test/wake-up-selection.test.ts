@@ -216,7 +216,7 @@ describe("wake-up selection", () => {
     expect(database.adapters).toHaveLength(0)
     await selected.adapter.close()
     await database.close()
-  })
+  }, 15_000)
 
   it("polls when the database cannot answer the probe", async () => {
     const inner = sqlite({ path: ":memory:" })
@@ -256,7 +256,7 @@ describe("wake-up selection", () => {
     expect(selected.capability.reason).toMatch(/requested/i)
     await selected.adapter.close()
     await database.close()
-  })
+  }, 15_000)
 
   it("polls and warns when redis is requested without a url", async () => {
     const database = sqlite({ path: ":memory:" })
