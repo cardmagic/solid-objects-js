@@ -166,6 +166,20 @@
   authorization context. `--limit` accepts 1 to 100 and defaults to 100. Write
   `--` before a flag-like argument, for example
   `solid-objects inspect Counter -- --shard`.
+- Add `solid-objects reconciliation active`, `quiet`, and `orphaned` to list
+  actor instances from the shell, matching `runtime.reconciliation`. `active`
+  takes `--actor-type TYPE`, `--cursor CURSOR`, and `--limit N` and prints the
+  active instance page as JSON. `quiet` also requires `--quiet-for-ms MS` and
+  lists instances with no pending work that have been quiet for at least that
+  long. `orphaned ACTOR_TYPE [OWNER_ID ...]` lists instances of that type whose
+  actor ID is not one of the owner IDs (omit the owner IDs to list every
+  instance of the type) and accepts `--cursor` and `--limit`. Each prints the
+  same page shape as the API, including `nextCursor` for paging. The commands
+  authorize with the `{ source: "cli" }` authorization context; an unknown view,
+  unexpected option, or missing actor type for `orphaned` fails with `TypeError`,
+  an invalid limit or missing `--quiet-for-ms` fails with the runtime `TypeError`,
+  and a refused caller fails with `Unauthorized`. They are listed in `--help`,
+  and every option also accepts the `--option=value` form.
 - Actor diagnostics on the SQL runtime now report claimed messages separately.
   `reference.diagnostics()`, `runtime.diagnostics()`, and `solid-objects inspect`
   return a `claimed` summary with `sampled`, `truncated`, and
