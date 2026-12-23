@@ -1,20 +1,31 @@
 import { execFile } from "node:child_process"
-import { fileURLToPath } from "node:url"
+import { fileURLToPath, pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
-import { proveTicketHoldExpiry } from "../examples/testing/ticket-hold-expiry.js"
 
 const run = promisify(execFile)
 const examplePath = fileURLToPath(
   new URL("../examples/testing/ticket-hold-expiry.ts", import.meta.url),
 )
+// Load the example through a runtime path so tsconfig.json does not pull it into
+// its program, where package imports would resolve to the unbuilt dist declarations.
+const exampleModulePath: string = fileURLToPath(
+  new URL("../examples/testing/ticket-hold-expiry.js", import.meta.url),
+)
+const sourceHooksPath = fileURLToPath(
+  new URL("./support/register-source-hooks.mjs", import.meta.url),
+)
 const nodeArguments = [
   "--experimental-transform-types",
   "--disable-warning=ExperimentalWarning",
   "--import",
-  fileURLToPath(new URL("./support/register-source-hooks.mjs", import.meta.url)),
+  sourceHooksPath,
   examplePath,
 ]
+
+interface TicketHoldExpiryModule {
+  proveTicketHoldExpiry: () => Promise<unknown>
+}
 
 const expectedSummary = {
   firstHold: { held: true, available: 0 },
@@ -32,9 +43,28 @@ const expectedSummary = {
 
 describe("testing ticket hold expiry example", () => {
   it("proves a ticket hold expires without sleeps", { timeout: 30_000 }, async () => {
-    const summary = await proveTicketHoldExpiry()
+    const example = (await import(exampleModulePath)) as TicketHoldExpiryModule
+    const summary = await example.proveTicketHoldExpiry()
 
     expect(summary).toEqual(expectedSummary)
+  })
+
+  it("runs nothing when imported", { timeout: 30_000 }, async () => {
+    const { stdout } = await run(
+      process.execPath,
+      [
+        "--experimental-transform-types",
+        "--disable-warning=ExperimentalWarning",
+        "--import",
+        sourceHooksPath,
+        "--input-type=module",
+        "--eval",
+        `await import(${JSON.stringify(pathToFileURL(examplePath).href)})`,
+      ],
+      { timeout: 25_000 },
+    )
+
+    expect(stdout).toBe("")
   })
 
   it("prints the summary as JSON when run as a script", { timeout: 30_000 }, async () => {
