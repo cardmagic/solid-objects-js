@@ -2,6 +2,7 @@ import "../platform/node.js"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import type { AdministrationEvent } from "../administration-events.js"
 import { Unauthorized, SolidObjectsError } from "../errors.js"
+import type { RedriveStatus, RedriveTask } from "../redrive.js"
 import {
   DASHBOARD_CHARTS_JAVASCRIPT,
   DASHBOARD_JAVASCRIPT,
@@ -64,6 +65,7 @@ const DEFAULT_TABS: readonly DashboardTab[] = [
   { label: "Dead letters", path: "/dead-letters" },
   { label: "Processes", path: "/processes" },
   { label: "Audit events", path: "/audit-events" },
+  { label: "Redrives", path: "/redrives" },
 ]
 
 interface MatchedRoute {
@@ -453,6 +455,12 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         policy: policy("index", "administration_events"),
         handle: async (context) => this.auditEventsPage(internalContext(context)),
       }),
+      route({
+        method: "GET",
+        path: "/redrives",
+        policy: policy("index", "redrives"),
+        handle: async (context) => this.redrivesPage(internalContext(context)),
+      }),
     ]
   }
 
@@ -504,6 +512,24 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     return error === undefined
       ? { title: "Audit events", content }
       : { title: "Audit events", status: 422, content }
+  }
+
+  private async redrivesPage(context: InternalDashboardRouteContext): Promise<DashboardPage> {
+    const search = new URL(context.request.url).searchParams
+    const submitted = nonEmpty(search.get("status"))
+    const status = redriveStatus(submitted)
+    const invalid = submitted !== undefined && status === undefined
+    const tasks = invalid
+      ? []
+      : await this.options.runtime.redrives.all({
+          authorizationContext: context.requestContext.authorizationContext,
+          ...(status === undefined ? {} : { status }),
+        })
+    const filters = redrivesFilter(context.path("/redrives"), search)
+    const table = redrivesTable(tasks)
+    if (!invalid) return { title: "Redrives", content: `${filters}${table}` }
+    const error = `<div class="flash-error" role="alert">${escapeHtml("TypeError: redrive status must be running, completed, or cancelled")}</div>`
+    return { title: "Redrives", status: 422, content: `${error}${filters}${table}` }
   }
 
   private async statusPage(options: {
@@ -720,6 +746,33 @@ function auditEventsTable(events: readonly AdministrationEvent[]): string {
 
 function truncate(value: string): string {
   return value.length > 2_000 ? `${value.slice(0, 2_000)}…` : value
+}
+
+function redriveStatus(value: string | undefined): RedriveStatus | undefined {
+  if (value === "running" || value === "completed" || value === "cancelled") return value
+  return undefined
+}
+
+function redrivesFilter(path: string, search: URLSearchParams): string {
+  const status = search.get("status") ?? ""
+  return `<form class="filters" method="get" action="${escapeHtml(path)}"><input name="status" placeholder="Status" value="${escapeHtml(status)}"><button type="submit">Filter</button></form>`
+}
+
+function redrivesTable(tasks: readonly RedriveTask[]): string {
+  if (tasks.length === 0) return '<p class="empty">No records</p>'
+  const rows = tasks
+    .map((task) => {
+      const filters = `<pre class="payload">${escapeHtml(truncate(JSON.stringify(task.filters, null, 2)))}</pre>`
+      const finished = task.finishedAt === null ? "—" : isoTime(task.finishedAt)
+      return `<tr><td>${escapeHtml(task.id)}</td><td>${escapeHtml(task.kind)}</td><td>${escapeHtml(task.status)}</td><td>${escapeHtml(task.moved)}</td><td>${escapeHtml(task.remaining)}</td><td>${filters}</td><td>${isoTime(task.startedAt)}</td><td>${finished}</td></tr>`
+    })
+    .join("")
+  return `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Kind</th><th>Status</th><th>Moved</th><th>Remaining</th><th>Filters</th><th>Started</th><th>Finished</th></tr></thead><tbody>${rows}</tbody></table></div>`
+}
+
+function isoTime(value: Date): string {
+  const iso = value.toISOString()
+  return `<time datetime="${escapeHtml(iso)}">${escapeHtml(iso)}</time>`
 }
 
 function nonEmpty(value: string | null): string | undefined {
