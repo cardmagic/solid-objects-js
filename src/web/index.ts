@@ -1,5 +1,6 @@
 import "../platform/node.js"
 import { randomBytes, timingSafeEqual } from "node:crypto"
+import type { AdministrationEvent } from "../administration-events.js"
 import { Unauthorized, SolidObjectsError } from "../errors.js"
 import {
   DASHBOARD_CHARTS_JAVASCRIPT,
@@ -62,6 +63,7 @@ const DEFAULT_TABS: readonly DashboardTab[] = [
   { label: "Broadcasts", path: "/broadcasts" },
   { label: "Dead letters", path: "/dead-letters" },
   { label: "Processes", path: "/processes" },
+  { label: "Audit events", path: "/audit-events" },
 ]
 
 interface MatchedRoute {
@@ -445,6 +447,12 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
             columns: DASHBOARD_COLUMNS.processes,
           }),
       }),
+      route({
+        method: "GET",
+        path: "/audit-events",
+        policy: policy("index", "administration_events"),
+        handle: async (context) => this.auditEventsPage(internalContext(context)),
+      }),
     ]
   }
 
@@ -468,6 +476,34 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       status: 422,
       content: `<div class="flash-error" role="alert">${escapeHtml(error)}</div>${page.content}`,
     }
+  }
+
+  private async auditEventsPage(context: InternalDashboardRouteContext): Promise<DashboardPage> {
+    const search = new URL(context.request.url).searchParams
+    const action = nonEmpty(search.get("action"))
+    const kind = nonEmpty(search.get("kind"))
+    const subjectId = nonEmpty(search.get("subject_id"))
+    const rawLimit = nonEmpty(search.get("limit"))
+    let events: readonly AdministrationEvent[] = []
+    let error: string | undefined
+    try {
+      events = await this.options.runtime.administrationEvents.all({
+        authorizationContext: context.requestContext.authorizationContext,
+        ...(action === undefined ? {} : { action }),
+        ...(kind === undefined ? {} : { kind }),
+        ...(subjectId === undefined ? {} : { subjectId }),
+        ...(rawLimit === undefined ? {} : { limit: Number(rawLimit) }),
+      })
+    } catch (caught) {
+      if (!(caught instanceof RangeError)) throw caught
+      error = `${caught.name}: ${caught.message}`
+    }
+    const table = auditEventsTable(events)
+    const filters = auditEventsFilter(context.path("/audit-events"), search)
+    const content = `${error === undefined ? "" : `<div class="flash-error" role="alert">${escapeHtml(error)}</div>`}${filters}${table}`
+    return error === undefined
+      ? { title: "Audit events", content }
+      : { title: "Audit events", status: 422, content }
   }
 
   private async statusPage(options: {
@@ -659,6 +695,35 @@ function dashboardAccess(value: DashboardAccess | undefined): DashboardAccess {
   if (value === undefined) return "authorized"
   if (["authorized", "authorized-read-only", "public-read-only"].includes(value)) return value
   throw new TypeError(`unsupported dashboard access mode ${String(value)}`)
+}
+
+function auditEventsFilter(path: string, search: URLSearchParams): string {
+  const field = (name: string, placeholder: string) =>
+    `<input name="${name}" placeholder="${placeholder}" value="${escapeHtml(search.get(name) ?? "")}">`
+  return `<form class="filters" method="get" action="${escapeHtml(path)}">${field("action", "Action")}${field("kind", "Kind")}${field("subject_id", "Subject ID")}${field("limit", "Limit")}<button type="submit">Filter</button></form>`
+}
+
+function auditEventsTable(events: readonly AdministrationEvent[]): string {
+  if (events.length === 0) return '<p class="empty">No records</p>'
+  const rows = events
+    .map((event) => {
+      const occurredAt = event.occurredAt.toISOString()
+      const filters =
+        event.filters === null
+          ? "<p>—</p>"
+          : `<pre class="payload">${escapeHtml(truncate(JSON.stringify(event.filters, null, 2)))}</pre>`
+      return `<tr><td><time datetime="${escapeHtml(occurredAt)}">${escapeHtml(occurredAt)}</time></td><td>${escapeHtml(event.action)}</td><td>${escapeHtml(event.kind)}</td><td>${escapeHtml(event.subjectId ?? "")}</td><td>${escapeHtml(event.actor ?? "")}</td><td>${filters}</td></tr>`
+    })
+    .join("")
+  return `<div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Kind</th><th>Subject</th><th>Actor</th><th>Filters</th></tr></thead><tbody>${rows}</tbody></table></div>`
+}
+
+function truncate(value: string): string {
+  return value.length > 2_000 ? `${value.slice(0, 2_000)}…` : value
+}
+
+function nonEmpty(value: string | null): string | undefined {
+  return value === null || value === "" ? undefined : value
 }
 
 function pageOptions(search: URLSearchParams): {

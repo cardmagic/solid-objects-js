@@ -246,6 +246,18 @@
   dashboard Resume action share the row, written in the same transaction as the
   move back to `scheduled`; a repeated resume, a refused caller, an unknown or
   completed reminder, or an invalid `runAt` writes nothing.
+- Add a read-only Audit events page to the operator dashboard. The navigation
+  now includes an Audit events tab, and `/audit-events` lists the same
+  newest-first rows as `runtime.administrationEvents.all()` with Time, Action,
+  Kind, Subject, Actor, and Filters columns. A GET form filters by `action`,
+  `kind`, `subject_id`, and `limit` and keeps the submitted values. The route
+  declares `action: "index"` on `administration_events`, and the runtime list
+  requires `action: "inspect"` on the same resource with the request's
+  authorization context. A `limit` that is not an integer from 1 to 1000 renders
+  the page with status 422 and the runtime `RangeError` message. Authorized
+  read-only dashboards serve the page. In `public-read-only` mode the route
+  check is skipped, but the runtime list authorization still runs, so a policy
+  that denies administration checks returns 403.
 - Add a repository-root Agent Skill at `skills/solid-objects/SKILL.md` and
   Claude Code plugin manifests at `.claude-plugin/plugin.json` and
   `.claude-plugin/marketplace.json`. The skill covers when Solid Objects fits,
