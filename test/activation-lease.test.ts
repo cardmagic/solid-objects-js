@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { Actor } from "../src/actor.js"
 import type { InstrumentationEvent } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
-import type { Database, DatabaseConnection } from "../src/database/types.js"
+import type { Database } from "../src/database/types.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
+import { controlledDatabaseClock } from "./support/fenced-commit.js"
 
 class LeaseCounter extends Actor {
   static override readonly actorType = "LeaseCounter"
@@ -64,22 +65,7 @@ function withControlledClock(database: Database): Database {
   elapsedMilliseconds = 0
   const startedAt = Date.now()
   vi.spyOn(performance, "now").mockImplementation(() => elapsedMilliseconds!)
-  const clockedConnection = (connection: DatabaseConnection): DatabaseConnection => ({
-    run: connection.run.bind(connection),
-    get: connection.get.bind(connection),
-    all: connection.all.bind(connection),
-    nowMilliseconds: async () => startedAt + elapsedMilliseconds!,
-  })
-  return {
-    family: database.family,
-    schemaIdentity: database.schemaIdentity,
-    transactionActive: () => database.transactionActive?.() ?? false,
-    connection: (callback) =>
-      database.connection((connection) => callback(clockedConnection(connection))),
-    transaction: (callback, options) =>
-      database.transaction((connection) => callback(clockedConnection(connection)), options),
-    close: () => database.close(),
-  }
+  return controlledDatabaseClock(database, () => startedAt + elapsedMilliseconds!).database
 }
 
 function blockFor(milliseconds: number): void {

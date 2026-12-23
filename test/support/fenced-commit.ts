@@ -12,16 +12,20 @@ export function delay(milliseconds: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, milliseconds))
 }
 
-export function controlledDatabaseClock(database: Database): {
+export function controlledDatabaseClock(
+  database: Database,
+  currentTime?: () => number,
+): {
   database: Database
   advanceMilliseconds(milliseconds: number): void
 } {
   let now = Date.now()
+  const readNow = currentTime ?? (() => now)
   const clockedConnection = (connection: DatabaseConnection): DatabaseConnection => ({
     run: connection.run.bind(connection),
     get: connection.get.bind(connection),
     all: connection.all.bind(connection),
-    nowMilliseconds: async () => now,
+    nowMilliseconds: async () => readNow(),
   })
   return {
     advanceMilliseconds: (milliseconds) => {

@@ -5,7 +5,8 @@ import { StateMigrationError } from "../src/errors.js"
 import type { JsonObject } from "../src/types.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 import { sqlite } from "../src/database/sqlite.js"
-import type { Database, DatabaseConnection } from "../src/database/types.js"
+import { controlledDatabaseClock } from "./support/fenced-commit.js"
+import { useControlledClock } from "./support/fake-clock.js"
 import { expectPortableEvents } from "./support/portable-telemetry.js"
 
 class LifecycleCounter extends Actor {
@@ -799,7 +800,9 @@ function configuredRuntime(
 ): SolidObjectsRuntime {
   const database = sqlite({ path: ":memory:" })
   return configure({
-    database: options.controlledClock ? clockedDatabase(database) : database,
+    database: options.controlledClock
+      ? controlledDatabaseClock(database, () => Date.now()).database
+      : database,
     authorizeMessage: () => true,
     authorizeQuery: () => true,
     authorizeDestroy: () => true,
@@ -808,31 +811,6 @@ function configuredRuntime(
     maxAttempts: 3,
     ...overrides,
   })
-}
-
-function useControlledClock(): void {
-  vi.useFakeTimers({
-    toFake: ["setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "performance", "Date"],
-  })
-}
-
-function clockedDatabase(database: Database): Database {
-  const clockedConnection = (connection: DatabaseConnection): DatabaseConnection => ({
-    run: connection.run.bind(connection),
-    get: connection.get.bind(connection),
-    all: connection.all.bind(connection),
-    nowMilliseconds: async () => Date.now(),
-  })
-  return {
-    family: database.family,
-    schemaIdentity: database.schemaIdentity,
-    transactionActive: () => database.transactionActive?.() ?? false,
-    connection: (callback) =>
-      database.connection((connection) => callback(clockedConnection(connection))),
-    transaction: (callback, options) =>
-      database.transaction((connection) => callback(clockedConnection(connection)), options),
-    close: () => database.close(),
-  }
 }
 
 async function advanceUntil<Value>(

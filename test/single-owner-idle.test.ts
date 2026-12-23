@@ -3,6 +3,7 @@ import { Actor } from "../src/actor.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { createRuntime, type SolidObjectsRuntime } from "../src/runtime.js"
 import { CountingDatabase } from "./support/counting-database.js"
+import { useControlledClock } from "./support/fake-clock.js"
 
 class Counter extends Actor {
   static override readonly actorType = "SingleOwnerIdleCounter"
@@ -25,12 +26,6 @@ afterEach(async () => {
   await runtime?.close()
   runtime = undefined
 })
-
-function useControlledClock(): void {
-  vi.useFakeTimers({
-    toFake: ["setTimeout", "clearTimeout", "setImmediate", "clearImmediate", "performance", "Date"],
-  })
-}
 
 async function startRuntime(options: { singleOwner: boolean }): Promise<CountingDatabase> {
   const database = new CountingDatabase(sqlite({ path: ":memory:" }))
