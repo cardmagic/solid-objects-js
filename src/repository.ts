@@ -1385,6 +1385,42 @@ export class Repository {
     )
   }
 
+  async setInstancePaused(options: {
+    actorType: string
+    actorId: string
+    paused: boolean
+    audit?: (connection: DatabaseConnection, instance: InstanceRow) => Promise<void>
+  }): Promise<{ instance: InstanceRow; changed: boolean }> {
+    const paused = options.paused ? 1 : 0
+    return this.settings.database.transaction(
+      async (connection) => {
+        const instance = await this.findInstance({
+          connection,
+          actorType: options.actorType,
+          actorId: options.actorId,
+        })
+        if (!instance) throw new Error(`unknown instance ${options.actorType} ${options.actorId}`)
+        if (Number(instance.paused) === paused) return { instance, changed: false }
+        const updated = await connection.run(
+          `UPDATE ${this.table("instances")}
+           SET paused = ?, updated_at_ms = ?
+           WHERE id = ? AND paused = ?`,
+          [paused, await connection.nowMilliseconds(), instance.id, 1 - paused],
+        )
+        const current = await this.findInstance({
+          connection,
+          actorType: options.actorType,
+          actorId: options.actorId,
+        })
+        if (!current) throw new Error(`unknown instance ${options.actorType} ${options.actorId}`)
+        if (updated.changes !== 1) return { instance: current, changed: false }
+        await options.audit?.(connection, current)
+        return { instance: current, changed: true }
+      },
+      { isolationLevel: "read_committed" },
+    )
+  }
+
   async activeInstances(options: {
     actorType?: string
     cursor?: string

@@ -19,6 +19,8 @@ const COMMANDS = new Set([
   "status",
   "inspect",
   "cleanup",
+  "pause-instance",
+  "resume-instance",
   "dead-letters",
   "retry-dead-letter",
   "reminders",
@@ -116,6 +118,27 @@ export async function runCli(
         write,
         await runtime.processes.cleanup({ authorizationContext: administrationContext }),
       )
+      return 0
+    }
+    if (command === "pause-instance" || command === "resume-instance") {
+      assertOptions(parsed, { command })
+      const [actorType, actorId, ...extra] = parsed.positionals
+      if (!actorType || !actorId || extra.length > 0) {
+        throw new TypeError(`${command} requires exactly two arguments`)
+      }
+      const result =
+        command === "pause-instance"
+          ? await runtime.administration.pause({
+              actorType,
+              actorId,
+              authorizationContext: administrationContext,
+            })
+          : await runtime.administration.resume({
+              actorType,
+              actorId,
+              authorizationContext: administrationContext,
+            })
+      writeJson(write, result)
       return 0
     }
     if (command === "dead-letters") {
@@ -527,6 +550,8 @@ Commands:
   status
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
   cleanup
+  pause-instance ACTOR_TYPE ACTOR_ID
+  resume-instance ACTOR_TYPE ACTOR_ID
   dead-letters [--actor-type TYPE] [--actor-id ID]
   dead-letters --kind effects|broadcasts [--actor-type TYPE] [--actor-id ID]
   retry-dead-letter ID [--kind effects|broadcasts]

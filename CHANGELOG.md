@@ -107,6 +107,23 @@
   `2026-01-01T00:00:00.000+02:00` still work. A caller that passed a non-ISO
   value or a date-time without a timezone must pass an ISO 8601 date or a
   date-time with `Z` or a numeric offset.
+- Add `runtime.administration.pause({ actorType, actorId, authorizationContext })`
+  and `.resume(...)`, plus `solid-objects pause-instance ACTOR_TYPE ACTOR_ID` and
+  `resume-instance`, to pause or resume an actor instance from the runtime API
+  or the shell. Both methods authorize with action `pause` or `resume` on
+  resource `instances` with `resourceId` set to the JSON pair
+  `[actorType, actorId]`, find the instance by actor type and id, and return
+  `{ actorType, actorId, paused, changed }`; an unknown instance throws an
+  `Error` naming both. A pause sets `paused` to 1 and a resume sets it to 0,
+  bumping `updated_at_ms`, and each change writes one `instance.pause` or
+  `instance.resume` row to `solid_objects_administration_events` in the same
+  transaction with the instance id as subject and the operator identity from
+  `administrationIdentity`. Repeating the call is a no-op with `changed: false`
+  and no audit row, and a refused caller throws `Unauthorized` without a write.
+  After a resume that changed the row, the runtime wakes the `actors` role so
+  queued messages for the resumed actor can run. The CLI prints the returned
+  object as JSON with the `{ source: "cli" }` authorization context and lists
+  both commands in `--help`.
 - Add `runtime.administrationEvents.all()` to read the `administration_events`
   audit trail through the public API. The list is newest first and frozen,
   accepts optional `action`, `kind`, `subjectId`, and `limit` filters (`limit`
