@@ -102,6 +102,8 @@ route reads a record, so a denied caller cannot probe identifiers.
 | Mailbox/message detail                     | `index` / `show`           | `messages`                    |
 | Reminder, effect, broadcast, process lists | `index`                    | corresponding plural resource |
 | Reminder resume                            | `resume`                   | `reminders`                   |
+| Effect retry                               | `retry`                    | `effects`                     |
+| Broadcast retry                            | `retry`                    | `broadcasts`                  |
 | Dead-letter list/detail/retry              | `index` / `show` / `retry` | `dead_letters`                |
 
 The policy receives the route ID as `resourceId` when one exists and receives
@@ -144,10 +146,19 @@ refuses a retry because the `authorizeAdministration` policy denies it, the
 request receives 403 Forbidden; any other refusal renders the detail page with
 status 422.
 
-Dead effects and broadcasts have the same API, which the dashboard does not yet
-surface. `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts` read
-and retry their own kind, and `redrive` moves a whole scope as a durable task.
-See [Operations](operations.md) for both.
+Dead effects and broadcasts have the same API: `runtime.deadLetters.effects`
+and `runtime.deadLetters.broadcasts` read and retry their own kind, and
+`redrive` moves a whole scope as a durable task. See [Operations](operations.md)
+for both. The `/effects` and `/broadcasts` pages show an Actions column with a
+Retry POST form on `dead` rows in the default `authorized` mode. The column is
+hidden in `authorized-read-only` and `public-read-only` modes, where every POST
+answers 405. `POST /effects/:id/retry` authorizes action `retry` on resource
+`effects`, and `POST /broadcasts/:id/retry` authorizes action `retry` on
+resource `broadcasts`. The runtime retry still authorizes its own scope
+resource, `effect_dead_letters` or `broadcast_dead_letters`. A successful retry
+redirects 303 to the list and keeps the current query string. `Unauthorized`
+answers 403, `UnknownDeadRow` answers 404, any other `SolidObjectsError` renders
+the list with status 422 and the error text, and any other error answers 500.
 
 Every retry and every redrive transition writes one row to
 `solid_objects_administration_events`, holding the action, the kind, the
