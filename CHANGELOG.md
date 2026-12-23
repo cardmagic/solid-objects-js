@@ -301,6 +301,14 @@
   request's authorization context before redirecting back to the list. Read-only
   dashboards hide the form and refuse the POST. If the runtime refuses the
   resume, the reminders list renders again with status 422 and the error.
+- Filter the operator dashboard Reminders page by actor type and actor ID.
+  `/reminders` now shows Actor and Actor ID columns and a GET form with Actor
+  type and Actor ID inputs next to the status select, matching
+  `solid-objects reminders --actor-type/--actor-id`: the exact actor filters
+  combine with status, keep their filled-in values, and carry through pagination
+  links and the Resume form so a resumed reminder redirects back to the same
+  filtered list. The count reflects the filters, and read-only dashboards show
+  the same filters and columns. The Effects and Broadcasts pages are unchanged.
 - Resuming a paused reminder now writes one `reminder.resume` row to
   `solid_objects_administration_events` on the SQL runtime, with the reminder id
   as the subject and the operator identity from `administrationIdentity`.

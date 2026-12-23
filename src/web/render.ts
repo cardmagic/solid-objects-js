@@ -26,6 +26,12 @@ interface RecordsPageOptions {
   readonly status?: string | null
   readonly statuses?: readonly string[]
   readonly extraQuery?: Readonly<Record<string, string | null | undefined>>
+  /** Extra inputs rendered after the status select inside the GET filter form. */
+  readonly filterInputs?: readonly {
+    readonly name: string
+    readonly placeholder: string
+    readonly value: string
+  }[]
   /** List route used for the filter form and pagination links when the list renders outside its GET route. */
   readonly path?: string
 }
@@ -103,8 +109,14 @@ export class DashboardView {
   recordsPage(options: RecordsPageOptions): string {
     const action =
       options.path === undefined ? "" : ` action="${escapeHtml(this.path(options.path))}"`
+    const inputs = (options.filterInputs ?? [])
+      .map(
+        (input) =>
+          `<input name="${escapeHtml(input.name)}" placeholder="${escapeHtml(input.placeholder)}" value="${escapeHtml(input.value)}">`,
+      )
+      .join("")
     const filter = options.statuses
-      ? `<form class="filters" method="get"${action}><select name="status"><option value="">All statuses</option>${options.statuses.map((status) => `<option value="${escapeHtml(status)}"${options.status === status ? " selected" : ""}>${escapeHtml(status)}</option>`).join("")}</select><button type="submit">Filter</button></form>`
+      ? `<form class="filters" method="get"${action}><select name="status"><option value="">All statuses</option>${options.statuses.map((status) => `<option value="${escapeHtml(status)}"${options.status === status ? " selected" : ""}>${escapeHtml(status)}</option>`).join("")}</select>${inputs}<button type="submit">Filter</button></form>`
       : ""
     return `${filter}${this.table(options.page.records, options.columns)}${this.pagination({
       page: options.page,
@@ -381,6 +393,17 @@ function reminderColumns(): readonly Column[] {
   ]
 }
 
+function reminderListColumns(): readonly Column[] {
+  return [
+    { key: "operation", label: "Operation" },
+    { key: "actor_type", label: "Actor" },
+    { key: "actor_id", label: "Actor ID" },
+    { key: "status", label: "Status", kind: "status" },
+    { key: "run_at_ms", label: "Run at", kind: "date" },
+    { key: "occurrence", label: "Occurrence" },
+  ]
+}
+
 function reminderActionsColumn(): Column {
   return { key: "id", label: "Actions", kind: "resume" }
 }
@@ -433,7 +456,7 @@ function processColumns(): readonly Column[] {
 
 export const DASHBOARD_COLUMNS = Object.freeze({
   messages: messageColumns(),
-  reminders: [...reminderColumns(), reminderActionsColumn()],
+  reminders: [...reminderListColumns(), reminderActionsColumn()],
   effects: [...effectColumns(), effectActionsColumn()],
   broadcasts: [...broadcastColumns(), broadcastActionsColumn()],
   deadLetters: deadLetterColumns(),

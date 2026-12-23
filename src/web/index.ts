@@ -498,6 +498,7 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         (column) => !this.readOnly() || column.kind !== "resume",
       ),
       path: "/reminders",
+      actorFilters: true,
       ...(error === undefined ? {} : { error }),
     })
   }
@@ -665,12 +666,15 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     load(search: URLSearchParams): ReturnType<DashboardStore["effects"]>
     columns: readonly (typeof DASHBOARD_COLUMNS.effects)[number][]
     path?: string
+    actorFilters?: boolean
     error?: string
   }): Promise<DashboardPage> {
     const search = new URL(options.context.request.url).searchParams
     const status = options.statuses.includes(search.get("status") ?? "")
       ? search.get("status")
       : null
+    const actorType = search.get("actor_type")
+    const actorId = search.get("actor_id")
     const page = await options.load(search)
     const view = options.context.view
     const content = view.recordsPage({
@@ -679,6 +683,15 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       columns: options.columns,
       status,
       statuses: options.statuses,
+      ...(options.actorFilters
+        ? {
+            filterInputs: [
+              { name: "actor_type", placeholder: "Actor type", value: actorType ?? "" },
+              { name: "actor_id", placeholder: "Actor ID", value: actorId ?? "" },
+            ],
+            extraQuery: { status, actor_type: actorType, actor_id: actorId },
+          }
+        : {}),
       ...(options.path === undefined ? {} : { path: options.path }),
     })
     if (options.error === undefined) return { title: options.title, content }

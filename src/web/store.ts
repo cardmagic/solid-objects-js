@@ -174,12 +174,32 @@ export class DashboardStore {
   }
 
   reminders(options: PageOptions): Promise<DashboardPageResult> {
-    return this.statusPage({
-      table: "reminders",
-      statuses: REMINDER_STATUSES,
-      order: "run_at_ms ASC, id ASC",
+    const status = REMINDER_STATUSES.find((candidate) => candidate === options.status)
+    const conditions: string[] = []
+    const parameters: unknown[] = []
+    if (status) {
+      conditions.push("reminders.status = ?")
+      parameters.push(status)
+    }
+    if (options.actorType) {
+      conditions.push("instances.actor_type = ?")
+      parameters.push(options.actorType)
+    }
+    if (options.actorId) {
+      conditions.push("instances.actor_id = ?")
+      parameters.push(options.actorId)
+    }
+    return this.page(
+      {
+        from: `${this.table("reminders")} reminders
+          INNER JOIN ${this.table("instances")} instances ON instances.id = reminders.instance_id`,
+        select: "reminders.*, instances.actor_type, instances.actor_id",
+        ...(conditions.length === 0 ? {} : { where: conditions.join(" AND ") }),
+        parameters,
+        order: "reminders.run_at_ms ASC, reminders.id ASC",
+      },
       options,
-    })
+    )
   }
 
   effects(options: PageOptions): Promise<DashboardPageResult> {
