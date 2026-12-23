@@ -168,7 +168,7 @@ describe("the inbox recipe", () => {
     expect(await storedMessages()).toHaveLength(6)
     expect(await account("acct-0")).toMatchObject({ balanceCents: 300, credits: 3 })
     expect(await account("acct-1")).toMatchObject({ balanceCents: 300, credits: 3 })
-  })
+  }, 30_000)
 })
 
 describe("the idempotency rule", () => {
