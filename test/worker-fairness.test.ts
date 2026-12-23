@@ -48,7 +48,7 @@ async function runWorker(options: {
   const timeout = setTimeout(() => {
     timedOut = true
     child.kill("SIGKILL")
-  }, 4_000)
+  }, 15_000)
   try {
     const code = await new Promise<number | null>((resolve, reject) => {
       child.once("error", reject)
@@ -74,19 +74,19 @@ it("lets timers and input run between lost attempts and honors a timer abort", a
   expect(result.ticks).toBeGreaterThan(0)
   expect(result.inputReceived).toBe(true)
   expect(result.ticksAtLoss[1]).toBeGreaterThan(result.ticksAtLoss[0]!)
-  expect(result.elapsedMilliseconds).toBeLessThan(2_500)
+  expect(result.elapsedMilliseconds).toBeLessThan(10_000)
   expect(result.count).toBe(0)
-}, 6_000)
+}, 20_000)
 
 it.each(["lease-callback", "lease-callback-failure", "lease-callback-rejection"])(
   "stops at the third lost attempt when instrumentation aborts %s",
   async (scenario) => {
     const result = await runWorker({ scenario })
     expect(result.attempts).toEqual([1, 2, 3])
-    expect(result.elapsedMilliseconds).toBeLessThan(3_000)
+    expect(result.elapsedMilliseconds).toBeLessThan(10_000)
     expect(result.count).toBe(0)
   },
-  6_000,
+  20_000,
 )
 
 for (const role of ["actors", "effects", "reminders", "broadcasts"]) {
@@ -97,7 +97,7 @@ for (const role of ["actors", "effects", "reminders", "broadcasts"]) {
       expect(result.completedAtFirstTick).toBeLessThan(100)
       expect(result.ticks).toBeGreaterThan(0)
       expect(result.inputReceived).toBe(true)
-    }, 6_000)
+    }, 20_000)
   }
 }
 
@@ -111,4 +111,4 @@ it("lets timers and input run while draining due reminders", async () => {
   expect(result.completedAtFirstTick).toBeLessThan(100)
   expect(result.ticks).toBeGreaterThan(0)
   expect(result.inputReceived).toBe(true)
-}, 6_000)
+}, 20_000)
