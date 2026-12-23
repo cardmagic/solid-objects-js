@@ -147,12 +147,22 @@ export async function runCli(
       return 0
     }
     if (command === "retry-dead-letter") {
-      assertOptions(parsed, { command })
+      assertOptions(parsed, { command, options: ["kind"] })
       const id = requiredPositional(parsed, command)
-      const message = await runtime.deadLetters.retry(id, {
-        authorizationContext: administrationContext,
-      })
-      writeJson(write, { messageId: message.id, requestId: message.requestId })
+      const kind = stringOption(parsed, "kind")
+      if (kind === undefined) {
+        const message = await runtime.deadLetters.retry(id, {
+          authorizationContext: administrationContext,
+        })
+        writeJson(write, { messageId: message.id, requestId: message.requestId })
+        return 0
+      }
+      if (kind !== "effects" && kind !== "broadcasts") {
+        throw new TypeError("retry-dead-letter kind must be effects or broadcasts")
+      }
+      const scope =
+        kind === "effects" ? runtime.deadLetters.effects : runtime.deadLetters.broadcasts
+      writeJson(write, await scope.retry(id, { authorizationContext: administrationContext }))
       return 0
     }
     if (command === "reminders") {
@@ -472,7 +482,7 @@ Commands:
   cleanup
   dead-letters [--actor-type TYPE] [--actor-id ID]
   dead-letters --kind effects|broadcasts
-  retry-dead-letter ID
+  retry-dead-letter ID [--kind effects|broadcasts]
   reminders [--actor-type TYPE] [--actor-id ID] [--status STATUS]
   resume-reminder ID [--run-at ISO_DATE]
   redrives [--status STATUS]

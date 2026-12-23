@@ -303,7 +303,15 @@ describe("solid-objects start-redrive", () => {
     ).toBe(0)
     expect(output.join("")).toContain("dead-letters [--actor-type TYPE] [--actor-id ID]\n")
     expect(output.join("")).toContain("dead-letters --kind effects|broadcasts\n")
-    expect(output.join("")).not.toContain("[--kind effects|broadcasts]")
+    expect(
+      output
+        .join("")
+        .split("\n")
+        .filter((line) => line.includes("dead-letters ")),
+    ).toEqual([
+      "  dead-letters [--actor-type TYPE] [--actor-id ID]",
+      "  dead-letters --kind effects|broadcasts",
+    ])
     expect(output.join("")).toContain(
       "start-redrive effects|broadcasts [--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]",
     )
