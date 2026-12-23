@@ -4,8 +4,9 @@ import { afterEach, describe, expect, it, vi } from "vitest"
 import { Actor } from "../src/actor.js"
 import type { InstrumentationEvent } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
-import type { Database, DatabaseConnection } from "../src/database/types.js"
+import type { Database } from "../src/database/types.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
+import { controlledDatabaseClock } from "./support/fenced-commit.js"
 
 class LeaseCounter extends Actor {
   static override readonly actorType = "LeaseCounter"
@@ -33,10 +34,11 @@ afterEach(async () => {
   LeaseCounter.beforeCommit = () => {}
 })
 
-async function setup(): Promise<void> {
+async function setup(options: { controlledClock?: boolean } = {}): Promise<void> {
   const database = databaseFor(process.env.SOLID_OBJECTS_DATABASE_URL)
+  const controlledClock = options.controlledClock || database.family !== "sqlite"
   runtime = configure({
-    database: withControlledServerClock(database),
+    database: controlledClock ? withControlledClock(database) : database,
     tableNamePrefix: "lease_test_",
     authorizeMessage: () => true,
     authorizeQuery: () => true,
@@ -48,7 +50,7 @@ async function setup(): Promise<void> {
   runtime.register(LeaseCounter)
   await runtime.install()
   await runtime.repository.resetForTesting()
-  if (database.family !== "sqlite") {
+  if (controlledClock) {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] })
   }
 }
@@ -59,27 +61,11 @@ function databaseFor(connectionString: string | undefined): Database {
   return sqlite({ path: ":memory:" })
 }
 
-function withControlledServerClock(database: Database): Database {
-  if (database.family === "sqlite") return database
+function withControlledClock(database: Database): Database {
   elapsedMilliseconds = 0
   const startedAt = Date.now()
   vi.spyOn(performance, "now").mockImplementation(() => elapsedMilliseconds!)
-  const clockedConnection = (connection: DatabaseConnection): DatabaseConnection => ({
-    run: connection.run.bind(connection),
-    get: connection.get.bind(connection),
-    all: connection.all.bind(connection),
-    nowMilliseconds: async () => startedAt + elapsedMilliseconds!,
-  })
-  return {
-    family: database.family,
-    schemaIdentity: database.schemaIdentity,
-    transactionActive: () => database.transactionActive?.() ?? false,
-    connection: (callback) =>
-      database.connection((connection) => callback(clockedConnection(connection))),
-    transaction: (callback, options) =>
-      database.transaction((connection) => callback(clockedConnection(connection)), options),
-    close: () => database.close(),
-  }
+  return controlledDatabaseClock(database, () => startedAt + elapsedMilliseconds!).database
 }
 
 function blockFor(milliseconds: number): void {
@@ -108,7 +94,7 @@ async function storedLease(): Promise<{
 
 describe("activation lease recovery", () => {
   it("renews a kept activation across continuous short passes for five lease durations", async () => {
-    await setup()
+    await setup({ controlledClock: true })
     const worker = runtime.worker()
     const reference = LeaseCounter.ref("continuous")
     LeaseCounter.beforeCommit = () => blockFor(30)
@@ -139,7 +125,7 @@ describe("activation lease recovery", () => {
   }, 15_000)
 
   it("renews between short turns in a single pass without timer ticks", async () => {
-    await setup()
+    await setup({ controlledClock: true })
     const worker = runtime.worker()
     const messages = []
     for (let index = 0; index < 10; index += 1) {

@@ -5,6 +5,8 @@ import { StateMigrationError } from "../src/errors.js"
 import type { JsonObject } from "../src/types.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 import { sqlite } from "../src/database/sqlite.js"
+import { controlledDatabaseClock } from "./support/fenced-commit.js"
+import { useControlledClock } from "./support/fake-clock.js"
 import { expectPortableEvents } from "./support/portable-telemetry.js"
 
 class LifecycleCounter extends Actor {
@@ -126,6 +128,7 @@ class MigratingActor extends Actor {
 let runtime: SolidObjectsRuntime | undefined
 
 afterEach(async () => {
+  vi.useRealTimers()
   await runtime?.close()
   runtime = undefined
   FairActor.runs = []
@@ -493,13 +496,17 @@ describe("runtime lifecycle", () => {
   })
 
   it("renews the activation lease while a long message is running", async () => {
-    runtime = configuredRuntime({
-      leaseDurationMilliseconds: 30,
-      leaseRenewalIntervalMilliseconds: 5,
-    })
+    useControlledClock()
+    runtime = configuredRuntime(
+      {
+        leaseDurationMilliseconds: 30,
+        leaseRenewalIntervalMilliseconds: 5,
+      },
+      { controlledClock: true },
+    )
     await runtime.install()
 
-    expect(await LifecycleCounter.ref("slow").incrementSlowly()).toBe(1)
+    expect(await advanceUntil(LifecycleCounter.ref("slow").incrementSlowly(), 100)).toBe(1)
   })
 
   it("reuses a hydrated actor while its activation is idle", async () => {
@@ -606,21 +613,25 @@ describe("runtime lifecycle", () => {
   })
 
   it("renews an idle cached activation before its lease expires", async () => {
-    runtime = configuredRuntime({
-      leaseDurationMilliseconds: 40,
-      leaseRenewalIntervalMilliseconds: 10,
-      idleDeactivationTimeoutMilliseconds: 100,
-    })
+    useControlledClock()
+    runtime = configuredRuntime(
+      {
+        leaseDurationMilliseconds: 40,
+        leaseRenewalIntervalMilliseconds: 10,
+        idleDeactivationTimeoutMilliseconds: 100,
+      },
+      { controlledClock: true },
+    )
     runtime.register(CachedActor)
     await runtime.install()
     const worker = runtime.worker()
     const reference = CachedActor.ref("renewed")
     await reference.send.increment()
     expect(await worker.runOnce()).toBe(1)
-    await new Promise((resolve) => setTimeout(resolve, 20))
+    await vi.advanceTimersByTimeAsync(20)
 
     expect(await worker.runOnce()).toBe(0)
-    await new Promise((resolve) => setTimeout(resolve, 25))
+    await vi.advanceTimersByTimeAsync(25)
     const message = await reference.send.increment()
     expect(await worker.runOnce()).toBe(1)
 
@@ -629,21 +640,25 @@ describe("runtime lifecycle", () => {
   })
 
   it("wakes a polling worker in time to renew an idle activation", async () => {
-    runtime = configuredRuntime({
-      pollingIntervalMilliseconds: 1_000,
-      leaseDurationMilliseconds: 40,
-      leaseRenewalIntervalMilliseconds: 10,
-      idleDeactivationTimeoutMilliseconds: 100,
-    })
+    useControlledClock()
+    runtime = configuredRuntime(
+      {
+        pollingIntervalMilliseconds: 1_000,
+        leaseDurationMilliseconds: 40,
+        leaseRenewalIntervalMilliseconds: 10,
+        idleDeactivationTimeoutMilliseconds: 100,
+      },
+      { controlledClock: true },
+    )
     runtime.register(CachedActor)
     await runtime.install()
     const reference = CachedActor.ref("polling")
     const controller = new AbortController()
     const running = runtime.run(controller.signal)
 
-    expect(await reference.increment()).toEqual({ activation: 1, count: 1 })
-    await new Promise((resolve) => setTimeout(resolve, 55))
-    expect(await reference.increment()).toEqual({ activation: 1, count: 2 })
+    expect(await advanceUntil(reference.increment(), 1_000)).toEqual({ activation: 1, count: 1 })
+    await vi.advanceTimersByTimeAsync(55)
+    expect(await advanceUntil(reference.increment(), 1_000)).toEqual({ activation: 1, count: 2 })
 
     controller.abort()
     await running
@@ -781,9 +796,13 @@ describe("runtime lifecycle", () => {
 
 function configuredRuntime(
   overrides: Partial<SolidObjectsConfiguration> = {},
+  options: { controlledClock?: boolean } = {},
 ): SolidObjectsRuntime {
+  const database = sqlite({ path: ":memory:" })
   return configure({
-    database: sqlite({ path: ":memory:" }),
+    database: options.controlledClock
+      ? controlledDatabaseClock(database, () => Date.now()).database
+      : database,
     authorizeMessage: () => true,
     authorizeQuery: () => true,
     authorizeDestroy: () => true,
@@ -792,6 +811,33 @@ function configuredRuntime(
     maxAttempts: 3,
     ...overrides,
   })
+}
+
+async function advanceUntil<Value>(
+  promise: Promise<Value>,
+  maximumMilliseconds: number,
+): Promise<Value> {
+  let settled = false
+  let failed = false
+  let value: Value | undefined
+  let failure: unknown
+  void promise.then(
+    (result) => {
+      settled = true
+      value = result
+    },
+    (error: unknown) => {
+      settled = true
+      failed = true
+      failure = error
+    },
+  )
+  for (let elapsed = 0; elapsed < maximumMilliseconds && !settled; elapsed += 1) {
+    await vi.advanceTimersByTimeAsync(1)
+  }
+  if (!settled) throw new Error(`operation did not settle within ${maximumMilliseconds}ms`)
+  if (failed) throw failure
+  return value as Value
 }
 
 async function eventually(condition: () => boolean | Promise<boolean>): Promise<void> {
