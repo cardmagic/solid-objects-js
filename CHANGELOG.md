@@ -300,6 +300,22 @@
   and the runtime list requires `action: "inspect"` on the same resource with
   the request's authorization context. Authorized read-only dashboards serve
   the page, and the page has no start or cancel controls.
+- Add a read-only Reconciliation page to the operator dashboard. The navigation
+  now includes a Reconciliation tab, and `/reconciliation` lists the same rows as
+  `runtime.reconciliation.active()` with Instance, Actor type, Actor ID, State
+  version, Revision, Status, Created, and Updated columns; the actor type links
+  to the instance detail page. A GET form filters by `view` (`active` or
+  `quiet`, defaulting to `active`), `actor_type`, and `quiet_for_ms` and keeps
+  the submitted values; the quiet view calls
+  `runtime.reconciliation.withoutPendingWork()` with `quiet_for_ms` defaulting
+  to `0`. `limit` and `cursor` page through either view and the Next link keeps
+  the current filters. An unknown view renders the page with status 422 without
+  calling the runtime, and a limit or quiet time the runtime rejects renders the
+  page with status 422 and the runtime `TypeError` message. The route declares
+  `action: "index"` on `instances`; the runtime read requires `active` or
+  `withoutPendingWork` on `instances` with the request's authorization context,
+  and `Unauthorized` still returns 403. Authorized read-only dashboards serve
+  the page, and the page has no write controls.
 - Add a repository-root Agent Skill at `skills/solid-objects/SKILL.md` and
   Claude Code plugin manifests at `.claude-plugin/plugin.json` and
   `.claude-plugin/marketplace.json`. The skill covers when Solid Objects fits,

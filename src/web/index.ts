@@ -3,6 +3,7 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import type { AdministrationEvent } from "../administration-events.js"
 import { UnknownDeadRow } from "../dead-letter-scopes.js"
 import { Unauthorized, SolidObjectsError } from "../errors.js"
+import type { ReconciliationInstance, ReconciliationPage } from "../reconciliation.js"
 import type { RedriveStatus, RedriveTask } from "../redrive.js"
 import {
   DASHBOARD_CHARTS_JAVASCRIPT,
@@ -67,6 +68,7 @@ const DEFAULT_TABS: readonly DashboardTab[] = [
   { label: "Processes", path: "/processes" },
   { label: "Audit events", path: "/audit-events" },
   { label: "Redrives", path: "/redrives" },
+  { label: "Reconciliation", path: "/reconciliation" },
 ]
 
 interface MatchedRoute {
@@ -474,6 +476,12 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         policy: policy("index", "redrives"),
         handle: async (context) => this.redrivesPage(internalContext(context)),
       }),
+      route({
+        method: "GET",
+        path: "/reconciliation",
+        policy: policy("index", "instances"),
+        handle: async (context) => this.reconciliationPage(internalContext(context)),
+      }),
     ]
   }
 
@@ -592,6 +600,62 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     if (!invalid) return { title: "Redrives", content: `${filters}${table}` }
     const error = `<div class="flash-error" role="alert">${escapeHtml("TypeError: redrive status must be running, completed, or cancelled")}</div>`
     return { title: "Redrives", status: 422, content: `${error}${filters}${table}` }
+  }
+
+  private async reconciliationPage(context: InternalDashboardRouteContext): Promise<DashboardPage> {
+    const search = new URL(context.request.url).searchParams
+    const submittedView = nonEmpty(search.get("view"))
+    const view = submittedView ?? "active"
+    const filters = reconciliationFilter(context.path("/reconciliation"), search)
+    if (view !== "active" && view !== "quiet") {
+      const error = `<div class="flash-error" role="alert">${escapeHtml("TypeError: reconciliation view must be active or quiet")}</div>`
+      return {
+        title: "Reconciliation",
+        status: 422,
+        content: `${error}${filters}${reconciliationTable({ instances: [], path: context.path })}`,
+      }
+    }
+    const actorType = nonEmpty(search.get("actor_type"))
+    const cursor = nonEmpty(search.get("cursor"))
+    const rawLimit = nonEmpty(search.get("limit"))
+    const rawQuietForMilliseconds = nonEmpty(search.get("quiet_for_ms"))
+    const options = {
+      authorizationContext: context.requestContext.authorizationContext,
+      ...(actorType === undefined ? {} : { actorType }),
+      ...(cursor === undefined ? {} : { cursor }),
+      ...(rawLimit === undefined ? {} : { limit: Number(rawLimit) }),
+    }
+    let page: ReconciliationPage
+    let error: string | undefined
+    try {
+      page =
+        view === "quiet"
+          ? await this.options.runtime.reconciliation.withoutPendingWork({
+              ...options,
+              quietForMilliseconds:
+                rawQuietForMilliseconds === undefined ? 0 : Number(rawQuietForMilliseconds),
+            })
+          : await this.options.runtime.reconciliation.active(options)
+    } catch (caught) {
+      if (!(caught instanceof TypeError)) throw caught
+      error = `${caught.name}: ${caught.message}`
+      page = { items: [], nextCursor: null }
+    }
+    const errorHtml =
+      error === undefined ? "" : `<div class="flash-error" role="alert">${escapeHtml(error)}</div>`
+    const table = reconciliationTable({ instances: page.items, path: context.path })
+    const nextLink =
+      error === undefined && page.nextCursor !== null
+        ? reconciliationNextLink({
+            path: context.path("/reconciliation"),
+            search,
+            cursor: page.nextCursor,
+          })
+        : ""
+    const content = `${errorHtml}${filters}${table}${nextLink}`
+    return error === undefined
+      ? { title: "Reconciliation", content }
+      : { title: "Reconciliation", status: 422, content }
   }
 
   private async statusPage(options: {
@@ -834,6 +898,40 @@ function redrivesTable(tasks: readonly RedriveTask[]): string {
     })
     .join("")
   return `<div class="table-wrap"><table><thead><tr><th>ID</th><th>Kind</th><th>Status</th><th>Moved</th><th>Remaining</th><th>Filters</th><th>Started</th><th>Finished</th></tr></thead><tbody>${rows}</tbody></table></div>`
+}
+
+function reconciliationFilter(path: string, search: URLSearchParams): string {
+  const field = (name: string, placeholder: string) =>
+    `<input name="${name}" placeholder="${placeholder}" value="${escapeHtml(search.get(name) ?? "")}">`
+  return `<form class="filters" method="get" action="${escapeHtml(path)}">${field("view", "View")}${field("actor_type", "Actor type")}${field("quiet_for_ms", "Quiet for ms")}<button type="submit">Filter</button></form>`
+}
+
+function reconciliationTable(options: {
+  instances: readonly ReconciliationInstance[]
+  path: (path: string) => string
+}): string {
+  if (options.instances.length === 0) return '<p class="empty">No records</p>'
+  const rows = options.instances
+    .map(
+      (instance) =>
+        `<tr><td>${escapeHtml(instance.id)}</td><td><a href="${escapeHtml(options.path(`/instances/${instance.id}`))}">${escapeHtml(instance.actorType)}</a></td><td>${escapeHtml(instance.actorId)}</td><td>${escapeHtml(instance.stateVersion)}</td><td>${escapeHtml(instance.revision)}</td><td>${escapeHtml(instance.status)}</td><td>${isoTime(instance.createdAt)}</td><td>${isoTime(instance.updatedAt)}</td></tr>`,
+    )
+    .join("")
+  return `<div class="table-wrap"><table><thead><tr><th>Instance</th><th>Actor type</th><th>Actor ID</th><th>State version</th><th>Revision</th><th>Status</th><th>Created</th><th>Updated</th></tr></thead><tbody>${rows}</tbody></table></div>`
+}
+
+function reconciliationNextLink(options: {
+  path: string
+  search: URLSearchParams
+  cursor: string
+}): string {
+  const parameters = new URLSearchParams()
+  for (const name of ["view", "actor_type", "quiet_for_ms", "limit"]) {
+    const value = options.search.get(name)
+    if (value !== null && value !== "") parameters.set(name, value)
+  }
+  parameters.set("cursor", options.cursor)
+  return `<div class="pagination"><span><a class="button button-secondary" href="${escapeHtml(`${options.path}?${parameters.toString()}`)}">Next</a></span></div>`
 }
 
 function isoTime(value: Date): string {
