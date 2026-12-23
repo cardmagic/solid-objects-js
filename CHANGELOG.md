@@ -344,6 +344,15 @@
   `healthy` true. A fresh runtime passes with zero counts. The check runs after
   the schema check and reports `skip` with "schema check failed" when the schema
   check fails.
+- Extend the read-only `runtime` check of `runtime.doctor.run()` and
+  `solid-objects doctor` to report stale process rows. `details` now includes
+  `staleProcesses` (the total count) and `staleRoles` (counts by process kind)
+  next to `roles`. When a process row is not `stopped` and its heartbeat is at
+  or before `now - processAliveThresholdMilliseconds`, the check warns with a
+  message listing the counts by kind and pointing at `solid-objects status` and
+  `solid-objects cleanup`, while `healthy` stays true. A fresh runtime still
+  reports zero stale rows with its existing message, and the check never writes
+  rows or calls `cleanup()`.
 - Fix `sqlite()` silently disabling lock waiting for a negative
   `timeoutMilliseconds` and leaking the raw `node:sqlite` argument error for
   other invalid values. `sqlite({ path, timeoutMilliseconds: -1 })` used to open
