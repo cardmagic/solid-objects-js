@@ -232,6 +232,14 @@
   dashboard Resume action share the row, written in the same transaction as the
   move back to `scheduled`; a repeated resume, a refused caller, an unknown or
   completed reminder, or an invalid `runAt` writes nothing.
+- Add a repository-root Agent Skill at `skills/solid-objects/SKILL.md` and
+  Claude Code plugin manifests at `.claude-plugin/plugin.json` and
+  `.claude-plugin/marketplace.json`. The skill covers when Solid Objects fits,
+  requirements, install, deny-by-default authorization, same-transaction commit
+  actions, at-least-once effects, the background runtime process, crash
+  recovery, verification, and limits, with relative links to the repository
+  documentation. The skill and plugin files are not included in the published
+  npm package.
 - Fix `sqlite()` silently disabling lock waiting for a negative
   `timeoutMilliseconds` and leaking the raw `node:sqlite` argument error for
   other invalid values. `sqlite({ path, timeoutMilliseconds: -1 })` used to open
