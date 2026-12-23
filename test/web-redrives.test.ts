@@ -63,8 +63,7 @@ describe("dashboard redrives", () => {
     expect(rows.map((cells) => cells[4])).toEqual(expected.map((task) => String(task.remaining)))
     expect(rows.map((cells) => cells[5])).toEqual(
       expected.map(
-        (task) =>
-          `<pre class="payload">${escapeHtml(JSON.stringify(task.filters, null, 2))}</pre>`,
+        (task) => `<pre class="payload">${escapeHtml(JSON.stringify(task.filters, null, 2))}</pre>`,
       ),
     )
     expect(rows.map((cells) => cells[6])).toEqual(
@@ -109,11 +108,12 @@ describe("dashboard redrives", () => {
       const body = await response.text()
 
       expect(response.status, status).toBe(200)
-      expect(tableRows(body).map((cells) => cells[0]), status).toEqual([id])
+      expect(
+        tableRows(body).map((cells) => cells[0]),
+        status,
+      ).toEqual([id])
       expect(tableRows(body)[0]?.[2], status).toBe(status)
-      expect(body, status).toContain(
-        `<input name="status" placeholder="Status" value="${status}">`,
-      )
+      expect(body, status).toContain(`<input name="status" placeholder="Status" value="${status}">`)
     }
 
     const expected = await runtime.redrives.all({
