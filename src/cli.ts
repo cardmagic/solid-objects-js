@@ -1,6 +1,7 @@
 import "./platform/node.js"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import type { QuietReconciliationOptions } from "./reconciliation.js"
 import { SolidObjectsRuntime } from "./runtime.js"
 import type { RetentionTarget } from "./retention.js"
 
@@ -26,6 +27,7 @@ const COMMANDS = new Set([
   "start-redrive",
   "cancel-redrive",
   "audit-events",
+  "reconciliation",
   "prune",
 ])
 
@@ -245,6 +247,64 @@ export async function runCli(
       return 0
     }
 
+    if (command === "reconciliation") {
+      const view = reconciliationView(parsed.positionals[0])
+      const viewArguments = parsed.positionals.slice(1)
+      const cursor = stringOption(parsed, "cursor")
+      const limit = stringOption(parsed, "limit")
+      if (view === "orphaned") {
+        assertOptions(parsed, { command, options: ["cursor", "limit"] })
+        const [actorType, ...ownerIds] = viewArguments
+        if (actorType === undefined) {
+          throw new TypeError("reconciliation orphaned requires an actor type")
+        }
+        writeJson(
+          write,
+          await runtime.reconciliation.orphaned({
+            authorizationContext: administrationContext,
+            actorType,
+            ownerIds,
+            ...(cursor === undefined ? {} : { cursor }),
+            ...(limit === undefined ? {} : { limit: Number(limit) }),
+          }),
+        )
+        return 0
+      }
+      const actorType = stringOption(parsed, "actor-type")
+      const pageOptions = {
+        authorizationContext: administrationContext,
+        ...(actorType === undefined ? {} : { actorType }),
+        ...(cursor === undefined ? {} : { cursor }),
+        ...(limit === undefined ? {} : { limit: Number(limit) }),
+      }
+      if (view === "active") {
+        assertOptions(parsed, { command, options: ["actor-type", "cursor", "limit"] })
+        if (viewArguments.length > 0) {
+          throw new TypeError("reconciliation active does not accept positional arguments")
+        }
+        writeJson(write, await runtime.reconciliation.active(pageOptions))
+        return 0
+      }
+      assertOptions(parsed, {
+        command,
+        options: ["quiet-for-ms", "actor-type", "cursor", "limit"],
+      })
+      if (viewArguments.length > 0) {
+        throw new TypeError("reconciliation quiet does not accept positional arguments")
+      }
+      const quietForMilliseconds = stringOption(parsed, "quiet-for-ms")
+      writeJson(
+        write,
+        await runtime.reconciliation.withoutPendingWork({
+          ...pageOptions,
+          ...(quietForMilliseconds === undefined
+            ? {}
+            : { quietForMilliseconds: Number(quietForMilliseconds) }),
+        } as QuietReconciliationOptions),
+      )
+      return 0
+    }
+
     assertOptions(parsed, { command, flags: ["execute"] })
     const target = retentionTarget(requiredPositional(parsed, command))
     const result = parsed.flags.has("execute")
@@ -355,6 +415,11 @@ function retentionTarget(value: string): RetentionTarget {
   throw new TypeError(`unknown retention target ${JSON.stringify(value)}`)
 }
 
+function reconciliationView(value: string | undefined): "active" | "quiet" | "orphaned" {
+  if (value === "active" || value === "quiet" || value === "orphaned") return value
+  throw new TypeError("reconciliation view must be active, quiet, or orphaned")
+}
+
 function reminderStatus(value: string): "scheduled" | "paused" | "completed" {
   if (value === "scheduled" || value === "paused" || value === "completed") return value
   throw new TypeError(`unknown reminder status ${JSON.stringify(value)}`)
@@ -414,6 +479,9 @@ Commands:
   start-redrive effects|broadcasts [--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]
   cancel-redrive ID
   audit-events [--action ACTION] [--kind KIND] [--subject-id ID] [--limit N]
+  reconciliation active [--actor-type TYPE] [--cursor CURSOR] [--limit N]
+  reconciliation quiet --quiet-for-ms MS [--actor-type TYPE] [--cursor CURSOR] [--limit N]
+  reconciliation orphaned ACTOR_TYPE [OWNER_ID ...] [--cursor CURSOR] [--limit N]
   prune messages|instances|processes [--execute]
 
 Options:
