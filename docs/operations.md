@@ -214,7 +214,11 @@ accept `--actor-type` or `--actor-id`. `start-redrive effects|broadcasts
 [--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]` starts a redrive
 task over dead effects or broadcasts, filtered by actor type, failure time (an
 ISO date), or row limit, and prints the task as JSON without its `cancel`
-method. `reminders [--actor-type TYPE]
+method. `retry-dead-letter ID [--kind effects|broadcasts]` retries one dead
+actor message, or one dead effect or broadcast when `--kind` is given. Without
+`--kind` it prints `{ messageId, requestId }`; with `--kind` it prints the
+returned dead-letter row as JSON. Like the other commands it passes
+`{ source: "cli" }` as the authorization context. `reminders [--actor-type TYPE]
 [--actor-id ID] [--status STATUS]` lists reminders, filtered by actor type,
 actor ID, or status when given. Output is JSON, and
 destructive retention requires `prune TARGET --execute`; the
@@ -372,8 +376,10 @@ The same operations are available from the shell. `solid-objects dead-letters
 --kind effects|broadcasts` lists the dead effects or broadcasts a redrive would
 move, and `solid-objects start-redrive effects|broadcasts [--actor-type TYPE]
 [--failed-after ISO_DATE] [--limit N]` starts a task with the same filters and
-prints it as JSON without its `cancel` method. Both pass `{ source: "cli" }` as
-the authorization context through `authorizeAdministration` under the
+prints it as JSON without its `cancel` method. `solid-objects retry-dead-letter
+ID --kind effects|broadcasts` retries one dead effect or broadcast and prints
+the returned dead-letter row as JSON. Each passes `{ source: "cli" }` as the
+authorization context through `authorizeAdministration` under the
 `effect_dead_letters` or `broadcast_dead_letters` resource, like the runtime
 calls above.
 
