@@ -28,8 +28,6 @@ interface RecordsPageOptions {
   readonly extraQuery?: Readonly<Record<string, string | null | undefined>>
   /** List route used for the filter form and pagination links when the list renders outside its GET route. */
   readonly path?: string
-  /** Set false for a capped feed whose full total is unknown, so the page omits the range line. */
-  readonly paginate?: boolean
 }
 
 interface Column {
@@ -107,15 +105,11 @@ export class DashboardView {
     const filter = options.statuses
       ? `<form class="filters" method="get"${action}><select name="status"><option value="">All statuses</option>${options.statuses.map((status) => `<option value="${escapeHtml(status)}"${options.status === status ? " selected" : ""}>${escapeHtml(status)}</option>`).join("")}</select><button type="submit">Filter</button></form>`
       : ""
-    const pagination =
-      options.paginate === false
-        ? ""
-        : this.pagination({
-            page: options.page,
-            query: options.extraQuery ?? { status: options.status },
-            ...(options.path === undefined ? {} : { path: options.path }),
-          })
-    return `${filter}${this.table(options.page.records, options.columns)}${pagination}`
+    return `${filter}${this.table(options.page.records, options.columns)}${this.pagination({
+      page: options.page,
+      query: options.extraQuery ?? { status: options.status },
+      ...(options.path === undefined ? {} : { path: options.path }),
+    })}`
   }
 
   instance(detail: DashboardInstanceDetail): string {
@@ -412,17 +406,6 @@ function deadLetterColumns(): readonly Column[] {
   ]
 }
 
-function auditEventColumns(): readonly Column[] {
-  return [
-    { key: "occurredAt", label: "Time", kind: "date" },
-    { key: "action", label: "Action" },
-    { key: "kind", label: "Kind" },
-    { key: "subjectId", label: "Subject" },
-    { key: "actor", label: "Actor" },
-    { key: "filters", label: "Filters", kind: "json" },
-  ]
-}
-
 function processColumns(): readonly Column[] {
   return [
     { key: "kind", label: "Role" },
@@ -440,5 +423,4 @@ export const DASHBOARD_COLUMNS = Object.freeze({
   broadcasts: broadcastColumns(),
   deadLetters: deadLetterColumns(),
   processes: processColumns(),
-  auditEvents: auditEventColumns(),
 })

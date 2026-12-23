@@ -498,25 +498,7 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       if (!(caught instanceof RangeError)) throw caught
       error = `${caught.name}: ${caught.message}`
     }
-    const table = context.view.recordsPage({
-      title: "Audit events",
-      page: {
-        records: events.map((event) => ({
-          occurredAt: event.occurredAt.getTime(),
-          action: event.action,
-          kind: event.kind,
-          subjectId: event.subjectId,
-          actor: event.actor,
-          filters: event.filters,
-        })),
-        page: 1,
-        perPage: Math.max(events.length, 1),
-        total: events.length,
-        lastPage: 1,
-      },
-      columns: DASHBOARD_COLUMNS.auditEvents,
-      paginate: false,
-    })
+    const table = auditEventsTable(events)
     const filters = auditEventsFilter(context.path("/audit-events"), search)
     const content = `${error === undefined ? "" : `<div class="flash-error" role="alert">${escapeHtml(error)}</div>`}${filters}${table}`
     return error === undefined
@@ -719,6 +701,25 @@ function auditEventsFilter(path: string, search: URLSearchParams): string {
   const field = (name: string, placeholder: string) =>
     `<input name="${name}" placeholder="${placeholder}" value="${escapeHtml(search.get(name) ?? "")}">`
   return `<form class="filters" method="get" action="${escapeHtml(path)}">${field("action", "Action")}${field("kind", "Kind")}${field("subject_id", "Subject ID")}${field("limit", "Limit")}<button type="submit">Filter</button></form>`
+}
+
+function auditEventsTable(events: readonly AdministrationEvent[]): string {
+  if (events.length === 0) return '<p class="empty">No records</p>'
+  const rows = events
+    .map((event) => {
+      const occurredAt = event.occurredAt.toISOString()
+      const filters =
+        event.filters === null
+          ? "<p>—</p>"
+          : `<pre class="payload">${escapeHtml(truncate(JSON.stringify(event.filters, null, 2)))}</pre>`
+      return `<tr><td><time datetime="${escapeHtml(occurredAt)}">${escapeHtml(occurredAt)}</time></td><td>${escapeHtml(event.action)}</td><td>${escapeHtml(event.kind)}</td><td>${escapeHtml(event.subjectId ?? "")}</td><td>${escapeHtml(event.actor ?? "")}</td><td>${filters}</td></tr>`
+    })
+    .join("")
+  return `<div class="table-wrap"><table><thead><tr><th>Time</th><th>Action</th><th>Kind</th><th>Subject</th><th>Actor</th><th>Filters</th></tr></thead><tbody>${rows}</tbody></table></div>`
+}
+
+function truncate(value: string): string {
+  return value.length > 2_000 ? `${value.slice(0, 2_000)}…` : value
 }
 
 function nonEmpty(value: string | null): string | undefined {

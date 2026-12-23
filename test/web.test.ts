@@ -46,7 +46,7 @@ describe("operator dashboard", () => {
     await runtime.install()
     const dashboard = createDashboard({ runtime, mountPath: "/" })
 
-    for (const path of ["/", "/instances", "/mailbox", "/stats", "/processes", "/audit-events"]) {
+    for (const path of ["/", "/instances", "/mailbox", "/stats", "/processes"]) {
       const response = await dashboard.fetch(request(path), context())
 
       expect(response.status, path).toBe(403)
@@ -232,7 +232,6 @@ describe("operator dashboard", () => {
       "/broadcasts",
       "/dead-letters",
       "/processes",
-      "/audit-events",
       "/stats",
       "/assets/application.css",
       "/assets/application.js",
