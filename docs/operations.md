@@ -201,13 +201,20 @@ own administration policy.
 The packaged `solid-objects` executable loads a configured runtime exported as
 default or `runtime` from `solid-objects.config.js`, or from `--config PATH`.
 It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
-`retry-dead-letter`, `reminders`, `resume-reminder`, and `prune`.
+`retry-dead-letter`, `reminders`, `resume-reminder`, `start-redrive`, and
+`prune`.
 `inspect ACTOR_TYPE ACTOR_ID [--limit N]` prints one actor's diagnostics from
 `runtime.diagnostics()`; write `--` before a flag-like argument, for example
 `solid-objects inspect Counter -- --shard`. `dead-letters [--actor-type TYPE]
 [--actor-id ID]` lists dead letters, filtered by actor when given; an option
 value that starts with `-` takes the long `--option=value` form, for example
-`solid-objects dead-letters --actor-id=--shard`. `reminders [--actor-type TYPE]
+`solid-objects dead-letters --actor-id=--shard`. `dead-letters --kind
+effects|broadcasts` lists dead effects or broadcasts instead, and does not
+accept `--actor-type` or `--actor-id`. `start-redrive effects|broadcasts
+[--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]` starts a redrive
+task over dead effects or broadcasts, filtered by actor type, failure time (an
+ISO date), or row limit, and prints the task as JSON without its `cancel`
+method. `reminders [--actor-type TYPE]
 [--actor-id ID] [--status STATUS]` lists reminders, filtered by actor type,
 actor ID, or status when given. Output is JSON, and
 destructive retention requires `prune TARGET --execute`; the
@@ -360,6 +367,15 @@ await runtime.redrives.all({ status: "running", authorizationContext })
 
 A running task reports what is left to move rather than a stored estimate,
 because rows die and are retried while it runs.
+
+The same operations are available from the shell. `solid-objects dead-letters
+--kind effects|broadcasts` lists the dead effects or broadcasts a redrive would
+move, and `solid-objects start-redrive effects|broadcasts [--actor-type TYPE]
+[--failed-after ISO_DATE] [--limit N]` starts a task with the same filters and
+prints it as JSON without its `cancel` method. Both pass `{ source: "cli" }` as
+the authorization context through `authorizeAdministration` under the
+`effect_dead_letters` or `broadcast_dead_letters` resource, like the runtime
+calls above.
 
 Retry, reminder resume, redrive, and cancel each go through
 `authorizeAdministration` under their own resource name: `dead_letters`,
