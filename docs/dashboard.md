@@ -102,8 +102,6 @@ route reads a record, so a denied caller cannot probe identifiers.
 | Mailbox/message detail                     | `index` / `show`           | `messages`                    |
 | Reminder, effect, broadcast, process lists | `index`                    | corresponding plural resource |
 | Reminder resume                            | `resume`                   | `reminders`                   |
-| Effect retry                               | `retry`                    | `effects`                     |
-| Broadcast retry                            | `retry`                    | `broadcasts`                  |
 | Dead-letter list/detail/retry              | `index` / `show` / `retry` | `dead_letters`                |
 
 The policy receives the route ID as `resourceId` when one exists and receives
@@ -146,16 +144,10 @@ refuses a retry because the `authorizeAdministration` policy denies it, the
 request receives 403 Forbidden; any other refusal renders the detail page with
 status 422.
 
-The effects and broadcasts pages show a Retry action on dead rows and call
-`runtime.deadLetters.effects.retry()` or `runtime.deadLetters.broadcasts.retry()`.
-Read-only dashboards hide the form and refuse the POST. A successful retry
-redirects back to the list with the current query string, and an unknown dead
-row returns 404. If the runtime refuses the retry because the
-`authorizeAdministration` policy denies it, the request receives 403 Forbidden;
-any other refusal renders the list with status 422 and the error.
-`runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts` read and
-retry their own kind, and `redrive` moves a whole scope as a durable task. See
-[Operations](operations.md) for both.
+Dead effects and broadcasts have the same API, which the dashboard does not yet
+surface. `runtime.deadLetters.effects` and `runtime.deadLetters.broadcasts` read
+and retry their own kind, and `redrive` moves a whole scope as a durable task.
+See [Operations](operations.md) for both.
 
 Every retry and every redrive transition writes one row to
 `solid_objects_administration_events`, holding the action, the kind, the
