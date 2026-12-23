@@ -465,6 +465,15 @@
   `authorizeAdministration` policy refuses the retry, matching the reminder
   Resume action, while other refusals such as `UnknownOperation` still re-render
   the dead letter with status 422.
+- Documentation only. New tested example:
+  `examples/testing/ticket-hold-expiry.ts` shows how to prove that a ticket hold
+  expires and frees the ticket with `runtime.testing` and no sleeps. It holds a
+  ticket for `ann`, refuses `bob`, checks that nothing runs before the 10-minute
+  deadline, runs the expiry reminder and actor turn through
+  `runtime.testing.runDueReminders()` and `runtime.testing.drain()`, and shows
+  `bob` can hold the freed ticket. Run the file with Node.js 24.4 or newer to
+  print the JSON summary; `proveTicketHoldExpiry()` can also be imported by a
+  test. No runtime change and no new public API.
 - Documentation only. [Errors and recovery](docs/errors-and-recovery.md) now
   documents `ActorSetupFailed`, which the Cloudflare backend throws when an
   actor cannot start. The stored message stays in the mailbox, and the actor
