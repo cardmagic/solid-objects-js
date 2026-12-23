@@ -675,7 +675,15 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   component that advances tasks inside `runtime.run()`. `UnknownRedrive` and
   `RedriveNotStarted` report a missing task and a task that could not open.
 - `runtime.reminders` / `ReminderManager`: cursor-paginated `all()` and
-  idempotent paused-alarm `resume()`.
+  idempotent paused-alarm `resume()`. `all()` takes a `ReminderPageOptions`
+  object and returns one page of reminders ordered by id: `items` and a
+  `nextCursor` for the next page. The optional `actorType` filter keeps the
+  reminders of that actor type, the optional `actorId` filter matches that ID
+  across actor types, and both must match when both are given. The optional
+  `status` filter keeps reminders with that `ReminderStatus` (`scheduled`,
+  `paused`, or `completed`). Pass a previous page's `nextCursor` as `cursor`,
+  and set `limit` (default 100, maximum 1,000) to bound the page. The filters
+  combine with each other and with the cursor.
 - `runtime.processes` / `ProcessManager`: immutable role `all()` and stale-owner
   `cleanup()`.
 - `runtime.administration` / `AdministrationManager`: an authorized
