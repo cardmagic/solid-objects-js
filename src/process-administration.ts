@@ -32,6 +32,24 @@ export class AdministrationManager {
   processes(options: AdministrationOptions = {}): Promise<readonly ProcessRecord[]> {
     return this.runtime.inspectProcesses(options)
   }
+
+  pause(options: AdministrationOptions & { actorType: string; actorId: string }): Promise<{
+    actorType: string
+    actorId: string
+    paused: boolean
+    changed: boolean
+  }> {
+    return this.runtime.setInstancePaused({ ...options, paused: true })
+  }
+
+  resume(options: AdministrationOptions & { actorType: string; actorId: string }): Promise<{
+    actorType: string
+    actorId: string
+    paused: boolean
+    changed: boolean
+  }> {
+    return this.runtime.setInstancePaused({ ...options, paused: false })
+  }
 }
 
 export class ProcessManager {

@@ -1416,6 +1416,60 @@ export class SolidObjectsRuntime {
     return reminderRecord(result.reminder)
   }
 
+  async setInstancePaused(
+    options: AdministrationOptions & {
+      actorType: string
+      actorId: string
+      paused: boolean
+    },
+  ): Promise<{ actorType: string; actorId: string; paused: boolean; changed: boolean }> {
+    await this.authorizeAdministration({
+      action: options.paused ? "pause" : "resume",
+      resource: "instances",
+      resourceId: JSON.stringify([options.actorType, options.actorId]),
+      authorizationContext: options.authorizationContext,
+    })
+    const instance = await this.repository.findInstanceByIdentity(
+      options.actorType,
+      options.actorId,
+    )
+    if (!instance) throw new Error(`unknown instance ${options.actorType} ${options.actorId}`)
+    // Resolve the identity only when the instance changes, and before the transaction opens:
+    // the identity callback may query the database and would otherwise wait behind the
+    // transaction's access lock. If the instance changes between this read and the transaction,
+    // the audit callback below refuses to move it without recording a row.
+    const changing = Number(instance.paused) !== (options.paused ? 1 : 0)
+    const actorIdentity = changing
+      ? await this.administrationIdentity(options.authorizationContext)
+      : null
+    const result = await this.repository.setInstancePaused({
+      actorType: options.actorType,
+      actorId: options.actorId,
+      paused: options.paused,
+      audit: async (connection, audited) => {
+        if (!changing) {
+          throw new Error(
+            `instance ${options.actorType} ${options.actorId} changed while ${options.paused ? "pausing" : "resuming"}`,
+          )
+        }
+        await this.writeAdministrationEvent({
+          connection,
+          action: options.paused ? "instance.pause" : "instance.resume",
+          kind: "instance",
+          subjectId: audited.id,
+          actor: actorIdentity,
+        })
+      },
+    })
+    if (!options.paused && result.changed) this.wakeUp("actors")
+    return {
+      actorType: result.instance.actor_type,
+      actorId: result.instance.actor_id,
+      paused: Number(result.instance.paused) === 1,
+      changed: result.changed,
+    }
+  }
+
   async executeTurn(
     turn: ClaimedTurn,
     cachedActor?: Actor,
