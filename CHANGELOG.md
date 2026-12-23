@@ -154,8 +154,8 @@
   `{ source: "cli" }` authorization context and prints the resulting dead-letter
   row as JSON with status `pending`. Repeating the retry is idempotent. Any
   other `--kind` value fails with `TypeError` ("retry-dead-letter kind must be
-  effects or broadcasts"), an unknown ID fails with `UnknownDeadRow`, and a
-  denied caller fails with `Unauthorized`.
+  effects or broadcasts"), with `--kind` an unknown ID fails with `UnknownDeadRow`,
+  and a denied caller fails with `Unauthorized`.
 - Add `solid-objects audit-events` to print the SQL administration audit trail
   as JSON, matching `runtime.administrationEvents.all()`. It accepts
   `--action ACTION`, `--kind KIND`, `--subject-id ID`, and `--limit N`, so an

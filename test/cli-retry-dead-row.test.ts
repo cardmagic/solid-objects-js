@@ -174,9 +174,9 @@ describe("solid-objects retry-dead-letter --kind", () => {
     runtime = configuredRuntime()
     await runtime.install()
 
-    await expect(
-      run(["retry-dead-letter", "missing", "--kind", "effects"]),
-    ).rejects.toThrow(new UnknownDeadRow("unknown effect missing"))
+    await expect(run(["retry-dead-letter", "missing", "--kind", "effects"])).rejects.toThrow(
+      new UnknownDeadRow("unknown effect missing"),
+    )
   })
 
   it("rejects with Unauthorized and leaves dead rows untouched when retry is denied", async () => {
@@ -201,9 +201,9 @@ describe("solid-objects retry-dead-letter --kind", () => {
     const effectId = (await runtime.deadLetters.effects.all())[0]!.id
     const broadcastId = (await runtime.deadLetters.broadcasts.all())[0]!.id
 
-    await expect(
-      run(["retry-dead-letter", effectId, "--kind", "effects"]),
-    ).rejects.toBeInstanceOf(Unauthorized)
+    await expect(run(["retry-dead-letter", effectId, "--kind", "effects"])).rejects.toBeInstanceOf(
+      Unauthorized,
+    )
     await expect(
       run(["retry-dead-letter", broadcastId, "--kind", "broadcasts"]),
     ).rejects.toBeInstanceOf(Unauthorized)
