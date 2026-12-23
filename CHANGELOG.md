@@ -276,6 +276,13 @@
   recovery, verification, and limits, with relative links to the repository
   documentation. The skill and plugin files are not included in the published
   npm package.
+- Add a read-only `backlog` check to `runtime.doctor.run()` and
+  `solid-objects doctor`. It reports counts of dead actor messages
+  (`dead_letters`), dead effects, dead broadcasts, paused reminders, and running
+  redrives in `details`, and warns when any count is above zero while keeping
+  `healthy` true. A fresh runtime passes with zero counts. The check runs after
+  the schema check and reports `skip` with "schema check failed" when the schema
+  check fails.
 - Fix `sqlite()` silently disabling lock waiting for a negative
   `timeoutMilliseconds` and leaking the raw `node:sqlite` argument error for
   other invalid values. `sqlite({ path, timeoutMilliseconds: -1 })` used to open
