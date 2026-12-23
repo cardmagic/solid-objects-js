@@ -258,6 +258,16 @@
   read-only dashboards serve the page. In `public-read-only` mode the route
   check is skipped, but the runtime list authorization still runs, so a policy
   that denies administration checks returns 403.
+- Add a read-only Redrives page to the operator dashboard. The navigation now
+  includes a Redrives tab, and `/redrives` lists the same newest-first tasks as
+  `runtime.redrives.all()` with ID, Kind, Status, Moved, Remaining, Filters,
+  Started, and Finished columns. A GET form filters by `status` (`running`,
+  `completed`, or `cancelled`) and keeps the submitted value. Any other status
+  renders the page with status 422 and the CLI's `TypeError` message without
+  calling the runtime list. The route declares `action: "index"` on `redrives`,
+  and the runtime list requires `action: "inspect"` on the same resource with
+  the request's authorization context. Authorized read-only dashboards serve
+  the page, and the page has no start or cancel controls.
 - Add a repository-root Agent Skill at `skills/solid-objects/SKILL.md` and
   Claude Code plugin manifests at `.claude-plugin/plugin.json` and
   `.claude-plugin/marketplace.json`. The skill covers when Solid Objects fits,
