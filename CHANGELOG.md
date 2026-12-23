@@ -244,6 +244,15 @@
   ID, for example `solid-objects reminders --actor-id=--shard`. The filter
   applies after `authorizeAdministration`, so a denied caller still receives
   `Unauthorized`, and `all()` with no filter returns the same list as before.
+- Retry dead effects and broadcasts from the operator dashboard. `/effects` and
+  `/broadcasts` now show an Actions column with a Retry form on dead rows, and
+  `POST /effects/:id/retry` or `POST /broadcasts/:id/retry` revives the row as
+  pending and redirects back to the list with its query string. Read-only
+  dashboards hide the form and refuse the POST. An unknown row returns 404
+  (`UnknownDeadRow`); if the runtime refuses the retry, the list renders again
+  with status 422 and the error. A valid retry writes one `dead_letter.retry`
+  administration event with the effect or broadcast kind, matching the CLI and
+  runtime API.
 - Resume a paused reminder from the operator dashboard. `/reminders` now shows
   an Actions column with a Resume form on paused rows, and
   `POST /reminders/:id/resume` calls `runtime.reminders.resume()` with the

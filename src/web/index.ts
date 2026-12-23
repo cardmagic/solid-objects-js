@@ -1,6 +1,7 @@
 import "../platform/node.js"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import type { AdministrationEvent } from "../administration-events.js"
+import { UnknownDeadRow } from "../dead-letter-scopes.js"
 import { Unauthorized, SolidObjectsError } from "../errors.js"
 import type { RedriveStatus, RedriveTask } from "../redrive.js"
 import {
@@ -361,26 +362,38 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         method: "GET",
         path: "/effects",
         policy: policy("index", "effects"),
+        handle: async (context) => this.effectsPage(internalContext(context)),
+      }),
+      route({
+        method: "POST",
+        path: "/effects/:id/retry",
+        policy: policy("retry", "effects"),
         handle: async (context) =>
-          this.statusPage({
+          this.retryDeadRow({
             context: internalContext(context),
-            title: "Effects",
-            statuses: ["pending", "processing", "completed", "dead"],
-            load: (search) => this.store.effects(pageOptions(search)),
-            columns: DASHBOARD_COLUMNS.effects,
+            path: "/effects",
+            retry: (id, authorizationContext) =>
+              this.options.runtime.deadLetters.effects.retry(id, { authorizationContext }),
+            page: (pageContext, error) => this.effectsPage(pageContext, error),
           }),
       }),
       route({
         method: "GET",
         path: "/broadcasts",
         policy: policy("index", "broadcasts"),
+        handle: async (context) => this.broadcastsPage(internalContext(context)),
+      }),
+      route({
+        method: "POST",
+        path: "/broadcasts/:id/retry",
+        policy: policy("retry", "broadcasts"),
         handle: async (context) =>
-          this.statusPage({
+          this.retryDeadRow({
             context: internalContext(context),
-            title: "Broadcasts",
-            statuses: ["pending", "processing", "delivered", "dead"],
-            load: (search) => this.store.broadcasts(pageOptions(search)),
-            columns: DASHBOARD_COLUMNS.broadcasts,
+            path: "/broadcasts",
+            retry: (id, authorizationContext) =>
+              this.options.runtime.deadLetters.broadcasts.retry(id, { authorizationContext }),
+            page: (pageContext, error) => this.broadcastsPage(pageContext, error),
           }),
       }),
       route({
@@ -464,11 +477,11 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     ]
   }
 
-  private async remindersPage(
+  private remindersPage(
     context: InternalDashboardRouteContext,
     error?: string,
   ): Promise<DashboardPage> {
-    const page = await this.statusPage({
+    return this.statusPage({
       context,
       title: "Reminders",
       statuses: ["scheduled", "paused", "completed"],
@@ -477,12 +490,61 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         (column) => !this.readOnly() || column.kind !== "resume",
       ),
       path: "/reminders",
+      ...(error === undefined ? {} : { error }),
     })
-    if (error === undefined) return page
-    return {
-      title: page.title,
-      status: 422,
-      content: `<div class="flash-error" role="alert">${escapeHtml(error)}</div>${page.content}`,
+  }
+
+  private effectsPage(
+    context: InternalDashboardRouteContext,
+    error?: string,
+  ): Promise<DashboardPage> {
+    return this.statusPage({
+      context,
+      title: "Effects",
+      statuses: ["pending", "processing", "completed", "dead"],
+      load: (search) => this.store.effects(pageOptions(search)),
+      columns: DASHBOARD_COLUMNS.effects.filter(
+        (column) => !this.readOnly() || column.kind !== "retry",
+      ),
+      path: "/effects",
+      ...(error === undefined ? {} : { error }),
+    })
+  }
+
+  private broadcastsPage(
+    context: InternalDashboardRouteContext,
+    error?: string,
+  ): Promise<DashboardPage> {
+    return this.statusPage({
+      context,
+      title: "Broadcasts",
+      statuses: ["pending", "processing", "delivered", "dead"],
+      load: (search) => this.store.broadcasts(pageOptions(search)),
+      columns: DASHBOARD_COLUMNS.broadcasts.filter(
+        (column) => !this.readOnly() || column.kind !== "retry",
+      ),
+      path: "/broadcasts",
+      ...(error === undefined ? {} : { error }),
+    })
+  }
+
+  private async retryDeadRow(options: {
+    context: InternalDashboardRouteContext
+    path: string
+    retry(id: string, authorizationContext: unknown): Promise<unknown>
+    page(context: InternalDashboardRouteContext, error: string): Promise<DashboardPage>
+  }): Promise<DashboardPage | Response> {
+    const { context } = options
+    const { params, request, requestContext } = context
+    const id = requiredParam(params, "id")
+    try {
+      await options.retry(id, requestContext.authorizationContext)
+      return redirectResponse(`${this.path(options.path)}${new URL(request.url).search}`)
+    } catch (error) {
+      if (error instanceof Unauthorized) throw error
+      if (error instanceof UnknownDeadRow) return notFoundResponse()
+      if (!(error instanceof SolidObjectsError)) throw error
+      return options.page(context, `${error.name}: ${error.message}`)
     }
   }
 
@@ -537,8 +599,9 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     title: string
     statuses: readonly string[]
     load(search: URLSearchParams): ReturnType<DashboardStore["effects"]>
-    columns: typeof DASHBOARD_COLUMNS.effects
+    columns: readonly typeof DASHBOARD_COLUMNS.effects[number][]
     path?: string
+    error?: string
   }): Promise<DashboardPage> {
     const search = new URL(options.context.request.url).searchParams
     const status = options.statuses.includes(search.get("status") ?? "")
@@ -546,16 +609,19 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       : null
     const page = await options.load(search)
     const view = options.context.view
+    const content = view.recordsPage({
+      title: options.title,
+      page,
+      columns: options.columns,
+      status,
+      statuses: options.statuses,
+      ...(options.path === undefined ? {} : { path: options.path }),
+    })
+    if (options.error === undefined) return { title: options.title, content }
     return {
       title: options.title,
-      content: view.recordsPage({
-        title: options.title,
-        page,
-        columns: options.columns,
-        status,
-        statuses: options.statuses,
-        ...(options.path === undefined ? {} : { path: options.path }),
-      }),
+      status: 422,
+      content: `<div class="flash-error" role="alert">${escapeHtml(options.error)}</div>${content}`,
     }
   }
 

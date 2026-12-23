@@ -33,7 +33,7 @@ interface RecordsPageOptions {
 interface Column {
   readonly key: string
   readonly label: string
-  readonly kind?: "actor" | "date" | "duration" | "json" | "link" | "paused" | "resume" | "status"
+  readonly kind?: "actor" | "date" | "duration" | "json" | "link" | "paused" | "resume" | "retry" | "status"
   readonly path?: string
 }
 
@@ -190,6 +190,12 @@ export class DashboardView {
       if (this.options.readOnly || text(record.status) !== "paused") return ""
       const action = `${this.path(`/reminders/${text(record.id)}/resume`)}${this.options.currentSearch ?? ""}`
       return `<form class="inline" method="post" action="${escapeHtml(action)}">${this.csrfInput()}<button type="submit">Resume</button></form>`
+    }
+    if (column.kind === "retry") {
+      if (this.options.readOnly || text(record.status) !== "dead") return ""
+      const prefix = column.path ?? ""
+      const action = `${this.path(`${prefix}/${text(record.id)}/retry`)}${this.options.currentSearch ?? ""}`
+      return `<form class="inline" method="post" action="${escapeHtml(action)}">${this.csrfInput()}<button type="submit">Retry</button></form>`
     }
     if (column.kind === "link") {
       const prefix = column.path ?? ""
@@ -387,6 +393,10 @@ function effectColumns(): readonly Column[] {
   ]
 }
 
+function effectActionsColumn(): Column {
+  return { key: "id", label: "Actions", kind: "retry", path: "/effects" }
+}
+
 function broadcastColumns(): readonly Column[] {
   return [
     { key: "actor_type", label: "Actor" },
@@ -394,6 +404,10 @@ function broadcastColumns(): readonly Column[] {
     { key: "status", label: "Status", kind: "status" },
     { key: "state_revision", label: "Revision" },
   ]
+}
+
+function broadcastActionsColumn(): Column {
+  return { key: "id", label: "Actions", kind: "retry", path: "/broadcasts" }
 }
 
 function deadLetterColumns(): readonly Column[] {
@@ -419,8 +433,8 @@ function processColumns(): readonly Column[] {
 export const DASHBOARD_COLUMNS = Object.freeze({
   messages: messageColumns(),
   reminders: [...reminderColumns(), reminderActionsColumn()],
-  effects: effectColumns(),
-  broadcasts: broadcastColumns(),
+  effects: [...effectColumns(), effectActionsColumn()],
+  broadcasts: [...broadcastColumns(), broadcastActionsColumn()],
   deadLetters: deadLetterColumns(),
   processes: processColumns(),
 })
