@@ -447,29 +447,51 @@ export class Doctor {
 
   private async checkRuntime(): Promise<DoctorCheck> {
     try {
-      const roles = await this.runtime.settings.database.connection(async (connection) => {
+      const processRows = await this.runtime.settings.database.connection(async (connection) => {
+        const table = this.runtime.repository.table("processes")
         const now = await connection.nowMilliseconds()
+        const staleBefore = now - this.runtime.settings.processAliveThresholdMilliseconds
         const rows = await connection.all<{ kind: string; count: number | bigint }>(
-          `SELECT kind, COUNT(*) AS count FROM ${this.runtime.repository.table("processes")}
-           WHERE shutdown_state = 'running' AND heartbeat_at_ms > ?
-           GROUP BY kind ORDER BY kind`,
-          [now - this.runtime.settings.processAliveThresholdMilliseconds],
+          `SELECT kind, COUNT(*) AS count FROM ${table}
+             WHERE shutdown_state = 'running' AND heartbeat_at_ms > ?
+             GROUP BY kind ORDER BY kind`,
+          [staleBefore],
         )
-        return Object.fromEntries(rows.map(({ kind, count }) => [kind, Number(count)]))
+        const staleRows = await connection.all<{ kind: string; count: number | bigint }>(
+          `SELECT kind, COUNT(*) AS count FROM ${table}
+             WHERE shutdown_state <> 'stopped' AND heartbeat_at_ms <= ?
+             GROUP BY kind ORDER BY kind`,
+          [staleBefore],
+        )
+        return {
+          roles: Object.fromEntries(rows.map(({ kind, count }) => [kind, Number(count)])),
+          staleRoles: Object.fromEntries(staleRows.map(({ kind, count }) => [kind, Number(count)])),
+        }
       })
-      if (Object.keys(roles).length === 0) {
+      const { roles, staleRoles } = processRows
+      const staleProcesses = Object.values(staleRoles).reduce((total, count) => total + count, 0)
+      const details = { roles, staleProcesses, staleRoles }
+      const live = Object.keys(roles).length > 0
+      const liveMessage = live ? "live runtime roles found" : "no live runtime roles"
+      if (staleProcesses === 0) {
         return check({
           name: "runtime",
-          status: "info",
-          message: "no live runtime roles",
-          details: { roles },
+          status: live ? "pass" : "info",
+          message: liveMessage,
+          details,
         })
       }
+      const staleSummary = Object.entries(staleRoles)
+        .map(([kind, count]) => `${kind} ${count}`)
+        .join(", ")
+      const rowLabel = staleProcesses === 1 ? "process row" : "process rows"
       return check({
         name: "runtime",
-        status: "pass",
-        message: "live runtime roles found",
-        details: { roles },
+        status: "warn",
+        message:
+          `${liveMessage}; ${staleProcesses} ${rowLabel} may be stale (${staleSummary}); ` +
+          "run solid-objects status to inspect and solid-objects cleanup to release them",
+        details,
       })
     } catch (error) {
       return failedCheck("runtime", error)
