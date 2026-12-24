@@ -1300,5 +1300,8 @@ They reject a missing `onEvent` with `TypeError` before authorization. A runtime
 accepts at most 1,000 local observers; the next one rejects with `RangeError`.
 `close()` removes every local observer.
 `DiagnosticOptions` accepts `authorizationContext` and a `limit` from 1 to 100.
-`ActorDiagnostics` holds five bounded `DiagnosticSummary` values, with `sampled`,
-`truncated`, and `oldestAgeMilliseconds`. See [observability](observability.md).
+In the SQL runtime, `ActorDiagnostics` holds six bounded `DiagnosticSummary`
+values: `mailbox`, `claimed`, `outbox`, `reminders`, `retries`, and
+`recoveryFailures`, with `sampled`, `truncated`, and `oldestAgeMilliseconds`.
+`claimed` is optional because the Durable Objects host reports claimed messages
+only in `mailbox`. See [observability](observability.md).
