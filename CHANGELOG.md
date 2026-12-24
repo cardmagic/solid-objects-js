@@ -372,8 +372,13 @@
   requirements, install, deny-by-default authorization, same-transaction commit
   actions, at-least-once effects, the background runtime process, crash
   recovery, verification, and limits, with relative links to the repository
-  documentation. The skill and plugin files are not included in the published
-  npm package.
+  documentation.
+- The published npm package now includes the Agent Skill and Claude Code plugin
+  manifests. `package.json` `files` now lists `skills` and `.claude-plugin`, so
+  `npm install solid-objects` ships `skills/solid-objects/SKILL.md`,
+  `.claude-plugin/plugin.json`, and `.claude-plugin/marketplace.json`, and the
+  skill's relative links to `docs/` and `README.md` resolve inside the installed
+  package.
 - Add a read-only `backlog` check to `runtime.doctor.run()` and
   `solid-objects doctor`. It reports counts of dead actor messages
   (`dead_letters`), dead effects, dead broadcasts, paused reminders, and running

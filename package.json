@@ -39,6 +39,8 @@
     "dist",
     "docs",
     "examples",
+    "skills",
+    ".claude-plugin",
     "README.md",
     "CHANGELOG.md",
     "MIT-LICENSE"

@@ -51,6 +51,10 @@ describe("package metadata", () => {
     expect(packageDefinition.files).toContain("docs")
   })
 
+  it("ships the agent skill and Claude Code plugin manifest", () => {
+    expect(packageDefinition.files).toEqual(expect.arrayContaining(["skills", ".claude-plugin"]))
+  })
+
   it("keeps hono a development dependency for the Hono example only", () => {
     expect(packageDefinition.devDependencies).toHaveProperty("hono")
     expect(packageDefinition.dependencies ?? {}).not.toHaveProperty("hono")
