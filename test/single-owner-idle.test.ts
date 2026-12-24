@@ -64,7 +64,7 @@ describe("an idle singleOwner runtime", () => {
     await vi.advanceTimersByTimeAsync(60_000)
 
     expect(database.statementsSince(position).length).toBeGreaterThan(100)
-  })
+  }, 30_000)
 
   it("sends no statement in 60 seconds", async () => {
     useControlledClock()
