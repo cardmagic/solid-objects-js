@@ -335,6 +335,13 @@
   links and the Resume form so a resumed reminder redirects back to the same
   filtered list. The count reflects the filters, and read-only dashboards show
   the same filters and columns. The Effects and Broadcasts pages are unchanged.
+- Filter the operator dashboard Dead letters page by actor type and actor ID.
+  `/dead-letters` now shows a GET form with Actor type and Actor ID inputs above
+  the table, matching `solid-objects dead-letters --actor-type/--actor-id`: the
+  exact actor filters apply alone or together, keep their filled-in values, and
+  carry through pagination links. The count reflects the filters, rows stay
+  ordered by newest first with the same page size of 25 (at most 200), and the
+  unfiltered page is unchanged. Read-only dashboards show the same filter form.
 - Resuming a paused reminder now writes one `reminder.resume` row to
   `solid_objects_administration_events` on the SQL runtime, with the reminder id
   as the subject and the operator identity from `administrationIdentity`.
