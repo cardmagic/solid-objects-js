@@ -209,12 +209,13 @@ It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
 [--actor-id ID]` lists dead letters, filtered by actor when given; an option
 value that starts with `-` takes the long `--option=value` form, for example
 `solid-objects dead-letters --actor-id=--shard`. `dead-letters --kind
-effects|broadcasts` lists dead effects or broadcasts instead, and does not
-accept `--actor-type` or `--actor-id`. `start-redrive effects|broadcasts
-[--actor-type TYPE] [--failed-after ISO_DATE] [--limit N]` starts a redrive
-task over dead effects or broadcasts, filtered by actor type, failure time (an
-ISO date), or row limit, and prints the task as JSON without its `cancel`
-method. `retry-dead-letter ID [--kind effects|broadcasts]` retries one dead
+effects|broadcasts [--actor-type TYPE] [--actor-id ID]` lists dead effects or
+broadcasts instead, filtered by actor when given. `start-redrive
+effects|broadcasts [--actor-type TYPE] [--failed-after ISO_DATE]
+[--limit N]` starts a redrive task over dead effects or broadcasts, filtered
+by actor type, failure time (an ISO date), or row limit, and prints the task
+as JSON without its `cancel` method.
+`retry-dead-letter ID [--kind effects|broadcasts]` retries one dead
 actor message, or one dead effect or broadcast when `--kind` is given. Without
 `--kind` it prints `{ messageId, requestId }`; with `--kind` it prints the
 returned dead-letter row as JSON. Like the other commands it passes
@@ -378,10 +379,12 @@ A running task reports what is left to move rather than a stored estimate,
 because rows die and are retried while it runs.
 
 The same operations are available from the shell. `solid-objects dead-letters
---kind effects|broadcasts` lists the dead effects or broadcasts a redrive would
-move, and `solid-objects start-redrive effects|broadcasts [--actor-type TYPE]
-[--failed-after ISO_DATE] [--limit N]` starts a task with the same filters and
-prints it as JSON without its `cancel` method. `solid-objects retry-dead-letter
+--kind effects|broadcasts [--actor-type TYPE] [--actor-id ID]` lists the dead
+effects or broadcasts in that scope, filtered by actor type or actor ID when
+given. `solid-objects start-redrive effects|broadcasts [--actor-type TYPE]
+[--failed-after ISO_DATE] [--limit N]` starts a task over the same scope,
+filtered by actor type, failure time (an ISO date), or row limit, and prints
+it as JSON without its `cancel` method. `solid-objects retry-dead-letter
 ID --kind effects|broadcasts` retries one dead effect or broadcast and prints
 the returned dead-letter row as JSON. Each passes `{ source: "cli" }` as the
 authorization context through `authorizeAdministration` under the
