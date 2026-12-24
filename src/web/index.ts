@@ -12,6 +12,7 @@ import {
   DASHBOARD_JAVASCRIPT,
   DASHBOARD_STYLESHEET,
 } from "./assets.js"
+import { deadLetterList } from "./dead-letter-list.js"
 import { DASHBOARD_COLUMNS, DashboardView, escapeHtml } from "./render.js"
 import { DashboardStore, type DashboardStatistics } from "./store.js"
 import type {
@@ -447,14 +448,29 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         handle: async (context) => {
           const { request, view } = internalContext(context)
           const search = new URL(request.url).searchParams
-          const page = await this.store.deadLetters(pageOptions(search))
+          const options = pageOptions(search)
+          const actorType = nonEmpty(search.get("actor_type"))
+          const actorId = nonEmpty(search.get("actor_id"))
+          const page =
+            actorType === undefined && actorId === undefined
+              ? await this.store.deadLetters(options)
+              : await deadLetterList(this.options.runtime, {
+                  page: options.page,
+                  perPage: options.perPage,
+                  actorType,
+                  actorId,
+                })
           return {
             title: "Dead letters",
-            content: view.recordsPage({
-              title: "Dead letters",
-              page,
-              columns: DASHBOARD_COLUMNS.deadLetters,
-            }),
+            content: `${deadLettersFilter(context.path("/dead-letters"), search)}${view.recordsPage(
+              {
+                title: "Dead letters",
+                page,
+                columns: DASHBOARD_COLUMNS.deadLetters,
+                extraQuery: { actor_type: actorType, actor_id: actorId },
+                path: "/dead-letters",
+              },
+            )}`,
           }
         },
       }),
@@ -917,6 +933,12 @@ function dashboardAccess(value: DashboardAccess | undefined): DashboardAccess {
   if (value === undefined) return "authorized"
   if (["authorized", "authorized-read-only", "public-read-only"].includes(value)) return value
   throw new TypeError(`unsupported dashboard access mode ${String(value)}`)
+}
+
+function deadLettersFilter(path: string, search: URLSearchParams): string {
+  const field = (name: string, placeholder: string) =>
+    `<input name="${name}" placeholder="${placeholder}" value="${escapeHtml(search.get(name) ?? "")}">`
+  return `<form class="filters" method="get" action="${escapeHtml(path)}">${field("actor_type", "Actor type")}${field("actor_id", "Actor ID")}<button type="submit">Filter</button></form>`
 }
 
 function auditEventsFilter(path: string, search: URLSearchParams): string {
