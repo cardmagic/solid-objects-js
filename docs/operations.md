@@ -201,8 +201,8 @@ own administration policy.
 The packaged `solid-objects` executable loads a configured runtime exported as
 default or `runtime` from `solid-objects.config.js`, or from `--config PATH`.
 It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
-`retry-dead-letter`, `reminders`, `resume-reminder`, `start-redrive`, and
-`prune`.
+`retry-dead-letter`, `reminders`, `resume-reminder`, `start-redrive`,
+`reconciliation`, and `prune`.
 `inspect ACTOR_TYPE ACTOR_ID [--limit N]` prints one actor's diagnostics from
 `runtime.diagnostics()`; write `--` before a flag-like argument, for example
 `solid-objects inspect Counter -- --shard`. `dead-letters [--actor-type TYPE]
@@ -218,9 +218,14 @@ method. `retry-dead-letter ID [--kind effects|broadcasts]` retries one dead
 actor message, or one dead effect or broadcast when `--kind` is given. Without
 `--kind` it prints `{ messageId, requestId }`; with `--kind` it prints the
 returned dead-letter row as JSON. Like the other commands it passes
-`{ source: "cli" }` as the authorization context. `reminders [--actor-type TYPE]
-[--actor-id ID] [--status STATUS]` lists reminders, filtered by actor type,
-actor ID, or status when given. Output is JSON, and
+`{ source: "cli" }` as the authorization context. `reconciliation outcomes
+MESSAGE_ID [MESSAGE_ID ...]` prints a JSON map of message outcomes keyed by
+message ID, and `reconciliation instances ACTOR_TYPE ACTOR_ID [ACTOR_ID ...]`
+prints a JSON map of instance summaries keyed by actor ID. Both take their
+arguments positionally, pass `{ source: "cli" }` as the authorization context,
+and do not accept `--cursor`, `--limit`, or `--actor-type`. `reminders
+[--actor-type TYPE] [--actor-id ID] [--status STATUS]` lists reminders,
+filtered by actor type, actor ID, or status when given. Output is JSON, and
 destructive retention requires `prune TARGET --execute`; the
 unqualified command is a preview. Administrative commands consistently pass
 `{ source: "cli" }` through the ordinary policy boundary.
