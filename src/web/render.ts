@@ -1,3 +1,4 @@
+import type { ActorDiagnostics, DiagnosticSummary } from "../diagnostics.js"
 import type { DashboardChartLibrary, DashboardRenderer, DashboardTab } from "./types.js"
 import type {
   DashboardInstanceDetail,
@@ -125,7 +126,10 @@ export class DashboardView {
     })}`
   }
 
-  instance(detail: DashboardInstanceDetail): string {
+  instance(
+    detail: DashboardInstanceDetail,
+    diagnostics?: ActorDiagnostics | "unauthorized",
+  ): string {
     const instance = detail.instance
     const state = jsonValue(instance.state)
     const status = instanceStatus(instance)
@@ -134,8 +138,44 @@ export class DashboardView {
     const form = this.options.readOnly
       ? ""
       : `<form class="inline" method="post" action="${escapeHtml(this.path(`/instances/${text(instance.id)}/${action}`))}">${this.csrfInput()}<button class="${action === "pause" ? "button-danger" : ""}" type="submit">${actionLabel}</button></form>`
-    const detailHtml = `<section class="panel"><h3>${escapeHtml(actorLabel(instance))}</h3><div class="panel-body">${form}</div>${details({ Status: status, "State version": instance.state_version, Revision: instance.state_revision, Created: dateValue(instance.created_at_ms), Updated: dateValue(instance.updated_at_ms) })}<div class="panel-body">${jsonBlock(state)}</div></section>${this.tablePanel({ title: "Ready mailbox", records: detail.readyMessages, columns: messageColumns() })}${this.tablePanel({ title: "Claimed mailbox", records: detail.claimedMessages, columns: messageColumns() })}${this.tablePanel({ title: "Recent messages", records: detail.recentMessages, columns: messageColumns() })}${this.tablePanel({ title: "Reminders", records: detail.reminders, columns: reminderColumns() })}${this.tablePanel({ title: "Effects", records: detail.effects, columns: effectColumns() })}${this.tablePanel({ title: "Broadcasts", records: detail.broadcasts, columns: broadcastColumns() })}${this.tablePanel({ title: "Dead letters", records: detail.deadLetters, columns: deadLetterColumns() })}`
+    const detailHtml = `<section class="panel"><h3>${escapeHtml(actorLabel(instance))}</h3><div class="panel-body">${form}</div>${details({ Status: status, "State version": instance.state_version, Revision: instance.state_revision, Created: dateValue(instance.created_at_ms), Updated: dateValue(instance.updated_at_ms) })}<div class="panel-body">${jsonBlock(state)}</div></section>${this.diagnosticsPanel(diagnostics)}${this.tablePanel({ title: "Ready mailbox", records: detail.readyMessages, columns: messageColumns() })}${this.tablePanel({ title: "Claimed mailbox", records: detail.claimedMessages, columns: messageColumns() })}${this.tablePanel({ title: "Recent messages", records: detail.recentMessages, columns: messageColumns() })}${this.tablePanel({ title: "Reminders", records: detail.reminders, columns: reminderColumns() })}${this.tablePanel({ title: "Effects", records: detail.effects, columns: effectColumns() })}${this.tablePanel({ title: "Broadcasts", records: detail.broadcasts, columns: broadcastColumns() })}${this.tablePanel({ title: "Dead letters", records: detail.deadLetters, columns: deadLetterColumns() })}`
     return this.render({ name: "instance", model: { detail }, defaultHtml: detailHtml })
+  }
+
+  private diagnosticsPanel(diagnostics: ActorDiagnostics | "unauthorized" | undefined): string {
+    if (diagnostics === undefined) return ""
+    if (diagnostics === "unauthorized")
+      return `<section class="panel"><h3>Diagnostics</h3><p class="empty">Diagnostics are not authorized</p></section>`
+    const rows: [string, DiagnosticSummary][] = [
+      ["Mailbox", diagnostics.mailbox],
+      ["Outbox", diagnostics.outbox],
+      ["Reminders", diagnostics.reminders],
+      ["Retries", diagnostics.retries],
+      ["Recovery failures", diagnostics.recoveryFailures],
+    ]
+    if (diagnostics.claimed) rows.splice(1, 0, ["Claimed", diagnostics.claimed])
+    if (diagnostics.outboxBreakdown) {
+      const breakdown = diagnostics.outboxBreakdown
+      rows.splice(2, 0, ["Effects pending", breakdown.effects.pending])
+      rows.splice(3, 0, ["Effects processing", breakdown.effects.processing])
+      rows.splice(4, 0, ["Broadcasts pending", breakdown.broadcasts.pending])
+      rows.splice(5, 0, ["Broadcasts processing", breakdown.broadcasts.processing])
+    }
+    const tableRows = rows
+      .map(
+        ([label, summary]) =>
+          `<tr><td>${escapeHtml(label)}</td><td>${diagnosticCount(summary)}</td><td>${diagnosticAge(summary.oldestAgeMilliseconds)}</td></tr>`,
+      )
+      .join("")
+    const activation = diagnostics.activation
+      ? details({
+          "Activation paused": diagnostics.activation.paused,
+          "Activation active": diagnostics.activation.active,
+          "Activation generation": diagnostics.activation.generation,
+          "Activation last completed": diagnostics.activation.lastCompletedAt ?? "none",
+        })
+      : ""
+    return `<section class="panel"><h3>Diagnostics</h3><div class="table-wrap"><table><thead><tr><th>Summary</th><th>Count</th><th>Oldest</th></tr></thead><tbody>${tableRows}</tbody></table></div>${activation}</section>`
   }
 
   message(record: DashboardRecord): string {
@@ -282,6 +322,18 @@ export function escapeHtml(value: unknown): string {
 function integrityAttributes(library: DashboardChartLibrary): string {
   if (!library.integrity) return ""
   return ` integrity="${escapeHtml(library.integrity)}" crossorigin="anonymous" referrerpolicy="no-referrer"`
+}
+
+function diagnosticCount(summary: DiagnosticSummary): string {
+  return summary.truncated ? `${number(summary.sampled)}+` : number(summary.sampled)
+}
+
+function diagnosticAge(milliseconds: number | null): string {
+  if (milliseconds === null) return "none"
+  const roundedMilliseconds = Math.round(milliseconds)
+  if (roundedMilliseconds < 60_000) return `${(roundedMilliseconds / 1_000).toFixed(3)} s`
+  const seconds = Math.round(roundedMilliseconds / 1_000)
+  return `${Math.floor(seconds / 60)} min ${seconds % 60} s`
 }
 
 function details(values: Record<string, unknown>): string {
