@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from "node:fs"
-import { dirname, resolve } from "node:path"
+import { dirname, relative, resolve, sep } from "node:path"
 import { fileURLToPath } from "node:url"
 import { describe, expect, it } from "vitest"
 
@@ -70,6 +70,22 @@ describe("repository agent skill", () => {
       if (anchor && targetPath.endsWith(".md")) {
         expect(headingAnchors(readFileSync(targetPath, "utf8")).has(anchor), link).toBe(true)
       }
+    }
+  })
+
+  it("links only to files that the npm package ships", () => {
+    const skill = readFileSync(skillPath, "utf8")
+    const packageDefinition = readJson(resolve(repositoryRoot, "package.json"))
+    const packagedEntries = packageDefinition.files as string[]
+
+    for (const link of relativeLinks(skill)) {
+      const [filePart = ""] = link.split("#")
+      const targetPath = resolve(dirname(skillPath), decodeURIComponent(filePart))
+      const targetRelativePath = relative(repositoryRoot, targetPath).split(sep).join("/")
+      const packaged = packagedEntries.some(
+        (entry) => targetRelativePath === entry || targetRelativePath.startsWith(`${entry}/`),
+      )
+      expect(packaged, link).toBe(true)
     }
   })
 
