@@ -164,7 +164,11 @@ Every retry and every redrive transition writes one row to
 `solid_objects_administration_events`, holding the action, the kind, the
 subject, and the identity that asked for it.
 
-The reminders page shows a Resume action on paused rows and calls
+The reminders page shows the Actor and Actor ID columns from each reminder's
+owning instance. It filters by exact-match `actor_type` and `actor_id` query
+parameters. The actor filters combine with `status`, pagination, and the Resume
+redirect. The filters and columns appear in every access mode, including
+read-only dashboards. The page shows a Resume action on paused rows and calls
 `runtime.reminders.resume()`. If the runtime refuses a resume, the list renders
 again with status 422, keeping the current filter and page.
 
