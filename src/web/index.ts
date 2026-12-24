@@ -2,6 +2,7 @@ import "../platform/node.js"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import type { AdministrationEvent } from "../administration-events.js"
 import { UnknownDeadRow } from "../dead-letter-scopes.js"
+import type { ActorDiagnostics } from "../diagnostics.js"
 import type { DoctorReport } from "../doctor.js"
 import { Unauthorized, SolidObjectsError } from "../errors.js"
 import type { ReconciliationInstance, ReconciliationPage } from "../reconciliation.js"
@@ -288,12 +289,30 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         path: "/instances/:id",
         policy: policy("show", "instances"),
         handle: async (context) => {
-          const { params, view } = internalContext(context)
+          const { params, requestContext, view } = internalContext(context)
           const detail = await this.store.instance(requiredParam(params, "id"))
           if (!detail) return notFoundResponse()
+          const actorType = text(detail.instance.actor_type)
+          const actorId = text(detail.instance.actor_id)
+          let diagnostics: ActorDiagnostics | "unauthorized"
+          if (this.access === "public-read-only") {
+            diagnostics = "unauthorized"
+          } else {
+            try {
+              diagnostics = await this.options.runtime.diagnostics({
+                actorType,
+                actorId,
+              } as never, {
+                authorizationContext: requestContext.authorizationContext,
+              })
+            } catch (error) {
+              if (!(error instanceof Unauthorized)) throw error
+              diagnostics = "unauthorized"
+            }
+          }
           return {
-            title: `${text(detail.instance.actor_type)} / ${text(detail.instance.actor_id)}`,
-            content: view.instance(detail),
+            title: `${actorType} / ${actorId}`,
+            content: view.instance(detail, diagnostics),
           }
         },
       }),

@@ -124,6 +124,19 @@
   queued messages for the resumed actor can run. The CLI prints the returned
   object as JSON with the `{ source: "cli" }` authorization context and lists
   both commands in `--help`.
+- Show actor diagnostics on the operator dashboard's instance detail page.
+  `GET /instances/:id` now renders a Diagnostics panel with the same data
+  `runtime.diagnostics()` returns: the mailbox, claimed, outbox, reminders,
+  retries, and recovery failure summaries with their count and oldest age, the
+  effects and broadcasts pending and processing breakdown, and the activation
+  state, generation, and last completed time. A summary at the diagnostic limit
+  is marked with a trailing `+` (for example `100+`) and a missing oldest age
+  or last completed time renders as `none`. The route reads diagnostics with the
+  request's authorization context: an operator allowed to view instances but
+  refused `inspect` on `actor_diagnostics` still gets the instance page with
+  "Diagnostics are not authorized" in place of the panel. The panel adds no
+  form or action and leaves read-only dashboard modes and mounted dashboards
+  unchanged.
 - Pause and resume instances from the operator dashboard through the audited
   runtime path. `POST /instances/:id/pause` and `POST /instances/:id/resume`
   now call `runtime.administration.pause()` and `.resume()` with the request's
