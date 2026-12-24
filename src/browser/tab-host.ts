@@ -114,7 +114,9 @@ export function startTabHost(options: TabHostOptions): TabHost {
       const channel = new BroadcastChannel(channelName)
       channel.onmessage = (event: MessageEvent) => {
         const message = parseTabMessage(event.data)
-        if (message) void serveRequest({ handle, channel, message })
+        if (message && !closed) {
+          void serveRequest({ handle, channel, message, closed: () => closed })
+        }
       }
       leaderCleanup = async () => {
         channel.onmessage = null
@@ -232,8 +234,9 @@ async function serveRequest(input: {
   handle: TabHostRuntimeHandle
   channel: BroadcastChannel
   message: TabMessage
+  closed: () => boolean
 }): Promise<void> {
-  const { handle, channel, message } = input
+  const { handle, channel, message, closed } = input
   if (message.kind !== "invoke") return
   const request = message
   let outcome: InvokeResult["outcome"]
@@ -262,7 +265,7 @@ async function serveRequest(input: {
     requestId: request.requestId,
     outcome,
   }
-  channel.postMessage(result)
+  if (!closed()) channel.postMessage(result)
 }
 
 function parseTabMessage(value: unknown): TabMessage | undefined {

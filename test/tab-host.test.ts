@@ -114,6 +114,57 @@ describeTabHost("tab host", () => {
     expect(second.role()).toBe("leader")
   })
 
+  it("does not answer an invocation after the leader closes", async () => {
+    const name = `closing-${crypto.randomUUID()}`
+    let markStarted = () => {}
+    const started = new Promise<void>((resolve) => {
+      markStarted = resolve
+    })
+    let releaseWait = (_value: number) => {}
+    const waitForRelease = new Promise<number>((resolve) => {
+      releaseWait = resolve
+    })
+    const host = startTabHost({
+      name,
+      startRuntime: async () => ({
+        runtime: {
+          run: (signal: AbortSignal) =>
+            new Promise<void>((resolve) => {
+              if (signal.aborted) resolve()
+              else signal.addEventListener("abort", () => resolve(), { once: true })
+            }),
+          enqueueInternalMessage: async () => {
+            markStarted()
+            return { wait: () => waitForRelease }
+          },
+          close: async () => {},
+        } as unknown as SolidObjectsRuntime,
+      }),
+    })
+    hosts.push(host)
+    await host.leadership()
+    const client = trackedClient(name)
+
+    const unhandled: unknown[] = []
+    const recordUnhandled = (reason: unknown) => unhandled.push(reason)
+    process.on("unhandledRejection", recordUnhandled)
+    try {
+      const pending = client.invoke({
+        actorType: "TabCounter",
+        actorId: "closing",
+        operation: "increment",
+      })
+      pending.catch(() => undefined)
+      await started
+      await host.close()
+      releaseWait(1)
+      await new Promise((resolve) => setImmediate(resolve))
+      expect(unhandled).toEqual([])
+    } finally {
+      process.off("unhandledRejection", recordUnhandled)
+    }
+  })
+
   it("reports an invocation error from the leader", async () => {
     const name = `errors-${crypto.randomUUID()}`
     const host = trackedHost(name)
