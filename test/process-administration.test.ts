@@ -146,7 +146,7 @@ function configuredRuntime(
     authorizeQuery: () => true,
     authorizeDestroy: () => true,
     authorizeAdministration: () => true,
-    processAliveThresholdMilliseconds: 100,
+    processAliveThresholdMilliseconds: 60_000,
     ...overrides,
   })
   runtime.register(ProcessActor)
