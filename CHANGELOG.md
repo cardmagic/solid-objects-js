@@ -389,6 +389,12 @@
   `solid-objects cleanup`, while `healthy` stays true. A fresh runtime still
   reports zero stale rows with its existing message, and the check never writes
   rows or calls `cleanup()`.
+- Fix `startTabHost()` leaving an unhandled `InvalidStateError` rejection when
+  the leader closes while it is still answering an invocation. The late result
+  was posted to the already closed `BroadcastChannel`, producing
+  `InvalidStateError: BroadcastChannel is closed.` in the background. A host
+  that has begun closing now drops the late result and ignores new invocation
+  requests.
 - Fix `sqlite()` silently disabling lock waiting for a negative
   `timeoutMilliseconds` and leaking the raw `node:sqlite` argument error for
   other invalid values. `sqlite({ path, timeoutMilliseconds: -1 })` used to open
