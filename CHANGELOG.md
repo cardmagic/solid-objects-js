@@ -699,6 +699,20 @@
   [Authorization](docs/authorization.md). That page has a tested example policy
   that checks the actor type, the actor ID, and the operation for each caller.
   No runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/effect-retry-and-dedup.ts` shows how to prove that an effect
+  handler runs at least once, that `context.id` deduplicates a retried effect,
+  and that a `NonRetryableError` dead-letters an effect, using
+  `runtime.testing.drain()` and no sleeps. With `retryDelayMilliseconds: () => 0`,
+  a provider that loses its first reply is called twice with the same
+  `context.id`, creates and stores one shipment, and the actor's `onSuccess`
+  callback records the shipment ID. An order whose provider throws
+  `NonRetryableError("provider rejected the order")` is called once, its
+  `onFailure` callback runs, and `runtime.deadLetters.effects.all()` holds the
+  dead effect with `attemptCount: 1` and the error name and message. Run the
+  file with Node.js 24.4 or newer to print the JSON summary;
+  `proveEffectRetryAndDedup()` can also be imported by a test. No runtime change
+  and no new public API.
 
 ## 1.2.3 - 2026-12-08
 
