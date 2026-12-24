@@ -720,6 +720,20 @@
   file with Node.js 24.4 or newer to print the JSON summary;
   `proveEffectRetryAndDedup()` can also be imported by a test. No runtime change
   and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/instance-pause-and-resume.ts` shows how to prove with
+  `runtime.testing.drain()` and `runtime.testing.runDueReminders()` and no
+  sleeps that a paused actor holds its queued messages, including the message a
+  due reminder enqueues, until `runtime.administration.resume()`. It increments
+  a counter, arms a one-shot reminder, pauses the instance and repeats the
+  pause (a no-op), sends two messages and runs the due reminder while paused,
+  and checks that `reference.diagnostics()` reports `activation.paused: true`
+  and the growing mailbox (2 messages, then 3 after the reminder is due). After
+  resume, `drain()` processes the three held messages, the count reaches 4, the
+  mailbox is empty, and `runtime.administrationEvents.all()` lists one
+  `instance.pause` and one `instance.resume` event. Run the file with Node.js
+  24.4 or newer to print the JSON summary; `proveInstancePauseAndResume()` can
+  also be imported by a test. No runtime change and no new public API.
 
 ## 1.2.3 - 2026-12-08
 
