@@ -13,6 +13,7 @@ import {
   DASHBOARD_STYLESHEET,
 } from "./assets.js"
 import { deadLetterList } from "./dead-letter-list.js"
+import { deadRowList } from "./dead-row-list.js"
 import { DASHBOARD_COLUMNS, DashboardView, escapeHtml } from "./render.js"
 import { DashboardStore, type DashboardStatistics } from "./store.js"
 import type {
@@ -575,11 +576,13 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       context,
       title: "Effects",
       statuses: ["pending", "processing", "completed", "dead"],
-      load: (search) => this.store.effects(pageOptions(search)),
+      load: (search) =>
+        deadRowList(this.options.runtime, { kind: "effects", ...pageOptions(search) }),
       columns: DASHBOARD_COLUMNS.effects.filter(
         (column) => !this.readOnly() || column.kind !== "retry",
       ),
       path: "/effects",
+      actorFilters: true,
       ...(error === undefined ? {} : { error }),
     })
   }
@@ -592,11 +595,13 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       context,
       title: "Broadcasts",
       statuses: ["pending", "processing", "delivered", "dead"],
-      load: (search) => this.store.broadcasts(pageOptions(search)),
+      load: (search) =>
+        deadRowList(this.options.runtime, { kind: "broadcasts", ...pageOptions(search) }),
       columns: DASHBOARD_COLUMNS.broadcasts.filter(
         (column) => !this.readOnly() || column.kind !== "retry",
       ),
       path: "/broadcasts",
+      actorFilters: true,
       ...(error === undefined ? {} : { error }),
     })
   }
