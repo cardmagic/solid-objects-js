@@ -190,6 +190,18 @@ its probe actor, uses the ordinary lease and fenced commit path, and removes its
 instance and process records afterward. Use `{ roundTrip: "skip" }` when the
 diagnostic must not write.
 
+The read-only `runtime` check reports live roles in `details.roles` and counts
+stale process rows in `details.staleProcesses` (total) and
+`details.staleRoles` (counts by process kind). A process row is stale when it
+is not `stopped` and its heartbeat is at or before
+`now - processAliveThresholdMilliseconds`. When stale rows exist, the check
+reports `warn` (the report stays healthy) with a hint such as
+`no live runtime roles; 2 process rows may be stale (actors 1, effects 1); run
+solid-objects status to inspect and solid-objects cleanup to release them`.
+The check does not call `cleanup()` or write rows, and it reports no hostnames,
+process IDs, or payloads. Without stale rows, the status and message reflect
+only the live roles.
+
 The doctor reports whether each authorization callback was explicitly
 configured and probes all configured policies with a neutral context. It warns
 when every policy denies the probe, a policy needs unavailable application
@@ -283,8 +295,9 @@ from the default:
 
 - `runtime.administration.processes()` reports the rows of an idle single owner
   as `stale`, because a role writes its row only at start, at shutdown, and
-  when it claims work. The `runtime` doctor check can report no live roles for
-  the same reason. Both are normal while the runtime is idle.
+  when it claims work. The `runtime` doctor check can report no live roles and
+  warn about those rows for the same reason. Both are normal while the runtime
+  is idle.
 - The `wakeUp` doctor check passes with in-process signalling, because no other
   process writes the database.
 - `cleanup()` can mark the rows of an idle single owner `stopped`. The next
