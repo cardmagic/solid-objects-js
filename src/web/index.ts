@@ -2,6 +2,7 @@ import "../platform/node.js"
 import { randomBytes, timingSafeEqual } from "node:crypto"
 import type { AdministrationEvent } from "../administration-events.js"
 import { UnknownDeadRow } from "../dead-letter-scopes.js"
+import type { DoctorReport } from "../doctor.js"
 import { Unauthorized, SolidObjectsError } from "../errors.js"
 import type { ReconciliationInstance, ReconciliationPage } from "../reconciliation.js"
 import type { RedriveStatus, RedriveTask } from "../redrive.js"
@@ -11,7 +12,7 @@ import {
   DASHBOARD_STYLESHEET,
 } from "./assets.js"
 import { DASHBOARD_COLUMNS, DashboardView, escapeHtml } from "./render.js"
-import { DashboardStore } from "./store.js"
+import { DashboardStore, type DashboardStatistics } from "./store.js"
 import type {
   DashboardAccess,
   DashboardChartLibrary,
@@ -69,6 +70,7 @@ const DEFAULT_TABS: readonly DashboardTab[] = [
   { label: "Audit events", path: "/audit-events" },
   { label: "Redrives", path: "/redrives" },
   { label: "Reconciliation", path: "/reconciliation" },
+  { label: "Doctor", path: "/doctor" },
 ]
 
 interface MatchedRoute {
@@ -192,7 +194,13 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     requestContext: DashboardRequestContext
     relativePath: string
   }): Promise<{ view: DashboardView }> {
-    const statistics = await this.store.statistics()
+    let statistics: DashboardStatistics
+    try {
+      statistics = await this.store.statistics()
+    } catch (error) {
+      if (options.relativePath !== "/doctor") throw error
+      statistics = emptyStatistics()
+    }
     const csrfToken = this.readOnly()
       ? undefined
       : await maskedAuthenticityToken(options.requestContext)
@@ -494,6 +502,12 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         policy: policy("index", "instances"),
         handle: async (context) => this.reconciliationPage(internalContext(context)),
       }),
+      route({
+        method: "GET",
+        path: "/doctor",
+        policy: policy("doctor", "runtime"),
+        handle: async () => this.doctorPage(),
+      }),
     ]
   }
 
@@ -669,6 +683,11 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
     return error === undefined
       ? { title: "Reconciliation", content }
       : { title: "Reconciliation", status: 422, content }
+  }
+
+  private async doctorPage(): Promise<DashboardPage> {
+    const report = await this.options.runtime.doctor.run({ roundTrip: "skip" })
+    return { title: "Doctor", content: doctorReport(report) }
   }
 
   private async statusPage(options: {
@@ -957,6 +976,34 @@ function reconciliationNextLink(options: {
   }
   parameters.set("cursor", options.cursor)
   return `<div class="pagination"><span><a class="button button-secondary" href="${escapeHtml(`${options.path}?${parameters.toString()}`)}">Next</a></span></div>`
+}
+
+function doctorReport(report: DoctorReport): string {
+  const health = report.healthy ? "Healthy" : "Unhealthy"
+  const rows = report.checks
+    .map((check) => {
+      const details =
+        check.details === undefined
+          ? "<p>—</p>"
+          : `<pre class="payload">${escapeHtml(truncate(JSON.stringify(check.details, null, 2)))}</pre>`
+      return `<tr><td>${escapeHtml(check.name)}</td><td>${escapeHtml(check.status)}</td><td>${escapeHtml(check.message)}</td><td>${details}</td></tr>`
+    })
+    .join("")
+  const table = `<div class="table-wrap"><table><thead><tr><th>Check</th><th>Status</th><th>Message</th><th>Details</th></tr></thead><tbody>${rows}</tbody></table></div>`
+  return `<p class="doctor-summary">Overall: ${escapeHtml(health)}</p>${table}`
+}
+
+function emptyStatistics(): DashboardStatistics {
+  return {
+    instances: { total: 0, paused: 0, activated: 0 },
+    mailbox: { ready: 0, due: 0, claimed: 0, latency: 0 },
+    effects: { pending: 0, processing: 0, completed: 0, dead: 0 },
+    broadcasts: { pending: 0, processing: 0, delivered: 0, dead: 0 },
+    reminders: { scheduled: 0, paused: 0, completed: 0, due: 0 },
+    deadLetters: { total: 0 },
+    processes: { running: 0, draining: 0, stopped: 0 },
+    serverTime: new Date().toISOString(),
+  }
 }
 
 function isoTime(value: Date): string {
