@@ -231,13 +231,14 @@
   `--limit`, or `--actor-type`, a missing message ID or actor ID fails with
   `TypeError`, runtime errors such as a batch over 1,000 IDs or `Unauthorized`
   propagate unchanged, and both are listed in `--help`.
-- Actor diagnostics on the SQL runtime now report claimed messages separately.
+- Actor diagnostics now report claimed messages separately. On the SQL runtime,
   `reference.diagnostics()`, `runtime.diagnostics()`, and `solid-objects inspect`
   return a `claimed` summary with `sampled`, `truncated`, and
-  `oldestAgeMilliseconds`, so an operator can tell messages waiting in the mailbox
-  from messages a worker has claimed. `mailbox` still counts ready and claimed
-  messages together. The Durable Objects host reports claimed messages only in
-  `mailbox` and omits the `claimed` summary.
+  `oldestAgeMilliseconds`, and the Durable Objects host's
+  `reference.diagnostics()` returns the same `claimed` summary, so an operator
+  can tell messages waiting in the mailbox from messages a worker has claimed.
+  `mailbox` still counts ready and claimed messages together.
+  `outboxBreakdown` and `activation` remain SQL-only.
 - Actor diagnostics on the SQL runtime now report `outboxBreakdown`, which
   splits the combined `outbox` summary into `effects.pending`,
   `effects.processing`, `broadcasts.pending`, and `broadcasts.processing`
