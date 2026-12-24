@@ -129,9 +129,10 @@
   `runtime.diagnostics()` returns: the mailbox, claimed, outbox, reminders,
   retries, and recovery failure summaries with their count and oldest age, the
   effects and broadcasts pending and processing breakdown, and the activation
-  state, generation, and last completed time. A summary at the diagnostic limit
-  is marked with a trailing `+` (for example `100+`) and a missing oldest age
-  or last completed time renders as `none`. The route reads diagnostics with the
+  state, generation, and last completed time. A truncated summary (more rows
+  than the diagnostic limit) ends with a trailing `+` (for example `100+`), and
+  a missing oldest age or last completed time renders as `none`. The route
+  reads diagnostics with the
   request's authorization context: an operator allowed to view instances but
   refused `inspect` on `actor_diagnostics` still gets the instance page with
   "Diagnostics are not authorized" in place of the panel. The panel adds no

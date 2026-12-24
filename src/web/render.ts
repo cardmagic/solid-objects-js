@@ -329,7 +329,11 @@ function diagnosticCount(summary: DiagnosticSummary): string {
 }
 
 function diagnosticAge(milliseconds: number | null): string {
-  return milliseconds === null ? "none" : duration(milliseconds / 1_000)
+  if (milliseconds === null) return "none"
+  const roundedMilliseconds = Math.round(milliseconds)
+  if (roundedMilliseconds < 60_000) return `${(roundedMilliseconds / 1_000).toFixed(3)} s`
+  const seconds = Math.round(roundedMilliseconds / 1_000)
+  return `${Math.floor(seconds / 60)} min ${seconds % 60} s`
 }
 
 function details(values: Record<string, unknown>): string {

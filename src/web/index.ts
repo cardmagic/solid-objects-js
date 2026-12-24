@@ -299,12 +299,15 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
             diagnostics = "unauthorized"
           } else {
             try {
-              diagnostics = await this.options.runtime.diagnostics({
-                actorType,
-                actorId,
-              } as never, {
-                authorizationContext: requestContext.authorizationContext,
-              })
+              diagnostics = await this.options.runtime.diagnostics(
+                {
+                  actorType,
+                  actorId,
+                } as never,
+                {
+                  authorizationContext: requestContext.authorizationContext,
+                },
+              )
             } catch (error) {
               if (!(error instanceof Unauthorized)) throw error
               diagnostics = "unauthorized"

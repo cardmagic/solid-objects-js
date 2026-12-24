@@ -13,6 +13,7 @@ import {
   type DashboardRequestContext,
   type DashboardSession,
 } from "../src/web/index.js"
+import { DashboardView } from "../src/web/render.js"
 
 class DashboardDiagnosticsActor extends Actor {
   static override readonly actorType = "DashboardDiagnosticsActor"
@@ -170,6 +171,26 @@ describe("dashboard instance diagnostics", () => {
     expect(row(rows, "Recovery failures")).toEqual({ count: "0", age: "none" })
   })
 
+  it("renders none for a null lastCompletedAt on an instance that never ran", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await DashboardDiagnosticsActor.ref("queued").send.increment()
+    const instance = await instanceFor(runtime, "queued")
+    const dashboard = createDashboard({ runtime, mountPath: "/" })
+
+    const response = await dashboard.fetch(
+      request(`/instances/${instance.id}`),
+      context("operator"),
+    )
+    const html = await response.text()
+
+    expect(response.status).toBe(200)
+    const fields = diagnosticsFields(diagnosticsSection(html))
+    expect(fields.get("Activation last completed")).toBe("none")
+    expect(fields.get("Activation generation")).toBe("0")
+    expect(row(diagnosticsRows(html), "Mailbox").count).toBe("1")
+  })
+
   it("renders 200 with Diagnostics are not authorized when inspect is refused", async () => {
     const calls: AdministrationAuthorizationInput[] = []
     runtime = configuredRuntime({
@@ -182,7 +203,10 @@ describe("dashboard instance diagnostics", () => {
     const instance = await createInstance("refused")
     const dashboard = createDashboard({ runtime, mountPath: "/" })
 
-    const response = await dashboard.fetch(request(`/instances/${instance.id}`), context("operator"))
+    const response = await dashboard.fetch(
+      request(`/instances/${instance.id}`),
+      context("operator"),
+    )
     const html = await response.text()
 
     expect(response.status).toBe(200)
@@ -290,7 +314,10 @@ describe("dashboard instance diagnostics", () => {
     const instance = await createInstance("mounted")
     const dashboard = createDashboard({ runtime, mountPath: "/ops/dashboard" })
 
-    const unmounted = await dashboard.fetch(request(`/instances/${instance.id}`), context("operator"))
+    const unmounted = await dashboard.fetch(
+      request(`/instances/${instance.id}`),
+      context("operator"),
+    )
     expect(unmounted.status).toBe(404)
 
     const response = await dashboard.fetch(
@@ -310,7 +337,10 @@ describe("dashboard instance diagnostics", () => {
     const instance = await createInstance("formless")
     const dashboard = createDashboard({ runtime, mountPath: "/" })
 
-    const response = await dashboard.fetch(request(`/instances/${instance.id}`), context("operator"))
+    const response = await dashboard.fetch(
+      request(`/instances/${instance.id}`),
+      context("operator"),
+    )
     const html = await response.text()
 
     expect(response.status).toBe(200)
@@ -325,11 +355,90 @@ describe("dashboard instance diagnostics", () => {
     const instance = await instanceFor(runtime, "overflow")
     const dashboard = createDashboard({ runtime, mountPath: "/" })
 
-    const response = await dashboard.fetch(request(`/instances/${instance.id}`), context("operator"))
+    const response = await dashboard.fetch(
+      request(`/instances/${instance.id}`),
+      context("operator"),
+    )
     const html = await response.text()
 
     expect(response.status).toBe(200)
     expect(row(diagnosticsRows(html), "Mailbox").count).toBe("100+")
+  })
+})
+
+describe("diagnostics oldest age rendering", () => {
+  const cases: [number | null, string][] = [
+    [0, "0.000 s"],
+    [59_999.6, "1 min 0 s"],
+    [119_499, "1 min 59 s"],
+    [119_700, "2 min 0 s"],
+    [null, "none"],
+  ]
+
+  it.each(cases)("renders %s milliseconds as %s", (oldestAgeMilliseconds, expected) => {
+    const summary = (age: number | null): DiagnosticSummary => ({
+      sampled: age === null ? 0 : 1,
+      truncated: false,
+      oldestAgeMilliseconds: age,
+    })
+    const view = new DashboardView({
+      mountPath: "/",
+      currentPath: "/instances/instance-1",
+      nonce: "nonce",
+      csrfToken: "token",
+      readOnly: false,
+      tabs: [],
+      renderers: {},
+      chartLibrary: { url: null },
+      statistics: {
+        instances: {},
+        mailbox: {},
+        effects: {},
+        broadcasts: {},
+        reminders: {},
+        deadLetters: {},
+        processes: {},
+        serverTime: "2026-01-01T00:00:00.000Z",
+      },
+    })
+    const html = view.instance(
+      {
+        instance: {
+          id: "instance-1",
+          actor_type: "DashboardDiagnosticsActor",
+          actor_id: "alpha",
+          state: "{}",
+          paused: 0,
+          state_version: 1,
+          state_revision: 1,
+          created_at_ms: 0,
+          updated_at_ms: 0,
+        },
+        readyMessages: [],
+        claimedMessages: [],
+        recentMessages: [],
+        reminders: [],
+        effects: [],
+        broadcasts: [],
+        deadLetters: [],
+      },
+      {
+        actorType: "DashboardDiagnosticsActor",
+        actorId: "alpha",
+        incarnation: null,
+        revision: null,
+        adapter: "sql",
+        occurredAt: "2026-01-01T00:00:00.000Z",
+        limit: 100,
+        mailbox: summary(0),
+        claimed: summary(oldestAgeMilliseconds),
+        outbox: summary(0),
+        reminders: summary(0),
+        retries: summary(0),
+        recoveryFailures: summary(0),
+      },
+    )
+    expect(row(diagnosticsRows(html), "Claimed").age).toBe(expected)
   })
 })
 
@@ -405,10 +514,7 @@ async function createInstance(actorId: string): Promise<InstanceRow> {
   return await instanceFor(runtime!, actorId)
 }
 
-async function instanceFor(
-  installed: SolidObjectsRuntime,
-  actorId: string,
-): Promise<InstanceRow> {
+async function instanceFor(installed: SolidObjectsRuntime, actorId: string): Promise<InstanceRow> {
   const instance = await installed.repository.findInstanceByIdentity(
     DashboardDiagnosticsActor.actorType,
     actorId,
@@ -484,9 +590,10 @@ async function claimOldestMessage(
        FROM ${started.repository.table("ready_messages")} ORDER BY sequence LIMIT 1`,
     )
     if (!row) throw new Error("no ready message to claim")
-    await connection.run(`DELETE FROM ${started.repository.table("ready_messages")} WHERE message_id = ?`, [
-      row.message_id,
-    ])
+    await connection.run(
+      `DELETE FROM ${started.repository.table("ready_messages")} WHERE message_id = ?`,
+      [row.message_id],
+    )
     await connection.run(
       `INSERT INTO ${started.repository.table("claimed_messages")}
          (message_id, instance_id, sequence, process_id, activation_token, activation_generation, claimed_at_ms)
