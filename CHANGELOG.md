@@ -744,6 +744,18 @@
   `instance.pause` and one `instance.resume` event. Run the file with Node.js
   24.4 or newer to print the JSON summary; `proveInstancePauseAndResume()` can
   also be imported by a test. No runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/recurring-reminder-missed-policies.ts` shows how to prove
+  what the `latest`, `all`, and `skip` missed policies do when a recurring
+  reminder runs late, using `runtime.testing.runDueReminders()` and
+  `runtime.testing.drain()` with no sleeps. Four `Ticker` instances arm the same
+  60-second reminder: after a pass 3.5 minutes late, the default and `latest`
+  instances have run once, `all` has caught up with four occurrences, and `skip`
+  has not run; a pass 4.5 minutes later lets `skip` run once; and a later pass
+  shows `all` catching up again while `skip` drops the occurrence it missed by a
+  whole interval. Run the file with Node.js 24.4 or newer to print the JSON
+  summary; `proveRecurringReminderMissedPolicies()` can also be imported by a
+  test. No runtime change and no new public API.
 
 ## 1.2.3 - 2026-12-08
 
