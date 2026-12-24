@@ -316,6 +316,17 @@ export class DashboardStore {
     })
   }
 
+  async instanceIdentity(id: string): Promise<{ actorType: string; actorId: string } | undefined> {
+    return this.runtime.settings.database.connection(async (connection) => {
+      const instance = await connection.get<{ actor_type: string; actor_id: string }>(
+        `SELECT actor_type, actor_id FROM ${this.table("instances")} WHERE id = ?`,
+        [id],
+      )
+      if (!instance) return undefined
+      return { actorType: instance.actor_type, actorId: instance.actor_id }
+    })
+  }
+
   message(id: string): Promise<DashboardRecord | undefined> {
     return this.runtime.settings.database.connection(async (connection) => {
       const record = await connection.get<DashboardRecord>(
