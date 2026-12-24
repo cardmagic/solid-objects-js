@@ -1205,6 +1205,8 @@ export class ActorEngine {
     const queries = {
       mailbox:
         "SELECT CASE WHEN status = 'claimed' THEN COALESCE(json_extract(record, '$.claimedAt'), json_extract(record, '$.createdAt')) ELSE available_at END AS at FROM messages WHERE status IN ('ready', 'claimed')",
+      claimed:
+        "SELECT COALESCE(json_extract(record, '$.claimedAt'), json_extract(record, '$.createdAt')) AS at FROM messages WHERE status = 'claimed'",
       outbox:
         "SELECT CASE WHEN status = 'claimed' THEN COALESCE(json_extract(record, '$.deliveryAvailableAt'), available_at) ELSE available_at END AS at FROM outboxes WHERE status IN ('pending', 'claimed')",
       reminders: "SELECT due_at AS at FROM reminders WHERE status IN ('scheduled', 'paused')",

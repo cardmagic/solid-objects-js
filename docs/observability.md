@@ -169,24 +169,25 @@ identifiers are returned. Samples are observations across several queries,
 not an atomic fleet snapshot. Large queues can still require database scanning;
 the bound limits materialized rows and response size, not query execution time.
 
-Categories are mailbox (ready and claimed), claimed (messages a worker has claimed,
-reported by the SQL runtime), outbox (pending and processing effects
+Categories are mailbox (ready and claimed), claimed (messages a worker has
+claimed), outbox (pending and processing effects
 and broadcasts), reminders (scheduled and paused), retries (failed messages still
 eligible to run), and recoveryFailures (dead internal effect recovery
-callback messages). The SQL runtime reports `claimed` separately and also
-reports `outboxBreakdown`, which splits `outbox` into `effects.pending`,
-`effects.processing`, `broadcasts.pending`, and `broadcasts.processing`
-summaries, each bounded by `limit`. It also reports `activation`, with `paused`
-(whether an operator paused the actor), `active` (whether a worker holds an
-unexpired activation lease), `generation` (a decimal string), and
-`lastCompletedAt` (the UTC ISO 8601 completion time of the latest completed,
-rejected, or dead message still retained, or null). Message retention can
-remove older message rows; once the last completed message is pruned,
-`lastCompletedAt` is null. The Durable Objects host reports claimed
-messages only in `mailbox` and omits the `claimed`, `outboxBreakdown`, and
-`activation` summaries. Durable Objects does not implement process-heartbeat
-effect recovery; its recoveryFailures category is empty. Recovery failures are
-durable records, not a history of transient database or exporter exceptions.
+callback messages). Both runtimes report `claimed` separately, so an operator
+can tell messages waiting in the mailbox from messages a worker holds. The SQL
+runtime also reports `outboxBreakdown`, which splits `outbox` into
+`effects.pending`, `effects.processing`, `broadcasts.pending`, and
+`broadcasts.processing` summaries, each bounded by `limit`. It also reports
+`activation`, with `paused` (whether an operator paused the actor), `active`
+(whether a worker holds an unexpired activation lease), `generation` (a
+decimal string), and `lastCompletedAt` (the UTC ISO 8601 completion time of the
+latest completed, rejected, or dead message still retained, or null). Message
+retention can remove older message rows; once the last completed message is
+pruned, `lastCompletedAt` is null. The Durable Objects host omits the
+`outboxBreakdown` and `activation` summaries. Durable Objects does not implement
+process-heartbeat effect recovery; its recoveryFailures category is empty.
+Recovery failures are durable records, not a history of transient database or
+exporter exceptions.
 
 ## A query that works across adapters
 

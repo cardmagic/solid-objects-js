@@ -16,7 +16,7 @@ export interface ActorDiagnostics {
   readonly occurredAt: string
   readonly limit: number
   readonly mailbox: DiagnosticSummary
-  /** Present in SQL diagnostics; the Durable Objects host omits it. */
+  /** Present in the SQL runtime and the Durable Objects host. */
   readonly claimed?: DiagnosticSummary
   readonly outbox: DiagnosticSummary
   /** Present in SQL diagnostics; the Durable Objects host omits it. */
