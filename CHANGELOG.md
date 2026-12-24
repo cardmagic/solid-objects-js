@@ -366,6 +366,19 @@
   `withoutPendingWork` on `instances` with the request's authorization context,
   and `Unauthorized` still returns 403. Authorized read-only dashboards serve
   the page, and the page has no write controls.
+- Add a read-only Doctor page to the operator dashboard. The navigation now
+  includes a Doctor tab, and `/doctor` runs
+  `runtime.doctor.run({ roundTrip: "skip" })` and shows an overall Healthy or
+  Unhealthy result plus one row per check with Check, Status, Message, and
+  Details columns; `details` is rendered as escaped JSON when present, and every
+  value is escaped. The route declares `action: "doctor"` on `runtime`, the same
+  policy the doctor's authorization check probes, and a refused caller returns
+  403 Forbidden. The page still renders when the database schema is missing or
+  incomplete, showing the failed schema check instead of a server error. Opening
+  the page never writes probe instance or process rows, and the page has no
+  forms or write controls. Authorized read-only dashboards
+  serve the page; in `public-read-only` mode the route policy is skipped like
+  the other read pages.
 - Add a repository-root Agent Skill at `skills/solid-objects/SKILL.md` and
   Claude Code plugin manifests at `.claude-plugin/plugin.json` and
   `.claude-plugin/marketplace.json`. The skill covers when Solid Objects fits,
