@@ -230,7 +230,7 @@ describe("dashboard reminders actor filter", () => {
     expect(escapedBody).not.toContain("<script>alert(1)</script>")
   })
 
-  it("leaves the Effects and Broadcasts filters unchanged", async () => {
+  it("also exposes the actor filters on the Effects and Broadcasts lists", async () => {
     runtime = configuredRuntime()
     await runtime.install()
     const dashboard = createDashboard({ runtime, mountPath: "/" })
@@ -242,10 +242,8 @@ describe("dashboard reminders actor filter", () => {
     const effectsBody = await effects.text()
     expect(effects.status).toBe(200)
     expect(effectsBody).toContain(
-      '<form class="filters" method="get" action="/effects"><select name="status"><option value="">All statuses</option><option value="pending">pending</option><option value="processing">processing</option><option value="completed">completed</option><option value="dead">dead</option></select><button type="submit">Filter</button></form>',
+      '<form class="filters" method="get" action="/effects"><select name="status"><option value="">All statuses</option><option value="pending">pending</option><option value="processing">processing</option><option value="completed">completed</option><option value="dead">dead</option></select><input name="actor_type" placeholder="Actor type" value="ProbeActor"><input name="actor_id" placeholder="Actor ID" value="a1"><button type="submit">Filter</button></form>',
     )
-    expect(effectsBody).not.toContain('name="actor_type"')
-    expect(effectsBody).not.toContain('name="actor_id"')
 
     const broadcasts = await dashboard.fetch(
       request("/broadcasts?actor_type=ProbeActor&actor_id=a1"),
@@ -254,10 +252,8 @@ describe("dashboard reminders actor filter", () => {
     const broadcastsBody = await broadcasts.text()
     expect(broadcasts.status).toBe(200)
     expect(broadcastsBody).toContain(
-      '<form class="filters" method="get" action="/broadcasts"><select name="status"><option value="">All statuses</option><option value="pending">pending</option><option value="processing">processing</option><option value="delivered">delivered</option><option value="dead">dead</option></select><button type="submit">Filter</button></form>',
+      '<form class="filters" method="get" action="/broadcasts"><select name="status"><option value="">All statuses</option><option value="pending">pending</option><option value="processing">processing</option><option value="delivered">delivered</option><option value="dead">dead</option></select><input name="actor_type" placeholder="Actor type" value="ProbeActor"><input name="actor_id" placeholder="Actor ID" value="a1"><button type="submit">Filter</button></form>',
     )
-    expect(broadcastsBody).not.toContain('name="actor_type"')
-    expect(broadcastsBody).not.toContain('name="actor_id"')
   })
 
   it.each(["authorized-read-only", "public-read-only"] as const)(
