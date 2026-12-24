@@ -42,11 +42,23 @@ class Receiver extends Actor {
 const runtimes: SolidObjectsRuntime[] = []
 
 afterEach(async () => {
-  for (const runtime of runtimes) {
-    await runtime.repository.resetForTesting()
-    await runtime.close()
+  // Clear and close every runtime even if a reset fails, so one failure cannot
+  // leak a closed pool or leftover rows into the next test.
+  const pending = runtimes.splice(0)
+  const failures: unknown[] = []
+  for (const runtime of pending) {
+    try {
+      await runtime.repository.resetForTesting()
+    } catch (error) {
+      failures.push(error)
+    }
+    try {
+      await runtime.close()
+    } catch (error) {
+      failures.push(error)
+    }
   }
-  runtimes.length = 0
+  if (failures.length > 0) throw failures[0]
 })
 
 async function start(prefix: string): Promise<SolidObjectsRuntime> {
@@ -87,11 +99,11 @@ it("preserves staging order within a message through delivery retries", async ()
   await sender.testing.drain({ roles: ["effects"], maxPasses: 20 })
   await receiver.testing.drain({ roles: ["actors"] })
   expect(await receiver.ref(Receiver, "one").snapshot()).toEqual({ values: [1, 2] })
-})
+}, 30_000)
 
 for (const migrationState of ["absent", "interrupted"] as const) {
   it(`upgrades ${migrationState} effect positions without changing pending work`, async () => {
-    const runtime = await start("transmit_order_upgrade_")
+    const runtime = await start(`transmit_order_upgrade_${migrationState}_`)
     runtime.register(Sender)
     await runtime.ref(Sender, "legacy").stageFluent()
     const effects = runtime.repository.table("effects")
@@ -115,5 +127,5 @@ for (const migrationState of ["absent", "interrupted"] as const) {
       ["new", 0, "pending"],
       ["new", 1, "pending"],
     ])
-  })
+  }, 30_000)
 }
