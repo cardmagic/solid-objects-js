@@ -124,6 +124,17 @@
   queued messages for the resumed actor can run. The CLI prints the returned
   object as JSON with the `{ source: "cli" }` authorization context and lists
   both commands in `--help`.
+- Pause and resume instances from the operator dashboard through the audited
+  runtime path. `POST /instances/:id/pause` and `POST /instances/:id/resume`
+  now call `runtime.administration.pause()` and `.resume()` with the request's
+  authorization context instead of updating the row directly, so each change
+  writes one `instance.pause` or `instance.resume` row to
+  `solid_objects_administration_events` with the instance id as subject and the
+  identity from `administrationIdentity`, and a resume wakes the `actors` role
+  so queued messages can run. The existing `pause` and `resume` route policies
+  on `instances` still apply, an authorization refusal returns 403 Forbidden, an
+  unknown instance returns 404, and repeating a click is a no-op with no audit
+  row.
 - Add `runtime.administrationEvents.all()` to read the `administration_events`
   audit trail through the public API. The list is newest first and frozen,
   accepts optional `action`, `kind`, `subjectId`, and `limit` filters (`limit`

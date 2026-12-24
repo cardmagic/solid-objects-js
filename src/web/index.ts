@@ -293,9 +293,15 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         method: "POST",
         path: "/instances/:id/pause",
         policy: policy("pause", "instances"),
-        handle: async ({ params }) => {
+        handle: async (context) => {
+          const { params, requestContext } = internalContext(context)
           const id = requiredParam(params, "id")
-          if (!(await this.store.setPaused({ id, paused: true }))) return notFoundResponse()
+          const identity = await this.store.instanceIdentity(id)
+          if (!identity) return notFoundResponse()
+          await this.options.runtime.administration.pause({
+            ...identity,
+            authorizationContext: requestContext.authorizationContext,
+          })
           return redirectResponse(this.path(`/instances/${id}`))
         },
       }),
@@ -303,9 +309,15 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         method: "POST",
         path: "/instances/:id/resume",
         policy: policy("resume", "instances"),
-        handle: async ({ params }) => {
+        handle: async (context) => {
+          const { params, requestContext } = internalContext(context)
           const id = requiredParam(params, "id")
-          if (!(await this.store.setPaused({ id, paused: false }))) return notFoundResponse()
+          const identity = await this.store.instanceIdentity(id)
+          if (!identity) return notFoundResponse()
+          await this.options.runtime.administration.resume({
+            ...identity,
+            authorizationContext: requestContext.authorizationContext,
+          })
           return redirectResponse(this.path(`/instances/${id}`))
         },
       }),
