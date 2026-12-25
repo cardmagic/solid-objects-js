@@ -436,6 +436,17 @@ function messageColumns(): readonly Column[] {
   ]
 }
 
+function messageListColumns(): readonly Column[] {
+  return [
+    { key: "operation", label: "Operation", kind: "link", path: "/messages" },
+    { key: "actor_type", label: "Actor" },
+    { key: "actor_id", label: "Actor ID" },
+    { key: "delivery_mode", label: "Delivery" },
+    { key: "sequence", label: "Sequence" },
+    { key: "attempt_count", label: "Attempts" },
+  ]
+}
+
 function reminderColumns(): readonly Column[] {
   return [
     { key: "operation", label: "Operation" },
@@ -518,7 +529,7 @@ function processColumns(): readonly Column[] {
 }
 
 export const DASHBOARD_COLUMNS = Object.freeze({
-  messages: messageColumns(),
+  messages: messageListColumns(),
   reminders: [...reminderListColumns(), reminderActionsColumn()],
   effects: [...effectListColumns(), effectActionsColumn()],
   broadcasts: [...broadcastColumns(), broadcastActionsColumn()],
