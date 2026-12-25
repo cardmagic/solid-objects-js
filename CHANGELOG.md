@@ -763,6 +763,21 @@
   whole interval. Run the file with Node.js 24.4 or newer to print the JSON
   summary; `proveRecurringReminderMissedPolicies()` can also be imported by a
   test. No runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/idempotent-send.ts` shows how to make an async send
+  idempotent with `send.with({ idempotencyKey })` and `runtime.testing.drain()`
+  with no sleeps. Two `Wallet.deposit({ amount: 25 })` sends with the same key
+  return the same message ID and apply once, while the same key with a
+  different amount throws `IdempotencyConflict` ("idempotency key identifies a
+  different invocation"); an unkeyed `deposit({ amount: 10 })` runs as its own
+  message. After `drain()` runs exactly two messages, the wallet holds a
+  balance of 35 from two deposits, both keyed references report the same
+  completed outcome, `findBy({ idempotencyKey })` returns the keyed message
+  (and `undefined` for an unused key), and resending the key after completion
+  returns the completed message with no further work while a different amount
+  still conflicts. Run the file with Node.js 24.4 or newer to print the JSON
+  summary; `proveIdempotentSend()` can also be imported by a test. No runtime
+  change and no new public API.
 
 ## 1.2.3 - 2026-12-08
 
