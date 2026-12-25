@@ -61,6 +61,7 @@ const expectedSummary = {
   hiddenTokenDelivered: false,
   drainedAfterUnsubscribe: 1,
   envelopesAfterUnsubscribe: 3,
+  countAfterUnsubscribe: 3,
   unauthorizedError: {
     name: "Unauthorized",
     message: "actor subscription is not authorized",

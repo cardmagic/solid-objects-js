@@ -34,7 +34,7 @@ export class Counter extends Actor {
   override observables(): Record<string, unknown> {
     return {
       count: broadcastValue(this.count),
-      secret: broadcastInvalidation({ count: this.count, token: "hidden" }),
+      secret: broadcastInvalidation({ count: this.count, token: "hidden-invalidation-token" }),
     }
   }
 }
@@ -64,6 +64,7 @@ export interface BroadcastSubscriptionSummary {
   hiddenTokenDelivered: boolean
   drainedAfterUnsubscribe: number
   envelopesAfterUnsubscribe: number
+  countAfterUnsubscribe: number
   unauthorizedError: UnauthorizedErrorRecord
   unauthorizedEnvelopes: number
   temporaryStateRemoved: boolean
@@ -123,8 +124,15 @@ export async function proveBroadcastSubscription(): Promise<BroadcastSubscriptio
     })
     assert.equal(delivered.length, 1)
     const subscribeSnapshot = recordInvalidation(envelopeAt(delivered, 0))
-    assert.deepEqual(subscribeSnapshot.invalidations, ["secret"])
-    assert.equal("secret" in subscribeSnapshot.observables, false)
+    assert.deepEqual(subscribeSnapshot, {
+      version: 1,
+      kind: "invalidation",
+      actorType: "Counter",
+      actorId: "a",
+      revision: "0",
+      observables: { count: 0 },
+      invalidations: ["secret"],
+    })
 
     await Counter.ref("a").increment()
     const envelopesBeforeDrain = delivered.length
@@ -134,16 +142,33 @@ export async function proveBroadcastSubscription(): Promise<BroadcastSubscriptio
     assert.equal(drainedAfterFirstIncrement, 1)
     assert.equal(delivered.length, 2)
     const firstChange = recordInvalidation(envelopeAt(delivered, 1))
-    assert.deepEqual(firstChange.invalidations, ["secret"])
+    assert.deepEqual(firstChange, {
+      version: 1,
+      kind: "invalidation",
+      actorType: "Counter",
+      actorId: "a",
+      revision: "1",
+      observables: { count: 1 },
+      invalidations: ["secret"],
+    })
 
     await Counter.ref("a").increment()
     const drainedAfterSecondIncrement = await runtime.testing.drain()
     assert.equal(drainedAfterSecondIncrement, 1)
     assert.equal(delivered.length, 3)
     const secondChange = recordInvalidation(envelopeAt(delivered, 2))
+    assert.deepEqual(secondChange, {
+      version: 1,
+      kind: "invalidation",
+      actorType: "Counter",
+      actorId: "a",
+      revision: "2",
+      observables: { count: 2 },
+      invalidations: ["secret"],
+    })
 
     const hiddenTokenDelivered = delivered.some((envelope) =>
-      JSON.stringify(envelope).includes("hidden"),
+      JSON.stringify(envelope).includes("hidden-invalidation-token"),
     )
     assert.equal(hiddenTokenDelivered, false)
 
@@ -153,7 +178,8 @@ export async function proveBroadcastSubscription(): Promise<BroadcastSubscriptio
       actorType: Counter.actorType,
       actorId: "a",
     })
-    await Counter.ref("a").increment()
+    const countAfterUnsubscribe = await Counter.ref("a").increment()
+    assert.equal(countAfterUnsubscribe, 3)
     const drainedAfterUnsubscribe = await runtime.testing.drain()
     assert.equal(drainedAfterUnsubscribe, 1)
     const envelopesAfterUnsubscribe = delivered.length
@@ -180,6 +206,10 @@ export async function proveBroadcastSubscription(): Promise<BroadcastSubscriptio
       unauthorizedError = { name: error.name, message: error.message }
     }
     assert.ok(unauthorizedError, "expected the private subscription to be rejected")
+    assert.deepEqual(unauthorizedError, {
+      name: "Unauthorized",
+      message: "actor subscription is not authorized",
+    })
     assert.equal(unauthorizedEnvelopes.length, 0)
 
     summary = {
@@ -192,6 +222,7 @@ export async function proveBroadcastSubscription(): Promise<BroadcastSubscriptio
       hiddenTokenDelivered,
       drainedAfterUnsubscribe,
       envelopesAfterUnsubscribe,
+      countAfterUnsubscribe,
       unauthorizedError,
       unauthorizedEnvelopes: unauthorizedEnvelopes.length,
     }
