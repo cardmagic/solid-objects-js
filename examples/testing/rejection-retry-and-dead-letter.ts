@@ -184,6 +184,7 @@ export async function proveRejectionRetryAndDeadLetter(): Promise<RejectionRetry
   const runtime = configure({
     database: sqlite({ path: join(directory, "state.sqlite3") }),
     maxAttempts: 3,
+    // Zero retry delay: drain() runs each retry immediately, proving retries without sleeps.
     retryDelayMilliseconds: () => 0,
     // Local demo only: these callbacks allow every call, so replace them before the app
     // accepts actor IDs from a caller.
