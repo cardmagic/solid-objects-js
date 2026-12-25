@@ -213,8 +213,8 @@ own administration policy.
 The packaged `solid-objects` executable loads a configured runtime exported as
 default or `runtime` from `solid-objects.config.js`, or from `--config PATH`.
 It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
-`retry-dead-letter`, `reminders`, `resume-reminder`, `start-redrive`,
-`reconciliation`, and `prune`.
+`retry-dead-letter`, `reminders`, `resume-reminder`, `redrives`,
+`start-redrive`, `cancel-redrive`, `reconciliation`, and `prune`.
 `inspect ACTOR_TYPE ACTOR_ID [--limit N]` prints one actor's diagnostics from
 `runtime.diagnostics()`; write `--` before a flag-like argument, for example
 `solid-objects inspect Counter -- --shard`. `dead-letters [--actor-type TYPE]
@@ -226,7 +226,12 @@ broadcasts instead, filtered by actor when given. `start-redrive
 effects|broadcasts [--actor-type TYPE] [--failed-after ISO_DATE]
 [--limit N]` starts a redrive task over dead effects or broadcasts, filtered
 by actor type, failure time (an ISO date), or row limit, and prints the task
-as JSON without its `cancel` method.
+as JSON without its `cancel` method. `redrives [--status STATUS]` prints the
+JSON task list matching `runtime.redrives.all()`, filtered by status
+(`running`, `completed`, or `cancelled`) when given, and `cancel-redrive ID`
+cancels a running redrive and prints the resulting task matching
+`runtime.redrives.cancel()`. Both pass `{ source: "cli" }` as the
+authorization context.
 `retry-dead-letter ID [--kind effects|broadcasts]` retries one dead
 actor message, or one dead effect or broadcast when `--kind` is given. Without
 `--kind` it prints `{ messageId, requestId }`; with `--kind` it prints the
