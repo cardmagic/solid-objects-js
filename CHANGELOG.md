@@ -763,6 +763,26 @@
   whole interval. Run the file with Node.js 24.4 or newer to print the JSON
   summary; `proveRecurringReminderMissedPolicies()` can also be imported by a
   test. No runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/rejection-retry-and-dead-letter.ts` shows how to prove a
+  domain rejection, a retryable error that exhausts `maxAttempts` into a dead
+  letter, and `runtime.deadLetters.retry()` with `runtime.testing.drain()` and
+  no sleeps. With `maxAttempts: 3` and `retryDelayMilliseconds: () => 0`, an
+  `Account` actor rejects a negative deposit through `this.reject()`. A direct
+  call throws `Rejected` with the `invalid_amount` code and `{ amount: -5 }`
+  details, and the queued refusal finishes `rejected` after one attempt, raises
+  `Rejected` from `result()`, and creates no dead letter. A `charge` whose
+  handler throws `Error("temporary outage")` ends `dead` after three attempts,
+  rolls its balance change back, raises `MessageFailed` from `result()`, and
+  does not block a later deposit, which completes and shows the balance without
+  the failed charge. The single dead letter records the `charge` arguments,
+  attempts, and error. After the outage clears, calling
+  `runtime.deadLetters.retry(id)` twice returns the same replacement ID,
+  draining runs the replacement once to completion, the original stays `dead`
+  with its error, the dead letter records the replacement ID, and the balance
+  reflects the replacement charge once. Run the file with Node.js 24.4 or newer
+  to print the JSON summary; `proveRejectionRetryAndDeadLetter()` can also be
+  imported by a test. No runtime change and no new public API.
 
 ## 1.2.3 - 2026-12-08
 

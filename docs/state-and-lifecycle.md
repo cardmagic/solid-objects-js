@@ -169,6 +169,12 @@ Throwing another error rolls the turn back and schedules a retry according to
 `NonRetryableError` only when retry cannot help; the message goes directly to a
 terminal dead letter. See [Errors and recovery](errors-and-recovery.md).
 
+Run the
+[rejection, retry, and dead-letter example](../examples/testing/rejection-retry-and-dead-letter.ts)
+to prove a domain rejection, an exhausted retry that becomes a dead letter, and
+a linked `runtime.deadLetters.retry()` replacement with `runtime.testing.drain()`
+and no sleeps.
+
 ## Queries and snapshots
 
 Reading a public field or getter through an actor reference is an ordered
