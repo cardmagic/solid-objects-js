@@ -14,6 +14,7 @@ import {
 } from "./assets.js"
 import { deadLetterList } from "./dead-letter-list.js"
 import { deadRowList } from "./dead-row-list.js"
+import { mailboxList } from "./mailbox-list.js"
 import { DASHBOARD_COLUMNS, DashboardView, escapeHtml } from "./render.js"
 import { DashboardStore, type DashboardStatistics } from "./store.js"
 import type {
@@ -361,11 +362,27 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
           const { request, view } = internalContext(context)
           const search = new URL(request.url).searchParams
           const membership = search.get("membership") === "claimed" ? "claimed" : "ready"
-          const page = await this.store.mailbox({ ...pageOptions(search), membership })
-          const filter = `<form class="filters" method="get"><select name="membership"><option value="ready"${membership === "ready" ? " selected" : ""}>Ready</option><option value="claimed"${membership === "claimed" ? " selected" : ""}>Claimed</option></select><button type="submit">Filter</button></form>`
+          const options = pageOptions(search)
+          const actorType = nonBlank(options.actorType)
+          const actorId = nonBlank(options.actorId)
+          const page =
+            actorType === undefined && actorId === undefined
+              ? await this.store.mailbox({ ...options, membership })
+              : await mailboxList(this.options.runtime, {
+                  membership,
+                  page: options.page,
+                  perPage: options.perPage,
+                  actorType,
+                  actorId,
+                })
           return {
             title: "Mailbox",
-            content: `${filter}${view.recordsPage({ title: "Mailbox", page, columns: DASHBOARD_COLUMNS.messages, extraQuery: { membership } })}`,
+            content: `${mailboxFilter(membership, search)}${view.recordsPage({
+              title: "Mailbox",
+              page,
+              columns: DASHBOARD_COLUMNS.messages,
+              extraQuery: { membership, actor_type: actorType, actor_id: actorId },
+            })}`,
           }
         },
       }),
@@ -946,6 +963,12 @@ function deadLettersFilter(path: string, search: URLSearchParams): string {
   return `<form class="filters" method="get" action="${escapeHtml(path)}">${field("actor_type", "Actor type")}${field("actor_id", "Actor ID")}<button type="submit">Filter</button></form>`
 }
 
+function mailboxFilter(membership: "ready" | "claimed", search: URLSearchParams): string {
+  const field = (name: string, placeholder: string) =>
+    `<input name="${name}" placeholder="${placeholder}" value="${escapeHtml(search.get(name) ?? "")}">`
+  return `<form class="filters" method="get"><select name="membership"><option value="ready"${membership === "ready" ? " selected" : ""}>Ready</option><option value="claimed"${membership === "claimed" ? " selected" : ""}>Claimed</option></select>${field("actor_type", "Actor type")}${field("actor_id", "Actor ID")}<button type="submit">Filter</button></form>`
+}
+
 function auditEventsFilter(path: string, search: URLSearchParams): string {
   const field = (name: string, placeholder: string) =>
     `<input name="${name}" placeholder="${placeholder}" value="${escapeHtml(search.get(name) ?? "")}">`
@@ -1062,6 +1085,10 @@ function isoTime(value: Date): string {
 
 function nonEmpty(value: string | null): string | undefined {
   return value === null || value === "" ? undefined : value
+}
+
+function nonBlank(value: string | null): string | undefined {
+  return value === null || value.trim() === "" ? undefined : value
 }
 
 function pageOptions(search: URLSearchParams): {

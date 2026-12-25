@@ -352,6 +352,13 @@
   the Reminders and Dead letters lists. The count reflects the filters,
   unfiltered rows keep the same newest-first order and page size, and read-only
   dashboards show the same filters and columns while hiding Retry.
+- Filter the operator dashboard Mailbox page by actor type and exact actor ID.
+  `/mailbox` now shows an Actor column before Actor ID and adds Actor type and
+  Actor ID inputs to the membership filter form: the exact actor filters combine
+  with Ready/Claimed membership, keep their filled-in values, and carry through
+  pagination links. The count reflects the filters; rows keep the same order and
+  page size of 25 (at most 200), and blank filter values are ignored. Read-only
+  dashboards show the same filters and columns.
 - Resuming a paused reminder now writes one `reminder.resume` row to
   `solid_objects_administration_events` on the SQL runtime, with the reminder id
   as the subject and the operator identity from `administrationIdentity`.
