@@ -345,12 +345,15 @@ operations that check and recover an effect whose worker became stale. See
 
 ### `administration_events`
 
-One row for each dead-letter retry and each redrive transition. The runtime
-writes the row in the same transaction as the change. Other administration
-calls, such as `runtime.deadLetters.all()` or `runtime.redrives.find()`, write
-no row. This table is not a full history of administration access. The
-`admin_events_occurred` index on `(occurred_at_ms, id)` serves reads in time
-order. See [Operations](operations.md).
+One row for each dead-letter retry, each redrive transition, each reminder
+resume that moves a paused reminder to `scheduled`, and each instance pause or
+resume that changes the instance. The runtime writes the row in the same
+transaction as the change. Other administration calls, such as
+`runtime.deadLetters.all()`, `runtime.redrives.find()`, or a resume of an
+already scheduled reminder, write no row. This table is not a full history of
+administration access. The `admin_events_occurred` index on
+`(occurred_at_ms, id)` serves reads in time order. See
+[Operations](operations.md).
 
 The `action` column has one of these values:
 
@@ -360,20 +363,27 @@ The `action` column has one of these values:
 - `redrive.cancel`: an operator cancelled a running redrive task.
 - `redrive.finish`: the redrive poll closed the task, because no rows were left
   to move or the task reached its `move_limit`.
+- `reminder.resume`: an operator resumed a paused reminder, moving it back to
+  `scheduled`. A resume of a reminder that is already scheduled writes no row.
+- `instance.pause`: an operator paused an instance. A pause of an instance that
+  is already paused writes no row.
+- `instance.resume`: an operator resumed a paused instance. A resume of an
+  instance that is not paused writes no row.
 
-| Column           | Meaning                                                                      |
-| ---------------- | ---------------------------------------------------------------------------- |
-| `id`             | The event id. The primary key.                                               |
-| `action`         | The action. See the list above.                                              |
-| `kind`           | `message`, `effect`, or `broadcast`. A redrive has `effect` or `broadcast`.  |
-| `subject_id`     | The dead-letter id, the effect id, the broadcast id, or the redrive task id. |
-| `filters`        | The redrive filters, as JSON. Null for `dead_letter.retry`.                  |
-| `actor`          | The identity from `administrationIdentity`. See the note below.              |
-| `occurred_at_ms` | The time of the action.                                                      |
+| Column           | Meaning                                                                                                                 |
+| ---------------- | ----------------------------------------------------------------------------------------------------------------------- |
+| `id`             | The event id. The primary key.                                                                                          |
+| `action`         | The action. See the list above.                                                                                         |
+| `kind`           | `message`, `effect`, `broadcast`, `reminder`, or `instance`. A redrive has `effect` or `broadcast`.                     |
+| `subject_id`     | The dead-letter id, the effect id, the broadcast id, the redrive task id, the reminder id, or the instance id.          |
+| `filters`        | The redrive filters, as JSON. Null for `dead_letter.retry`, `reminder.resume`, `instance.pause`, and `instance.resume`. |
+| `actor`          | The identity from `administrationIdentity`. See the note below.                                                         |
+| `occurred_at_ms` | The time of the action.                                                                                                 |
 
-For `dead_letter.retry` and `redrive.start`, `actor` is the identity of the
-caller. For `redrive.cancel` and `redrive.finish`, `actor` is the identity that
-started the task, copied from `redrives.actor`. `actor` is null when
+For `dead_letter.retry`, `redrive.start`, `reminder.resume`, `instance.pause`,
+and `instance.resume`, `actor` is the identity of the caller. For
+`redrive.cancel` and `redrive.finish`, `actor` is the identity that started the
+task, copied from `redrives.actor`. `actor` is null when
 `administrationIdentity` gives no identity.
 
 ### `redrives`

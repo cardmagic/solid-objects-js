@@ -160,17 +160,22 @@ redirects 303 to the list and keeps the current query string. `Unauthorized`
 answers 403, `UnknownDeadRow` answers 404, any other `SolidObjectsError` renders
 the list with status 422 and the error text, and any other error answers 500.
 
-Every retry and every redrive transition writes one row to
-`solid_objects_administration_events`, holding the action, the kind, the
-subject, and the identity that asked for it.
+Every retry, every reminder resume that moves a paused reminder to `scheduled`,
+every instance pause or resume that changes the instance, and every redrive
+transition write one row to `solid_objects_administration_events`, holding the
+action, the kind, the subject, and the actor.
 
 The reminders page shows the Actor and Actor ID columns from each reminder's
 owning instance. It filters by exact-match `actor_type` and `actor_id` query
 parameters. The actor filters combine with `status`, pagination, and the Resume
 redirect. The filters and columns appear in every access mode, including
 read-only dashboards. The page shows a Resume action on paused rows and calls
-`runtime.reminders.resume()`. If the runtime refuses a resume, the list renders
-again with status 422, keeping the current filter and page.
+`runtime.reminders.resume()`. A resume that moves a paused reminder to
+`scheduled` writes one `reminder.resume` row to
+`solid_objects_administration_events`; a resume of an already scheduled
+reminder writes none. An authorization refusal answers 403, any other
+`SolidObjectsError` renders the list again with status 422 and the error text,
+keeping the current filter and page, and any other error answers 500.
 
 `HEAD /` performs only a schema reachability query and creates no CSRF session
 state. Use it for liveness checks instead of polling the full dashboard.
