@@ -17,6 +17,7 @@ let lastTick = 0
 let maximumTimerGapMilliseconds = 0
 const attempts: number[] = []
 const ticksAtLoss: number[] = []
+let abortTimer: ReturnType<typeof setTimeout> | undefined
 
 function block(milliseconds: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, milliseconds)
@@ -73,6 +74,10 @@ const runtime = createRuntime({
       attempts.push(event.attempt)
       ticksAtLoss.push(ticks)
       writeSync(1, `${JSON.stringify({ event: "lost", attempts, ticks })}\n`)
+      // Arm the timer abort after two losses so a slow host cannot fire it at the
+      // yield between the first and second loss.
+      if (scenario === "lease-timer" && attempts.length === 2)
+        abortTimer = setTimeout(() => controller.abort(), 0)
       if (scenario.startsWith("lease-callback") && attempts.length === 3) controller.abort()
     }
     if (!lastTick || leaseScenario) return
@@ -113,8 +118,6 @@ const timer = setInterval(() => {
   lastTick = now
   ticks += 1
 }, 20)
-const abortTimer =
-  scenario === "lease-timer" ? setTimeout(() => controller.abort(), 900) : undefined
 process.stdin.once("data", () => {
   inputReceived = true
 })
