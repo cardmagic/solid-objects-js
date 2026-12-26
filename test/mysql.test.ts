@@ -888,7 +888,7 @@ describeMySQL("MySQL adapter", () => {
         await upgraded.close()
       }
     }
-  })
+  }, 30_000)
 })
 
 function dashboardContext() {
