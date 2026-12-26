@@ -11,6 +11,12 @@ has a stable identity, and its state lives in the SQL database that your app
 already uses. [Virtual actors in TypeScript and Node.js](docs/virtual-actors.md)
 explains the model.
 
+**Correctness evidence.** Delivery is at least once, not exactly once. See the
+[race-condition example](docs/guides/race-conditions.md) and the CI-run
+[worker crash-recovery and fencing demo](examples/failure-recovery/demo.ts)
+for how ordered actor state survives competing calls and stale workers.
+External effects still require idempotency.
+
 **Status.** Version 1.0: the public API follows semantic versioning and does
 not break before 2.0. [Versioning](docs/versioning.md) gives the limits of the
 promise.
