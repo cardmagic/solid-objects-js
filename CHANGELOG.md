@@ -878,6 +878,28 @@
   `findBy({ idempotencyKey })` returns the keyed message. Run the file with
   Node.js 24.4 or newer to print the JSON summary; `proveIdempotentSend()`
   can also be imported by a test. No runtime change and no new public API.
+- Documentation only. [Operations](docs/operations.md) now has a "Choose a
+  database layout" table for one SQLite writer, several processes on one host,
+  and processes on more than one host, with what to set for each and a link to
+  the page that states each rule. The agent guide's "SQLite single-owner mode"
+  paragraph links to the table. No runtime change and no new public API.
+- Documentation only. Step 6 of the agent guide, `docs/agents.md`, now shows
+  how one actor sends a message to another with
+  `this.sendTo(Other.ref(id)).operation(...)` and embeds
+  `examples/actor-messages.ts`. Its mistakes table and the step 10
+  troubleshooting table name `ActorCallCycle`, which the runtime throws when
+  actor code calls another actor directly or with `send`. No runtime change
+  and no new public API.
+- Documentation only. The step 10 troubleshooting table of the agent guide,
+  `docs/agents.md`, now has rows for `UnknownActorType` and
+  `IdempotencyConflict`, and step 10 links
+  [Errors and recovery](docs/errors-and-recovery.md). No runtime change and no
+  new public API.
+- Documentation only. The agent guide, `docs/agents.md`, now links the
+  service and background-job authorization policy from its authorize step and
+  the [Hono example](docs/hono.md) from its guides step. The README "Read more"
+  list now links [Errors and recovery](docs/errors-and-recovery.md). No runtime
+  change and no new public API.
 
 ## 1.2.3 - 2026-12-08
 
