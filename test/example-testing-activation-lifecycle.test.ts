@@ -95,7 +95,7 @@ const expectedSummary = {
 
 describe("testing activation lifecycle example", () => {
   it(
-    "proves drain and synchronous calls activate and deactivate each turn, a kept worker reuses onActivate private state across turns and a rolled-back failure, and worker.stop runs onDeactivate",
+    "proves a one-message drain call and synchronous calls activate and deactivate, a kept worker reuses onActivate private state across turns and a rolled-back failure, and worker.stop runs onDeactivate",
     { timeout: 30_000 },
     async () => {
       const example = (await import(exampleModulePath)) as ActivationLifecycleModule

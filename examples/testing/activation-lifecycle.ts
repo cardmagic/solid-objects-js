@@ -130,9 +130,10 @@ export async function proveActivationLifecycle(): Promise<ActivationLifecycleSum
   try {
     await runtime.install()
 
-    // runtime.testing.drain() releases the activation at the end of every drained turn,
-    // so each turn gets a fresh onActivate() and onDeactivate() while the operation still
-    // sees the private field opened by onActivate().
+    // drain() builds a one-shot worker and stops it before returning, so each drain call
+    // activates the actor for its drained turn and deactivates before returning (a drain
+    // call that spans several turns for one actor reuses one activation until it
+    // returns). The operation still sees the private field opened by onActivate().
     const drainStart = events.length
     const drain = Device.ref("drain")
     const firstDrainMessage = await drain.send.read()
