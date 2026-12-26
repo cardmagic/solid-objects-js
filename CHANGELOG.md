@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-26
+
 - **Breaking:** `runtime.reconciliation.statesFor()`, `instancesFor()`, and
   `orphaned()` now reject an `actorIds` or `ownerIds` list that is not an array
   or holds `null`, `undefined`, an empty string, or another non-identifier
@@ -763,6 +765,141 @@
   whole interval. Run the file with Node.js 24.4 or newer to print the JSON
   summary; `proveRecurringReminderMissedPolicies()` can also be imported by a
   test. No runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/application-write-guard.ts` shows the
+  `guardApplicationDatabase()` boundary end to end on two SQLite files. Writes
+  through the guarded facade work outside actor execution, and `SELECT` reads
+  work inside operations, while direct writes, a write disguised as
+  `get(... RETURNING ...)`, and a write after an awaited timer inside
+  operations reject with `MessageFailed` carrying
+  `ApplicationWriteForbidden`. Run the file with Node.js 24.4 or newer to print
+  the JSON summary; `proveApplicationWriteGuard()` can also be imported by a
+  test. No runtime change and no new public API.
+- Documentation only. New tested example: `examples/testing/delayed-send.ts`
+  shows how `send.with({ availableAt })` with a future time holds a message,
+  later messages on the same actor, and a synchronous call behind it, which
+  rejects with `SyncTimeout` naming the delayed message as its blocker. Run
+  the file with Node.js 24.4 or newer to print the JSON summary;
+  `proveDelayedSend()` can also be imported by a test. No runtime change and
+  no new public API.
+- Documentation only. New tested example:
+  `examples/testing/activation-lifecycle.ts` shows when an actor keeps a
+  process-local resource opened in `onActivate()` across turns and when
+  `onDeactivate()` releases it, including that a failed turn rolls back
+  durable state without dropping a reused private field. Run the file with
+  Node.js 24.4 or newer to print the JSON summary;
+  `proveActivationLifecycle()` can also be imported by a test. No runtime
+  change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/pruned-idempotency-key.ts` shows what happens to an
+  idempotency key after message retention prunes its finished message row.
+  `reference.findBy({ idempotencyKey })` throws `MessagePruned` for the
+  pruned key and returns `undefined` for a key never sent, and resending the
+  pruned key creates a new message that executes again. Run the file with
+  Node.js 24.4 or newer to print the JSON summary;
+  `provePrunedIdempotencyKey()` can also be imported by a test. No runtime
+  change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/reminder-cancellation.ts` shows reminder cancellation by
+  operation name, by operation plus key, through the `ReminderHandle`
+  returned by `schedule()`, and with `unscheduleAll(operation)`, plus how a
+  rejected turn, a reschedule in the same turn, and an undeclared operation
+  interact with cancellation, with no sleeps. Run the file with Node.js 24.4 or
+  newer to print the JSON summary; `proveReminderCancellation()` can also be
+  imported by a test. No runtime change and no new public API.
+- Documentation only. New tested example: `examples/testing/snapshot-reads.ts`
+  shows the `snapshot()` contract: an actor that has never received a message
+  reads without creating rows, a snapshot returns the last committed state as a
+  deeply frozen value while an async message is queued, and an ordered getter
+  query runs the queued message first. Run the file with Node.js 24.4 or newer
+  to print the JSON summary; `proveSnapshotReads()` can also be imported by a
+  test. No runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/destroy-and-reincarnation.ts` shows that
+  `reference.destroy()` removes the current incarnation and its owned rows,
+  that repeating it returns `false`, that a later message starts a new
+  incarnation, and that a caller waiting on a message queued before the
+  destroy receives `ActorDestroyed`. Run the file with Node.js 24.4 or newer to print the JSON
+  summary; `proveDestroyAndReincarnation()` can also be imported by a test.
+  No runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/dead-effect-redrive.ts` shows how a bulk dead-effect
+  redrive after a provider outage moves dead effects in bounded batches through
+  `runtime.redrives.advance()` without starting duplicate tasks, and what a
+  limited or cancelled redrive leaves behind. Run the file with Node.js 24.4 or
+  newer to print the JSON summary; `proveDeadEffectRedrive()` can also be
+  imported by a test. No runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/actor-to-actor-messages.ts` shows the `sendTo` delivery
+  rules: a message staged with `this.sendTo()` is delivered only after the
+  source turn commits, a source turn that throws discards it, and a direct
+  `await` call or `send` to another actor from actor code fails with
+  `MessageFailed` carrying `ActorCallCycle`. Run the file with Node.js 24.4 or newer to print the JSON
+  summary; `proveActorToActorMessages()` can also be imported by a test. No
+  runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/commit-action-transaction.ts` shows that a commit action
+  writing an application table through `context.connection` commits and rolls
+  back in the same SQLite transaction as the actor state. Run the file with
+  Node.js 24.4 or newer to print the JSON summary;
+  `proveCommitActionTransaction()` can also be imported by a test. No runtime
+  change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/broadcast-subscription.ts` shows how to drive realtime
+  broadcast delivery deterministically with `runtime.testing.drain()` and no
+  sleeps, and how value and invalidation observables appear to a subscribed
+  client. Run the file with Node.js 24.4 or newer to print the JSON summary;
+  `proveBroadcastSubscription()` can also be imported by a test. No runtime
+  change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/state-migration.ts` shows state migrations across
+  `stateVersion` changes on SQLite. `snapshot()` returns stored version-1
+  state migrated to version 3 without rewriting the row, the next successful
+  commit persists the migrated state at `state_version` 3, and a missing
+  migration raises `StateMigrationError` and leaves the stored row unchanged.
+  Run the file with Node.js 24.4 or newer to print the JSON summary;
+  `proveStateMigration()` can also be imported by a test. No runtime change
+  and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/rejection-retry-and-dead-letter.ts` shows three message
+  outcomes on one actor: a domain rejection through `this.reject()` finishes
+  `rejected` after one attempt and leaves no dead letter, a retryable error
+  that exhausts `maxAttempts` ends `dead` and rolls back its state change,
+  and `runtime.deadLetters.retry(id)` creates one replacement that runs once,
+  using `runtime.testing.drain()` and no sleeps. Run the file with Node.js
+  24.4 or newer to print the JSON summary;
+  `proveRejectionRetryAndDeadLetter()` can also be imported by a test. No
+  runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/idempotent-send.ts` shows idempotent async sends with
+  `send.with({ idempotencyKey })` and `runtime.testing.drain()`, with no
+  sleeps. Two sends with the same key share one message, the same key with
+  different arguments throws `IdempotencyConflict`, and
+  `findBy({ idempotencyKey })` returns the keyed message. Run the file with
+  Node.js 24.4 or newer to print the JSON summary; `proveIdempotentSend()`
+  can also be imported by a test. No runtime change and no new public API.
+- Documentation only. [Operations](docs/operations.md) now has a "Choose a
+  database layout" table for one SQLite writer, several processes on one host,
+  and processes on more than one host, with what to set for each and a link to
+  the page that states each rule. The agent guide's "SQLite single-owner mode"
+  paragraph links to the table. No runtime change and no new public API.
+- Documentation only. Step 6 of the agent guide, `docs/agents.md`, now shows
+  how one actor sends a message to another with
+  `this.sendTo(Other.ref(id)).operation(...)` and embeds
+  `examples/actor-messages.ts`. Its mistakes table and the step 10
+  troubleshooting table name `ActorCallCycle`, which the runtime throws when
+  actor code calls another actor directly or with `send`. No runtime change
+  and no new public API.
+- Documentation only. The step 10 troubleshooting table of the agent guide,
+  `docs/agents.md`, now has rows for `UnknownActorType` and
+  `IdempotencyConflict`, and step 10 links
+  [Errors and recovery](docs/errors-and-recovery.md). No runtime change and no
+  new public API.
+- Documentation only. The agent guide, `docs/agents.md`, now links the
+  service and background-job authorization policy from its authorize step and
+  the [Hono example](docs/hono.md) from its guides step. The README "Read more"
+  list now links [Errors and recovery](docs/errors-and-recovery.md). No runtime
+  change and no new public API.
 
 ## 1.2.3 - 2026-12-08
 

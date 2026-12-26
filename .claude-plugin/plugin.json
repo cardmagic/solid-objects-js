@@ -1,6 +1,6 @@
 {
   "name": "solid-objects",
-  "version": "1.2.3",
+  "version": "1.3.0",
   "description": "SQL-backed virtual actor library for TypeScript and Node.js: durable state, ordered updates, delayed work, and transactional effects",
   "author": {
     "name": "Lucas Carlson",
