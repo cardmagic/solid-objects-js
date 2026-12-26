@@ -56,7 +56,7 @@ From an empty directory:
 mkdir ticket-demo && cd ticket-demo
 npm init -y
 npm pkg set type=module
-npm install solid-objects@1.2.3
+npm install solid-objects@1.3.0
 ```
 
 These are the commands of the README installation, with the same version pin.
