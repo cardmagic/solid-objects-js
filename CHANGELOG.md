@@ -818,8 +818,8 @@
   `examples/testing/destroy-and-reincarnation.ts` shows that
   `reference.destroy()` removes the current incarnation and its owned rows,
   that repeating it returns `false`, that a later message starts a new
-  incarnation, and that a caller holding the destroyed reference receives
-  `ActorDestroyed`. Run the file with Node.js 24.4 or newer to print the JSON
+  incarnation, and that a caller waiting on a message queued before the
+  destroy receives `ActorDestroyed`. Run the file with Node.js 24.4 or newer to print the JSON
   summary; `proveDestroyAndReincarnation()` can also be imported by a test.
   No runtime change and no new public API.
 - Documentation only. New tested example:
@@ -851,6 +851,33 @@
   client. Run the file with Node.js 24.4 or newer to print the JSON summary;
   `proveBroadcastSubscription()` can also be imported by a test. No runtime
   change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/state-migration.ts` shows state migrations across
+  `stateVersion` changes on SQLite. `snapshot()` returns stored version-1
+  state migrated to version 3 without rewriting the row, the next successful
+  commit persists the migrated state at `state_version` 3, and a missing
+  migration raises `StateMigrationError` and leaves the stored row unchanged.
+  Run the file with Node.js 24.4 or newer to print the JSON summary;
+  `proveStateMigration()` can also be imported by a test. No runtime change
+  and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/rejection-retry-and-dead-letter.ts` shows three message
+  outcomes on one actor: a domain rejection through `this.reject()` finishes
+  `rejected` after one attempt and leaves no dead letter, a retryable error
+  that exhausts `maxAttempts` ends `dead` and rolls back its state change,
+  and `runtime.deadLetters.retry(id)` creates one replacement that runs once,
+  using `runtime.testing.drain()` and no sleeps. Run the file with Node.js
+  24.4 or newer to print the JSON summary;
+  `proveRejectionRetryAndDeadLetter()` can also be imported by a test. No
+  runtime change and no new public API.
+- Documentation only. New tested example:
+  `examples/testing/idempotent-send.ts` shows idempotent async sends with
+  `send.with({ idempotencyKey })` and `runtime.testing.drain()`, with no
+  sleeps. Two sends with the same key share one message, the same key with
+  different arguments throws `IdempotencyConflict`, and
+  `findBy({ idempotencyKey })` returns the keyed message. Run the file with
+  Node.js 24.4 or newer to print the JSON summary; `proveIdempotentSend()`
+  can also be imported by a test. No runtime change and no new public API.
 
 ## 1.2.3 - 2026-12-08
 
