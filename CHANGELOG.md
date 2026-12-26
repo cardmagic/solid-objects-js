@@ -834,7 +834,7 @@
   rules: a message staged with `this.sendTo()` is delivered only after the
   source turn commits, a source turn that throws discards it, and a direct
   `await` call or `send` to another actor from actor code fails with
-  `ActorCallCycle`. Run the file with Node.js 24.4 or newer to print the JSON
+  `MessageFailed` carrying `ActorCallCycle`. Run the file with Node.js 24.4 or newer to print the JSON
   summary; `proveActorToActorMessages()` can also be imported by a test. No
   runtime change and no new public API.
 - Documentation only. New tested example:
