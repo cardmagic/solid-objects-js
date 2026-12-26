@@ -28,23 +28,24 @@ interface PrunedIdempotencyKeyModule {
 }
 
 const expectedSummary = {
-  firstSend: { status: "ready" },
+  repeatedSend: { firstStatus: "ready", repeatedStatus: "ready", sameMessage: true },
+  firstDrainCount: 1,
   firstOutcome: { status: "completed", result: 25, attempts: 1 },
-  balanceAfterFirst: { balance: 25, deposits: 1 },
-  foundBeforePrune: { matchedFirstMessage: true },
+  foundBeforePrune: { found: true, sameMessage: true },
   retentionWindow: { messageRetentionMilliseconds: 30 * 24 * 60 * 60 * 1000, agedByDays: 31 },
   retentionPreview: { target: "messages", count: 1 },
   retentionPrune: { target: "messages", count: 1 },
+  remainingMessagesAfterPrune: 0,
   prunedLookup: {
     name: "MessagePruned",
     message: 'the message for idempotency key "deposit-2026-12-24-001" was pruned',
     idempotencyKey: "deposit-2026-12-24-001",
   },
   neverSentLookup: { found: false },
-  resendAfterPrune: { status: "ready", sameMessageId: false },
-  drainedAfterResend: 1,
+  resendAfterPrune: { status: "ready", sameMessage: false },
+  resendDrainCount: 1,
   resendOutcome: { status: "completed", result: 50, attempts: 1 },
-  foundAfterResend: { matchedResentMessage: true },
+  foundAfterResend: { found: true, sameMessage: true },
   finalBalance: { balance: 50, deposits: 2 },
   temporaryStateRemoved: true,
 }

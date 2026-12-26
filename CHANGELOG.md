@@ -763,18 +763,6 @@
   whole interval. Run the file with Node.js 24.4 or newer to print the JSON
   summary; `proveRecurringReminderMissedPolicies()` can also be imported by a
   test. No runtime change and no new public API.
-- Documentation only. New tested example:
-  `examples/testing/pruned-idempotency-key.ts` shows how to prove that
-  `reference.findBy({ idempotencyKey })` throws `MessagePruned` for a remembered
-  key whose message retention pruned, returns `undefined` for a key that was
-  never sent, and that a resend with the pruned key creates and executes a new
-  message. It sends one keyed deposit, ages the finished message past
-  `messageRetentionMilliseconds` (30 days by default), prunes it through
-  `runtime.retention.prune({ target: "messages" })`, checks that the
-  `MessagePruned` error carries the key, and resends the key to apply a second
-  deposit. Run the file with Node.js 24.4 or newer to print the JSON summary;
-  `provePrunedIdempotencyKey()` can also be imported by a test. No runtime change
-  and no new public API.
 
 ## 1.2.3 - 2026-12-08
 

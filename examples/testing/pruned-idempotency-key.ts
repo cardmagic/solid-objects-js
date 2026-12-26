@@ -3,6 +3,7 @@ import { existsSync } from "node:fs"
 import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
+import { DatabaseSync } from "node:sqlite"
 import { fileURLToPath } from "node:url"
 import { Actor, configure, MessagePruned, type MessageStatus, type Outcome } from "solid-objects"
 import { sqlite } from "solid-objects/database/sqlite"
@@ -39,19 +40,20 @@ export interface PrunedLookupRecord {
 }
 
 export interface PrunedIdempotencyKeySummary {
-  firstSend: { status: MessageStatus }
+  repeatedSend: { firstStatus: MessageStatus; repeatedStatus: MessageStatus; sameMessage: boolean }
+  firstDrainCount: number
   firstOutcome: DepositOutcome
-  balanceAfterFirst: { balance: number; deposits: number }
-  foundBeforePrune: { matchedFirstMessage: boolean }
+  foundBeforePrune: { found: boolean; sameMessage: boolean }
   retentionWindow: { messageRetentionMilliseconds: number; agedByDays: number }
   retentionPreview: { target: string; count: number }
   retentionPrune: { target: string; count: number }
+  remainingMessagesAfterPrune: number
   prunedLookup: PrunedLookupRecord
   neverSentLookup: { found: boolean }
-  resendAfterPrune: { status: MessageStatus; sameMessageId: boolean }
-  drainedAfterResend: number
+  resendAfterPrune: { status: MessageStatus; sameMessage: boolean }
+  resendDrainCount: number
   resendOutcome: DepositOutcome
-  foundAfterResend: { matchedResentMessage: boolean }
+  foundAfterResend: { found: boolean; sameMessage: boolean }
   finalBalance: { balance: number; deposits: number }
   temporaryStateRemoved: boolean
 }
@@ -72,10 +74,23 @@ async function prunedLookupFrom(action: () => Promise<unknown>): Promise<PrunedL
   assert.fail("expected findBy to throw MessagePruned")
 }
 
+function messageRowCount(databasePath: string): number {
+  const database = new DatabaseSync(databasePath)
+  try {
+    const row = database.prepare("SELECT COUNT(*) AS count FROM solid_objects_messages").get() as {
+      count: number | bigint
+    }
+    return Number(row.count)
+  } finally {
+    database.close()
+  }
+}
+
 export async function provePrunedIdempotencyKey(): Promise<PrunedIdempotencyKeySummary> {
   const directory = await mkdtemp(join(tmpdir(), "solid-objects-pruned-idempotency-key-"))
+  const databasePath = join(directory, "state.sqlite3")
   const runtime = configure({
-    database: sqlite({ path: join(directory, "state.sqlite3") }),
+    database: sqlite({ path: databasePath }),
     messageRetentionMilliseconds: MESSAGE_RETENTION_MILLISECONDS,
     // Local demo only: these callbacks allow every call, so replace them before the app
     // accepts actor IDs from a caller.
@@ -92,38 +107,57 @@ export async function provePrunedIdempotencyKey(): Promise<PrunedIdempotencyKeyS
     const first = await ledger.send
       .with({ idempotencyKey: IDEMPOTENCY_KEY })
       .deposit({ amount: 25 })
-    const firstSend = { status: await first.status() }
-    assert.deepEqual(firstSend, { status: "ready" })
+    const repeated = await ledger.send
+      .with({ idempotencyKey: IDEMPOTENCY_KEY })
+      .deposit({ amount: 25 })
+    const repeatedSend = {
+      firstStatus: await first.status(),
+      repeatedStatus: await repeated.status(),
+      sameMessage: repeated.id === first.id,
+    }
+    assert.deepEqual(repeatedSend, {
+      firstStatus: "ready",
+      repeatedStatus: "ready",
+      sameMessage: true,
+    })
 
-    const drainedFirst = await runtime.testing.drain()
-    assert.equal(drainedFirst, 1)
+    const firstDrainCount = await runtime.testing.drain()
+    assert.equal(firstDrainCount, 1)
     const firstOutcome = outcomeHighlights(await first.outcome())
     assert.deepEqual(firstOutcome, { status: "completed", result: 25, attempts: 1 })
-    const balanceAfterFirst = { balance: await ledger.balance, deposits: await ledger.deposits }
-    assert.deepEqual(balanceAfterFirst, { balance: 25, deposits: 1 })
 
-    const foundBeforePrune = await ledger.findBy({ idempotencyKey: IDEMPOTENCY_KEY })
-    assert.ok(foundBeforePrune)
-    const foundBeforePruneSummary = { matchedFirstMessage: foundBeforePrune.id === first.id }
-    assert.deepEqual(foundBeforePruneSummary, { matchedFirstMessage: true })
+    const foundBeforePruneReference = await ledger.findBy({ idempotencyKey: IDEMPOTENCY_KEY })
+    assert.ok(foundBeforePruneReference)
+    const foundBeforePrune = {
+      found: true,
+      sameMessage: foundBeforePruneReference.id === first.id,
+    }
+    assert.deepEqual(foundBeforePrune, { found: true, sameMessage: true })
 
-    // Testing stand-in for waiting out the retention window: age the finished message row,
-    // then let message retention preview and prune it.
-    const agedCompletedAt = Date.now() - AGED_BY_DAYS * DAY_MILLISECONDS
-    await runtime.settings.database.connection((connection) =>
-      connection.run(
-        `UPDATE ${runtime.repository.table("messages")} SET completed_at_ms = ? WHERE id = ?`,
-        [agedCompletedAt, first.id],
-      ),
-    )
+    // Testing stand-in for waiting out the retention window: backdate finished message rows
+    // through a separate node:sqlite connection instead of sleeping for 30 days.
+    const agedAt = Date.now() - AGED_BY_DAYS * DAY_MILLISECONDS
+    const database = new DatabaseSync(databasePath)
+    try {
+      database
+        .prepare(
+          "UPDATE solid_objects_messages SET completed_at_ms = ?, updated_at_ms = ? WHERE completed_at_ms IS NOT NULL",
+        )
+        .run(agedAt, agedAt)
+    } finally {
+      database.close()
+    }
     const retentionWindow = {
       messageRetentionMilliseconds: MESSAGE_RETENTION_MILLISECONDS,
       agedByDays: AGED_BY_DAYS,
     }
+
     const retentionPreview = await runtime.retention.preview({ target: "messages" })
     assert.deepEqual(retentionPreview, { target: "messages", count: 1 })
     const retentionPrune = await runtime.retention.prune({ target: "messages" })
     assert.deepEqual(retentionPrune, { target: "messages", count: 1 })
+    const remainingMessagesAfterPrune = messageRowCount(databasePath)
+    assert.equal(remainingMessagesAfterPrune, 0)
 
     const prunedLookup = await prunedLookupFrom(() =>
       ledger.findBy({ idempotencyKey: IDEMPOTENCY_KEY }),
@@ -143,37 +177,41 @@ export async function provePrunedIdempotencyKey(): Promise<PrunedIdempotencyKeyS
       .deposit({ amount: 25 })
     const resendAfterPrune = {
       status: await resent.status(),
-      sameMessageId: resent.id === first.id,
+      sameMessage: resent.id === first.id,
     }
-    assert.deepEqual(resendAfterPrune, { status: "ready", sameMessageId: false })
+    assert.deepEqual(resendAfterPrune, { status: "ready", sameMessage: false })
 
-    const drainedAfterResend = await runtime.testing.drain()
-    assert.equal(drainedAfterResend, 1)
+    const resendDrainCount = await runtime.testing.drain()
+    assert.equal(resendDrainCount, 1)
     const resendOutcome = outcomeHighlights(await resent.outcome())
     assert.deepEqual(resendOutcome, { status: "completed", result: 50, attempts: 1 })
 
-    const foundAfterResend = await ledger.findBy({ idempotencyKey: IDEMPOTENCY_KEY })
-    assert.ok(foundAfterResend)
-    const foundAfterResendSummary = { matchedResentMessage: foundAfterResend.id === resent.id }
-    assert.deepEqual(foundAfterResendSummary, { matchedResentMessage: true })
+    const foundAfterResendReference = await ledger.findBy({ idempotencyKey: IDEMPOTENCY_KEY })
+    assert.ok(foundAfterResendReference)
+    const foundAfterResend = {
+      found: true,
+      sameMessage: foundAfterResendReference.id === resent.id,
+    }
+    assert.deepEqual(foundAfterResend, { found: true, sameMessage: true })
 
     const finalBalance = { balance: await ledger.balance, deposits: await ledger.deposits }
     assert.deepEqual(finalBalance, { balance: 50, deposits: 2 })
 
     summary = {
-      firstSend,
+      repeatedSend,
+      firstDrainCount,
       firstOutcome,
-      balanceAfterFirst,
-      foundBeforePrune: foundBeforePruneSummary,
+      foundBeforePrune,
       retentionWindow,
       retentionPreview,
       retentionPrune,
+      remainingMessagesAfterPrune,
       prunedLookup,
       neverSentLookup,
       resendAfterPrune,
-      drainedAfterResend,
+      resendDrainCount,
       resendOutcome,
-      foundAfterResend: foundAfterResendSummary,
+      foundAfterResend,
       finalBalance,
     }
   } finally {
