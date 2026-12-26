@@ -11,8 +11,8 @@ import { sqlite } from "solid-objects/database/sqlite"
 const DAY_MILLISECONDS = 24 * 60 * 60 * 1000
 const MESSAGE_RETENTION_MILLISECONDS = 30 * DAY_MILLISECONDS
 const AGED_BY_DAYS = 31
-const IDEMPOTENCY_KEY = "deposit-2026-12-24-001"
-const NEVER_SENT_KEY = "deposit-2026-12-24-002"
+const IDEMPOTENCY_KEY = "dep-1"
+const NEVER_SENT_KEY = "dep-never"
 
 export class Ledger extends Actor {
   static override readonly actorType = "Ledger"
@@ -106,10 +106,10 @@ export async function provePrunedIdempotencyKey(): Promise<PrunedIdempotencyKeyS
 
     const first = await ledger.send
       .with({ idempotencyKey: IDEMPOTENCY_KEY })
-      .deposit({ amount: 25 })
+      .deposit({ amount: 10 })
     const repeated = await ledger.send
       .with({ idempotencyKey: IDEMPOTENCY_KEY })
-      .deposit({ amount: 25 })
+      .deposit({ amount: 10 })
     const repeatedSend = {
       firstStatus: await first.status(),
       repeatedStatus: await repeated.status(),
@@ -124,7 +124,7 @@ export async function provePrunedIdempotencyKey(): Promise<PrunedIdempotencyKeyS
     const firstDrainCount = await runtime.testing.drain()
     assert.equal(firstDrainCount, 1)
     const firstOutcome = outcomeHighlights(await first.outcome())
-    assert.deepEqual(firstOutcome, { status: "completed", result: 25, attempts: 1 })
+    assert.deepEqual(firstOutcome, { status: "completed", result: 10, attempts: 1 })
 
     const foundBeforePruneReference = await ledger.findBy({ idempotencyKey: IDEMPOTENCY_KEY })
     assert.ok(foundBeforePruneReference)
@@ -174,7 +174,7 @@ export async function provePrunedIdempotencyKey(): Promise<PrunedIdempotencyKeyS
 
     const resent = await ledger.send
       .with({ idempotencyKey: IDEMPOTENCY_KEY })
-      .deposit({ amount: 25 })
+      .deposit({ amount: 10 })
     const resendAfterPrune = {
       status: await resent.status(),
       sameMessage: resent.id === first.id,
@@ -184,7 +184,7 @@ export async function provePrunedIdempotencyKey(): Promise<PrunedIdempotencyKeyS
     const resendDrainCount = await runtime.testing.drain()
     assert.equal(resendDrainCount, 1)
     const resendOutcome = outcomeHighlights(await resent.outcome())
-    assert.deepEqual(resendOutcome, { status: "completed", result: 50, attempts: 1 })
+    assert.deepEqual(resendOutcome, { status: "completed", result: 20, attempts: 1 })
 
     const foundAfterResendReference = await ledger.findBy({ idempotencyKey: IDEMPOTENCY_KEY })
     assert.ok(foundAfterResendReference)
@@ -195,7 +195,7 @@ export async function provePrunedIdempotencyKey(): Promise<PrunedIdempotencyKeyS
     assert.deepEqual(foundAfterResend, { found: true, sameMessage: true })
 
     const finalBalance = { balance: await ledger.balance, deposits: await ledger.deposits }
-    assert.deepEqual(finalBalance, { balance: 50, deposits: 2 })
+    assert.deepEqual(finalBalance, { balance: 20, deposits: 2 })
 
     summary = {
       repeatedSend,
