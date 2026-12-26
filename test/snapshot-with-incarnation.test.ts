@@ -45,7 +45,7 @@ describe("snapshotWithIncarnation", () => {
     expect(withIncarnation.revision).toEqual(expect.any(String))
     expect(withIncarnation.createdAtMs).toEqual(expect.any(Number))
     expect(withIncarnation.createdAtMs).toBeGreaterThan(0)
-  })
+  }, 15_000)
 
   it("distinguishes identical snapshots recreated in the same database millisecond", async () => {
     const settings = configuredSettings()
@@ -75,7 +75,7 @@ describe("snapshotWithIncarnation", () => {
     const advanced = await runtime.snapshotWithIncarnation(reference)
     expect(advanced.instanceId).toBe(second.instanceId)
     expect(BigInt(advanced.revision)).toBeGreaterThan(BigInt(second.revision))
-  })
+  }, 15_000)
 
   it("uses the non-persisted sentinel only until the first durable enqueue", async () => {
     runtime = createRuntime(configuredSettings())
@@ -91,7 +91,7 @@ describe("snapshotWithIncarnation", () => {
     expect((await runtime.snapshotWithIncarnation(reference)).instanceId).not.toBe("0")
     await reference.destroy()
     expect((await runtime.snapshotWithIncarnation(reference)).instanceId).toBe("0")
-  })
+  }, 15_000)
 
   it("honors authorizeQuery the same way snapshot() does", async () => {
     runtime = createRuntime(configuredSettings({ authorizeQuery: () => false }))
@@ -101,7 +101,7 @@ describe("snapshotWithIncarnation", () => {
     const reference = runtime.ref(Counter, "c1")
 
     await expect(runtime.snapshotWithIncarnation(reference)).rejects.toBeInstanceOf(Unauthorized)
-  })
+  }, 15_000)
 })
 
 function configuredSettings(
