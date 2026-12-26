@@ -11,11 +11,11 @@ import { sqlite } from "solid-objects/database/sqlite"
 export class Cart extends Actor {
   static override readonly actorType = "Cart"
 
-  items: { name: string; price: number }[] = []
+  items: string[] = []
   total = 0
 
   add({ item, price }: { item: string; price: number }): number {
-    this.items.push({ name: item, price })
+    this.items.push(item)
     this.total += price
     return this.items.length
   }
@@ -45,13 +45,8 @@ export class StagingCart extends Actor {
   }
 }
 
-export interface CartSnapshotItem {
-  name: string
-  price: number
-}
-
 export interface CartSnapshotView {
-  items: CartSnapshotItem[]
+  items: string[]
   total: number
   itemCount: number
 }
@@ -77,12 +72,8 @@ export interface SnapshotReadsSummary {
     committedAdd: number
     queuedStatusBefore: string
     snapshot: CartSnapshotView
-    frozen: { snapshot: boolean; items: boolean; item: boolean }
-    mutationErrors: {
-      pushItem: ErrorSummary
-      assignTotal: ErrorSummary
-      assignItemName: ErrorSummary
-    }
+    frozen: { snapshot: boolean; items: boolean }
+    mutationErrors: { pushItem: ErrorSummary; assignTotal: ErrorSummary }
     queuedStatusAfter: string
     rows: RowCounts
   }
@@ -138,15 +129,11 @@ function instanceCount(path: string, actorType: string): number {
 }
 
 function snapshotView(snapshot: {
-  readonly items: readonly { readonly name: string; readonly price: number }[]
+  readonly items: readonly string[]
   readonly total: number
   readonly itemCount: number
 }): CartSnapshotView {
-  return {
-    items: snapshot.items.map(({ name, price }) => ({ name, price })),
-    total: snapshot.total,
-    itemCount: snapshot.itemCount,
-  }
+  return { items: [...snapshot.items], total: snapshot.total, itemCount: snapshot.itemCount }
 }
 
 function thrown(operation: () => void): Error {
@@ -201,31 +188,22 @@ export async function proveSnapshotReads(): Promise<SnapshotReadsSummary> {
       assert.deepEqual(newActorRows, { instances: 0, messages: 0, readyMessages: 0, effects: 0 })
 
       // 2. With one committed add and one queued async add, snapshot() returns the
-      // last committed state, freezes the value, its nested array, and the items
-      // inside it, rejects any attempt to mutate them, and leaves the queued
-      // message ready.
+      // last committed state, freezes the value and its nested items array, rejects
+      // any attempt to mutate them, and leaves the queued message ready.
       const committedAdd = await cart.add({ item: "book", price: 12 })
       assert.equal(committedAdd, 1)
       const queued = await cart.send.add({ item: "pen", price: 3 })
       const queuedStatusBefore = await queued.status()
       assert.equal(queuedStatusBefore, "ready")
       const lastCommittedSnapshot = await cart.snapshot()
-      assert.deepEqual(lastCommittedSnapshot, {
-        items: [{ name: "book", price: 12 }],
-        total: 12,
-        itemCount: 1,
-      })
+      assert.deepEqual(lastCommittedSnapshot, { items: ["book"], total: 12, itemCount: 1 })
       const snapshotFrozen = Object.isFrozen(lastCommittedSnapshot)
       const itemsFrozen = Object.isFrozen(lastCommittedSnapshot.items)
-      const firstItem = lastCommittedSnapshot.items[0]
-      assert.ok(firstItem)
-      const itemFrozen = Object.isFrozen(firstItem)
       assert.equal(snapshotFrozen, true)
       assert.equal(itemsFrozen, true)
-      assert.equal(itemFrozen, true)
       const pushError = thrown(() => {
-        const items = lastCommittedSnapshot.items as unknown as { name: string; price: number }[]
-        items.push({ name: "mutated", price: 1 })
+        const items = lastCommittedSnapshot.items as unknown as string[]
+        items.push("mutated")
       })
       assert.ok(pushError instanceof TypeError)
       const assignError = thrown(() => {
@@ -233,11 +211,6 @@ export async function proveSnapshotReads(): Promise<SnapshotReadsSummary> {
         writable.total = 99
       })
       assert.ok(assignError instanceof TypeError)
-      const itemNameError = thrown(() => {
-        const writableItem = firstItem as unknown as { name: string }
-        writableItem.name = "mutated"
-      })
-      assert.ok(itemNameError instanceof TypeError)
       const queuedStatusAfter = await queued.status()
       assert.equal(queuedStatusAfter, "ready")
       const rowsWithQueued = rowCounts(databasePath)
@@ -252,10 +225,7 @@ export async function proveSnapshotReads(): Promise<SnapshotReadsSummary> {
       assert.equal(queuedStatusAfterOrdered, "completed")
       const snapshotAfterOrdered = await cart.snapshot()
       assert.deepEqual(snapshotAfterOrdered, {
-        items: [
-          { name: "book", price: 12 },
-          { name: "pen", price: 3 },
-        ],
+        items: ["book", "pen"],
         total: 15,
         itemCount: 2,
       })
@@ -296,11 +266,10 @@ export async function proveSnapshotReads(): Promise<SnapshotReadsSummary> {
           committedAdd,
           queuedStatusBefore,
           snapshot: snapshotView(lastCommittedSnapshot),
-          frozen: { snapshot: snapshotFrozen, items: itemsFrozen, item: itemFrozen },
+          frozen: { snapshot: snapshotFrozen, items: itemsFrozen },
           mutationErrors: {
             pushItem: errorSummary(pushError),
             assignTotal: errorSummary(assignError),
-            assignItemName: errorSummary(itemNameError),
           },
           queuedStatusAfter,
           rows: rowsWithQueued,

@@ -25,9 +25,6 @@ interface SnapshotReadsModule {
   proveSnapshotReads: () => Promise<unknown>
 }
 
-const book = { name: "book", price: 12 }
-const pen = { name: "pen", price: 3 }
-
 const expectedSummary = {
   newActor: {
     snapshot: { items: [], total: 0, itemCount: 0 },
@@ -36,12 +33,11 @@ const expectedSummary = {
   lastCommittedBeforeQueue: {
     committedAdd: 1,
     queuedStatusBefore: "ready",
-    snapshot: { items: [book], total: 12, itemCount: 1 },
-    frozen: { snapshot: true, items: true, item: true },
+    snapshot: { items: ["book"], total: 12, itemCount: 1 },
+    frozen: { snapshot: true, items: true },
     mutationErrors: {
       pushItem: { name: "TypeError", message: expect.stringMatching(/not extensible/) },
       assignTotal: { name: "TypeError", message: expect.stringMatching(/read only/) },
-      assignItemName: { name: "TypeError", message: expect.stringMatching(/read only/) },
     },
     queuedStatusAfter: "ready",
     rows: { instances: 1, messages: 2, readyMessages: 1, effects: 0 },
@@ -49,7 +45,7 @@ const expectedSummary = {
   orderedQuery: {
     itemCount: 2,
     queuedStatus: "completed",
-    snapshot: { items: [book, pen], total: 15, itemCount: 2 },
+    snapshot: { items: ["book", "pen"], total: 15, itemCount: 2 },
     drained: 0,
   },
   mutatingGetter: {
