@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
+import { nodeTypeScriptExecArgv } from "./support/node-typescript-exec-argv.js"
 
 interface WorkerResult {
   event: string
@@ -23,10 +24,7 @@ async function runWorker(options: {
   const child = spawn(
     process.execPath,
     [
-      "--experimental-transform-types",
-      "--disable-warning=ExperimentalWarning",
-      "--import",
-      fileURLToPath(new URL("./support/register-source-hooks.mjs", import.meta.url)),
+      ...nodeTypeScriptExecArgv(),
       fileURLToPath(new URL("./fixtures/busy-worker.ts", import.meta.url)),
       options.scenario,
       options.role ?? "actors",

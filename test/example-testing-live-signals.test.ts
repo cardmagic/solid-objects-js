@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
+import { nodeTypeScriptExecArgv } from "./support/node-typescript-exec-argv.js"
 
 const run = promisify(execFile)
 const examplePath = fileURLToPath(new URL("../examples/testing/live-signals.ts", import.meta.url))
@@ -10,16 +11,7 @@ const examplePath = fileURLToPath(new URL("../examples/testing/live-signals.ts",
 const exampleModulePath: string = fileURLToPath(
   new URL("../examples/testing/live-signals.js", import.meta.url),
 )
-const sourceHooksPath = fileURLToPath(
-  new URL("./support/register-source-hooks.mjs", import.meta.url),
-)
-const nodeArguments = [
-  "--experimental-transform-types",
-  "--disable-warning=ExperimentalWarning",
-  "--import",
-  sourceHooksPath,
-  examplePath,
-]
+const nodeArguments = [...nodeTypeScriptExecArgv(), examplePath]
 
 interface LiveSignalsModule {
   proveLiveSignals: () => Promise<unknown>
@@ -66,10 +58,7 @@ describe("testing live signals example", () => {
     const { stdout } = await run(
       process.execPath,
       [
-        "--experimental-transform-types",
-        "--disable-warning=ExperimentalWarning",
-        "--import",
-        sourceHooksPath,
+        ...nodeTypeScriptExecArgv(),
         "--input-type=module",
         "--eval",
         `await import(${JSON.stringify(pathToFileURL(examplePath).href)})`,

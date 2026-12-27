@@ -5,9 +5,9 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { DatabaseSync } from "node:sqlite"
-import { fileURLToPath } from "node:url"
 import { promisify } from "node:util"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { nodeTypeScriptExecArgv } from "./support/node-typescript-exec-argv.js"
 
 const run = promisify(execFile)
 const readme = readFileSync(new URL("../README.md", import.meta.url), "utf8")
@@ -15,12 +15,7 @@ const changelog = readFileSync(new URL("../CHANGELOG.md", import.meta.url), "utf
 const packageDefinition = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf8"),
 ) as { engines: { node: string } }
-const nodeArguments = [
-  "--experimental-transform-types",
-  "--disable-warning=ExperimentalWarning",
-  "--import",
-  fileURLToPath(new URL("./support/register-source-hooks.mjs", import.meta.url)),
-]
+const nodeArguments = [...nodeTypeScriptExecArgv()]
 const tenMinuteHold = "const HOLD_MILLISECONDS = 10 * 60 * 1000"
 const winningHold = "{ held: true, available: 0 }"
 const losingHold = "{ held: false, available: 0 }"

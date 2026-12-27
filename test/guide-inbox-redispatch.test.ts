@@ -6,6 +6,7 @@ import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import type { DatabaseSync } from "node:sqlite"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { nodeTypeScriptExecArgv } from "./support/node-typescript-exec-argv.js"
 import { Account } from "../examples/guides/inbox-redispatch/account.js"
 import {
   openInbox,
@@ -71,12 +72,7 @@ function startProcess(): ChildProcess {
   const child = fork(
     fileURLToPath(new URL("./fixtures/inbox-redispatch-process.ts", import.meta.url)),
     {
-      execArgv: [
-        "--experimental-transform-types",
-        "--disable-warning=ExperimentalWarning",
-        "--import",
-        fileURLToPath(new URL("./support/register-source-hooks.mjs", import.meta.url)),
-      ],
+      execArgv: [...nodeTypeScriptExecArgv()],
       stdio: ["ignore", "inherit", "inherit", "ipc"],
     },
   )

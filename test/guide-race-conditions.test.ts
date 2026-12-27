@@ -4,6 +4,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { afterEach, beforeEach, describe, expect, it } from "vitest"
+import { nodeTypeScriptExecArgv } from "./support/node-typescript-exec-argv.js"
 import { Rejected, Unauthorized } from "../src/errors.js"
 import type { SolidObjectsRuntime } from "../src/runtime.js"
 import {
@@ -46,12 +47,7 @@ async function startRuntime(): Promise<SolidObjectsRuntime> {
 
 function startHoldProcess(): ChildProcess {
   const child = fork(fileURLToPath(new URL("./fixtures/event-hold-process.ts", import.meta.url)), {
-    execArgv: [
-      "--experimental-transform-types",
-      "--disable-warning=ExperimentalWarning",
-      "--import",
-      fileURLToPath(new URL("./support/register-source-hooks.mjs", import.meta.url)),
-    ],
+    execArgv: [...nodeTypeScriptExecArgv()],
     stdio: ["ignore", "inherit", "inherit", "ipc"],
   })
   children.push(child)

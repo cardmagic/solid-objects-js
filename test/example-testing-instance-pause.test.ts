@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
+import { nodeTypeScriptExecArgv } from "./support/node-typescript-exec-argv.js"
 
 const run = promisify(execFile)
 const examplePath = fileURLToPath(
@@ -12,16 +13,7 @@ const examplePath = fileURLToPath(
 const exampleModulePath: string = fileURLToPath(
   new URL("../examples/testing/instance-pause-and-resume.js", import.meta.url),
 )
-const sourceHooksPath = fileURLToPath(
-  new URL("./support/register-source-hooks.mjs", import.meta.url),
-)
-const nodeArguments = [
-  "--experimental-transform-types",
-  "--disable-warning=ExperimentalWarning",
-  "--import",
-  sourceHooksPath,
-  examplePath,
-]
+const nodeArguments = [...nodeTypeScriptExecArgv(), examplePath]
 
 interface InstancePauseAndResumeModule {
   proveInstancePauseAndResume: () => Promise<unknown>
@@ -64,10 +56,7 @@ describe("testing instance pause and resume example", () => {
     const { stdout } = await run(
       process.execPath,
       [
-        "--experimental-transform-types",
-        "--disable-warning=ExperimentalWarning",
-        "--import",
-        sourceHooksPath,
+        ...nodeTypeScriptExecArgv(),
         "--input-type=module",
         "--eval",
         `await import(${JSON.stringify(pathToFileURL(examplePath).href)})`,

@@ -110,15 +110,13 @@ const sourceHooksPath = fileURLToPath(
   new URL("../../test/support/register-source-hooks.mjs", import.meta.url),
 )
 
-function childExecArgv(): string[] {
-  if (!existsSync(sourceHooksPath)) return []
-  return [
-    "--experimental-transform-types",
-    "--disable-warning=ExperimentalWarning",
-    "--import",
-    sourceHooksPath,
-  ]
-}
+const helperHooksUrl = new URL("../../test/support/node-typescript-exec-argv.ts", import.meta.url)
+
+// Published packages do not ship the test support hooks, so published examples
+// fork their child without extra arguments.
+const childExecArgv: () => string[] = existsSync(sourceHooksPath)
+  ? (await import(helperHooksUrl.href)).nodeTypeScriptExecArgv
+  : () => []
 
 interface EffectWorkerHandle {
   child: ChildProcess
