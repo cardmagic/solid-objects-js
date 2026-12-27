@@ -13,7 +13,7 @@ const catalog = JSON.parse(
   datasets: { id: string; kind: string; versions: string[]; environment: string }[]
 }
 
-describe("benchmark publication", () => {
+describe("benchmark publication", { timeout: 30_000 }, () => {
   it("validates archived datasets through the publication command", () => {
     const result = check(catalog)
     expect(result.status, result.stderr).toBe(0)

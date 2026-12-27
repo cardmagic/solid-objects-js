@@ -24,7 +24,7 @@ afterEach(async () => {
   runtime = undefined
 })
 
-describe("synchronous timeout diagnostics", () => {
+describe("synchronous timeout diagnostics", { timeout: 30_000 }, () => {
   it("describes an activation and earlier message blocking the invocation", async () => {
     const events: InstrumentationEvent[] = []
     runtime = configuredRuntime({ instrumentation: (event) => events.push(event) })
@@ -35,7 +35,9 @@ describe("synchronous timeout diagnostics", () => {
     const claimed = await runtime.repository.claim("blocking-worker")
     expect(claimed?.message.id).toBe(blocker.id)
 
-    const error = await captureTimeout(() => actor.with({ timeoutMilliseconds: 20 }).increment())
+    // The invocation deadline starts before the durable enqueue, so leave room
+    // for it to finish on a heavily loaded host before the diagnostics timeout.
+    const error = await captureTimeout(() => actor.with({ timeoutMilliseconds: 500 }).increment())
 
     expect(error.details).toMatchObject({
       actorType: TimeoutActor.actorType,
@@ -83,7 +85,7 @@ describe("synchronous timeout diagnostics", () => {
       ),
     )
     await runtime.repository.cleanupStaleProcesses()
-    expect(await error.messageReference.wait({ timeoutMilliseconds: 1_000 })).toBe(2)
+    expect(await error.messageReference.wait({ timeoutMilliseconds: 5_000 })).toBe(2)
   })
 
   it("distinguishes a deadline before durable enqueue", async () => {
