@@ -2,12 +2,16 @@
 
 ## Unreleased
 
-- `reference.send(...)` and `reference.send.with(...)` called inside an open
-  `runtime.settings.database.transaction(...)` now reject with
+- **Breaking:** `reference.send(...)` and `reference.send.with(...)` called
+  inside an open `runtime.settings.database.transaction(...)` now reject with
   `SyncInsideTransaction` before storing a message, matching direct calls and
   `message.wait()`. On SQLite the send used to wait for the transaction to
-  release the database access slot, so awaiting it inside the transaction hung
-  instead of failing.
+  release the database access slot, so awaiting it inside the transaction hung.
+  On PostgreSQL and MySQL it used to enqueue on a second pooled connection
+  outside the caller's transaction. Call the reference after the transaction
+  commits, stage actor-owned work through a commit action, or, for host
+  packages, call `runtime.enqueueInternalMessageInTransaction()` inside the
+  transaction and `runtime.announceInternalMessage()` after commit.
 
 ## 1.3.0 - 2026-12-26
 
