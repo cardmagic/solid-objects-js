@@ -19,8 +19,8 @@
   callback only before the first `await`, because the turn-scoped context is
   restored as soon as the callback returns a promise (see [browser async
   context](docs/api.md)); never await these reads inside a callback there.
-- **Breaking:** The remaining public runtime read entry points and
-  `runtime.doctor.run()` now reject with `SyncInsideTransaction` inside a
+- **Breaking:** Additional public runtime reads and `runtime.doctor.run()` now
+  reject with `SyncInsideTransaction` inside a
   `runtime.settings.database.transaction(...)` or
   `runtime.settings.database.connection(...)` callback, matching the reads
   above: `runtime.reconciliation.active()`,

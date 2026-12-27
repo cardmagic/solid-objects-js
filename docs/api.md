@@ -795,22 +795,21 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
   SQLite and sqlite-wasm adapters serialize access to one connection, so awaiting
   the read inside the callback that holds it would wait forever; on PostgreSQL
   and MySQL it would take a second pool connection while the first is still
-  held. Every other public runtime read rejects the same way inside either
-  callback: `messageReference.status()`, `result()`, `outcome()`, `wait()`,
-  `snapshot()`, `snapshotWithIncarnation()`, `findBy()`, `diagnostics()`,
-  `runtime.wait()`, `runtime.messageOutcomesFor()`,
-  `runtime.reconciliation.active()`, `runtime.reconciliation.withoutPendingWork()`,
+  held. These public runtime reads reject the same way inside either callback:
+  `messageReference.status()`, `result()`, `outcome()`, `wait()`, `snapshot()`,
+  `snapshotWithIncarnation()`, `findBy()`, `diagnostics()`, `runtime.wait()`,
+  `runtime.messageOutcomesFor()`, `runtime.reconciliation.active()`,
+  `runtime.reconciliation.withoutPendingWork()`,
   `runtime.reconciliation.statesFor()`, `runtime.reconciliation.instancesFor()`,
   `runtime.reconciliation.orphaned()`, `runtime.deadLetters.all()`,
   `runtime.processes.all()`, `runtime.reminders.all()`,
   `runtime.retention.preview()`, `runtime.doctor.run()`,
   `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`. In
   browser hosts this check does not apply inside a `database.transaction()`
-  callback,
-  because the adapter yields before entering it and the turn-scoped context is
-  already restored, and inside a `database.connection()` callback it is
-  best-effort after the first `await`, because that context is restored as soon
-  as the callback returns a promise (see
+  callback, because the adapter yields before entering it and the turn-scoped
+  context is already restored, and inside a `database.connection()` callback it
+  is best-effort after the first `await`, because that context is restored as
+  soon as the callback returns a promise (see
   [Browser async context](#browser-async-context)).
 
 #### Effect callback keys
