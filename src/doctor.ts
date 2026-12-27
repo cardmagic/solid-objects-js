@@ -2,6 +2,7 @@ import { randomUUID } from "./platform/uuid.js"
 import { Actor } from "./actor.js"
 import type { DatabaseConnection } from "./database/types.js"
 import { initialStateFor, validateDefinition } from "./definition.js"
+import { SyncInsideTransaction } from "./errors.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import { SCHEMA_VERSIONS } from "./schema.js"
 import { jsonObject, readonlyCopy } from "./serialization.js"
@@ -124,6 +125,10 @@ export class Doctor {
   constructor(private readonly runtime: SolidObjectsRuntime) {}
 
   async run(options: DoctorOptions = {}): Promise<DoctorReport> {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({ actorType: "doctor", actorId: "", operation: "run" })
+    }
     const configuration = this.checkConfiguration()
     const schema = await this.checkSchema()
     const checks: DoctorCheck[] = [

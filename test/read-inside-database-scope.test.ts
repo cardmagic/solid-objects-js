@@ -106,6 +106,89 @@ const readCases: readonly ReadCase[] = [
     read: ({ runtime, message }) => runtime.messageOutcomesFor({ messageIds: [message.id] }),
     details: () => ({ actorType: "messages", actorId: "", operation: "outcomesFor" }),
   },
+  {
+    name: "runtime.reconciliation.active",
+    read: ({ runtime }) => runtime.reconciliation.active(),
+    details: () => ({ actorType: "instances", actorId: "", operation: "active" }),
+  },
+  {
+    name: "runtime.reconciliation.withoutPendingWork",
+    read: ({ runtime }) => runtime.reconciliation.withoutPendingWork({ quietForMilliseconds: 0 }),
+    details: () => ({ actorType: "instances", actorId: "", operation: "withoutPendingWork" }),
+  },
+  {
+    name: "runtime.reconciliation.statesFor",
+    read: ({ runtime, counter }) =>
+      runtime.reconciliation.statesFor({
+        actorType: Counter.actorType,
+        actorIds: [counter.actorId],
+      }),
+    details: () => ({ actorType: "instances", actorId: "", operation: "statesFor" }),
+  },
+  {
+    name: "runtime.reconciliation.instancesFor",
+    read: ({ runtime, counter }) =>
+      runtime.reconciliation.instancesFor({
+        actorType: Counter.actorType,
+        actorIds: [counter.actorId],
+      }),
+    details: () => ({ actorType: "instances", actorId: "", operation: "instancesFor" }),
+  },
+  {
+    name: "runtime.reconciliation.orphaned",
+    read: ({ runtime, counter }) =>
+      runtime.reconciliation.orphaned({
+        actorType: Counter.actorType,
+        ownerIds: [counter.actorId],
+      }),
+    details: () => ({ actorType: "instances", actorId: "", operation: "orphaned" }),
+  },
+  {
+    name: "runtime.deadLetters.all",
+    read: ({ runtime }) => runtime.deadLetters.all(),
+    details: () => ({ actorType: "dead_letters", actorId: "", operation: "inspect" }),
+  },
+  {
+    name: "runtime.processes.all",
+    read: ({ runtime }) => runtime.processes.all(),
+    details: () => ({ actorType: "processes", actorId: "", operation: "inspect" }),
+  },
+  {
+    name: "runtime.reminders.all",
+    read: ({ runtime }) => runtime.reminders.all(),
+    details: () => ({ actorType: "reminders", actorId: "", operation: "inspect" }),
+  },
+  {
+    name: "runtime.retention.preview",
+    read: ({ runtime }) => runtime.retention.preview({ target: "messages" }),
+    details: () => ({ actorType: "messages", actorId: "", operation: "preview" }),
+  },
+  {
+    name: "runtime.doctor.run",
+    read: ({ runtime }) => runtime.doctor.run({ roundTrip: "skip" }),
+    details: () => ({ actorType: "doctor", actorId: "", operation: "run" }),
+  },
+  {
+    name: "runtime.subscriptionSnapshot",
+    read: ({ runtime, counter }) =>
+      runtime.subscriptionSnapshot({
+        actorType: Counter.actorType,
+        actorId: counter.actorId,
+        authorizationContext: undefined,
+      }),
+    details: (actorId) => ({ actorType: "Counter", actorId, operation: "subscribe" }),
+  },
+  {
+    name: "runtime.subscriptionPayloads",
+    read: ({ runtime, counter }) =>
+      runtime.subscriptionPayloads({
+        actorType: Counter.actorType,
+        actorId: counter.actorId,
+        payloadNames: [],
+        authorizationContext: undefined,
+      }),
+    details: (actorId) => ({ actorType: "Counter", actorId, operation: "subscribe" }),
+  },
 ]
 
 let runtime: SolidObjectsRuntime | undefined
@@ -158,6 +241,10 @@ describe("read guards inside a sqlite transaction callback", () => {
         authorizationCalls += 1
         return true
       },
+      authorizeSubscription: () => {
+        authorizationCalls += 1
+        return true
+      },
     })
     runtime = activeRuntime
     await activeRuntime.install()
@@ -173,6 +260,41 @@ describe("read guards inside a sqlite transaction callback", () => {
         () => message.status(),
         () => activeRuntime.findBy({ requestId: message.requestId }),
         () => activeRuntime.reconciliation.outcomesFor({ messageIds: [message.id] }),
+        () => activeRuntime.reconciliation.active(),
+        () => activeRuntime.reconciliation.withoutPendingWork({ quietForMilliseconds: 0 }),
+        () =>
+          activeRuntime.reconciliation.statesFor({
+            actorType: Counter.actorType,
+            actorIds: [counter.actorId],
+          }),
+        () =>
+          activeRuntime.reconciliation.instancesFor({
+            actorType: Counter.actorType,
+            actorIds: [counter.actorId],
+          }),
+        () =>
+          activeRuntime.reconciliation.orphaned({
+            actorType: Counter.actorType,
+            ownerIds: [counter.actorId],
+          }),
+        () => activeRuntime.deadLetters.all(),
+        () => activeRuntime.processes.all(),
+        () => activeRuntime.reminders.all(),
+        () => activeRuntime.retention.preview({ target: "messages" }),
+        () => activeRuntime.doctor.run({ roundTrip: "skip" }),
+        () =>
+          activeRuntime.subscriptionSnapshot({
+            actorType: Counter.actorType,
+            actorId: counter.actorId,
+            authorizationContext: undefined,
+          }),
+        () =>
+          activeRuntime.subscriptionPayloads({
+            actorType: Counter.actorType,
+            actorId: counter.actorId,
+            payloadNames: [],
+            authorizationContext: undefined,
+          }),
       ]
       for (const read of reads) {
         try {
@@ -183,7 +305,7 @@ describe("read guards inside a sqlite transaction callback", () => {
       }
     })
 
-    expect(caught).toHaveLength(5)
+    expect(caught).toHaveLength(17)
     for (const raised of caught) expect(raised).toBeInstanceOf(SyncInsideTransaction)
     expect(authorizationCalls).toBe(0)
   })
@@ -233,6 +355,67 @@ describe("reads outside a database callback", () => {
     await expect(
       activeRuntime.messageOutcomesFor({ messageIds: [message.id] }),
     ).resolves.toMatchObject({ [message.id]: { status: "ready" } })
+    await expect(activeRuntime.reconciliation.active()).resolves.toMatchObject({
+      items: expect.arrayContaining([
+        expect.objectContaining({ actorType: Counter.actorType, actorId }),
+      ]),
+      nextCursor: null,
+    })
+    await expect(
+      activeRuntime.reconciliation.withoutPendingWork({ quietForMilliseconds: 0 }),
+    ).resolves.toMatchObject({ items: expect.any(Array), nextCursor: null })
+    await expect(
+      activeRuntime.reconciliation.statesFor({
+        actorType: Counter.actorType,
+        actorIds: [actorId],
+      }),
+    ).resolves.toEqual({ [actorId]: { count: 0 } })
+    await expect(
+      activeRuntime.reconciliation.instancesFor({
+        actorType: Counter.actorType,
+        actorIds: [actorId],
+      }),
+    ).resolves.toMatchObject({
+      [actorId]: {
+        stateVersion: expect.any(Number),
+        revision: expect.any(String),
+        status: "active",
+      },
+    })
+    await expect(
+      activeRuntime.reconciliation.orphaned({
+        actorType: Counter.actorType,
+        ownerIds: [actorId],
+      }),
+    ).resolves.toMatchObject({ items: expect.any(Array), nextCursor: null })
+    await expect(activeRuntime.deadLetters.all()).resolves.toEqual([])
+    await expect(activeRuntime.processes.all()).resolves.toEqual([])
+    await expect(activeRuntime.reminders.all()).resolves.toMatchObject({
+      items: [],
+      nextCursor: null,
+    })
+    await expect(activeRuntime.retention.preview({ target: "messages" })).resolves.toEqual({
+      target: "messages",
+      count: 0,
+    })
+    await expect(activeRuntime.doctor.run({ roundTrip: "skip" })).resolves.toMatchObject({
+      checks: expect.arrayContaining([expect.objectContaining({ name: "schema", status: "pass" })]),
+    })
+    await expect(
+      activeRuntime.subscriptionSnapshot({
+        actorType: Counter.actorType,
+        actorId,
+        authorizationContext: undefined,
+      }),
+    ).resolves.toMatchObject({ actorType: Counter.actorType, actorId })
+    await expect(
+      activeRuntime.subscriptionPayloads({
+        actorType: Counter.actorType,
+        actorId,
+        payloadNames: [],
+        authorizationContext: undefined,
+      }),
+    ).resolves.toEqual([])
   })
 
   it("resolves message.wait() and runtime.wait() outside a callback", async () => {
@@ -245,20 +428,21 @@ describe("reads outside a database callback", () => {
   })
 
   it("allows reads from detached work created inside a connection after it returns", async () => {
-    runtime = configuredRuntime()
-    await runtime.install()
+    const activeRuntime = configuredRuntime()
+    runtime = activeRuntime
+    await activeRuntime.install()
     const counter = Counter.ref("detached-database-read")
     let detachedRead: Promise<unknown> | undefined
 
-    await runtime.settings.database.connection(async () => {
+    await activeRuntime.settings.database.connection(async () => {
       detachedRead = new Promise((resolve, reject) => {
         setTimeout(() => {
-          counter.snapshot().then(resolve, reject)
+          Promise.all([counter.snapshot(), activeRuntime.deadLetters.all()]).then(resolve, reject)
         }, 0)
       })
     })
 
-    await expect(detachedRead).resolves.toEqual({ count: 0 })
+    await expect(detachedRead).resolves.toEqual([{ count: 0 }, []])
   })
 })
 
@@ -325,6 +509,7 @@ function configuredRuntime(
     authorizeQuery: () => true,
     authorizeDestroy: () => true,
     authorizeAdministration: () => true,
+    authorizeSubscription: () => true,
     pollingIntervalMilliseconds: 1,
     syncPollingIntervalMilliseconds: 1,
     maxAttempts: 2,

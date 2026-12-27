@@ -957,6 +957,11 @@ export class SolidObjectsRuntime {
     authorizationContext: unknown
     onAuthorized?: () => void
   }): Promise<BroadcastEvent> {
+    this.assertOutsideDatabaseScope({
+      actorType: options.actorType,
+      actorId: options.actorId,
+      operation: "subscribe",
+    })
     const authorized = await this.settings.authorizeSubscription(options)
     if (!authorized) throw new Unauthorized("actor subscription is not authorized")
     options.onAuthorized?.()
@@ -998,6 +1003,11 @@ export class SolidObjectsRuntime {
     payloadNames: readonly string[]
     authorizationContext: unknown
   }): Promise<PayloadEnvelope[]> {
+    this.assertOutsideDatabaseScope({
+      actorType: options.actorType,
+      actorId: options.actorId,
+      operation: "subscribe",
+    })
     if (options.payloadNames.length === 0) return []
     const registered = this.fetchActor(options.actorType)
     const payloadNames = this.validatePayloadNames(registered, options.payloadNames)
@@ -1080,6 +1090,11 @@ export class SolidObjectsRuntime {
   }
 
   async inspectDeadLetters(options: AdministrationOptions = {}): Promise<readonly DeadLetter[]> {
+    this.assertOutsideDatabaseScope({
+      actorType: "dead_letters",
+      actorId: "",
+      operation: "inspect",
+    })
     await this.authorizeAdministration({
       action: "inspect",
       resource: "dead_letters",
@@ -1133,6 +1148,11 @@ export class SolidObjectsRuntime {
   }
 
   async activeInstances(options: ReconciliationPageOptions = {}): Promise<ReconciliationPage> {
+    this.assertOutsideDatabaseScope({
+      actorType: "instances",
+      actorId: "",
+      operation: "active",
+    })
     await this.authorizeAdministration({
       action: "active",
       resource: "instances",
@@ -1148,6 +1168,11 @@ export class SolidObjectsRuntime {
   }
 
   async inspectProcesses(options: AdministrationOptions = {}): Promise<readonly ProcessRecord[]> {
+    this.assertOutsideDatabaseScope({
+      actorType: "processes",
+      actorId: "",
+      operation: "inspect",
+    })
     await this.authorizeAdministration({
       action: "inspect",
       resource: "processes",
@@ -1224,6 +1249,11 @@ export class SolidObjectsRuntime {
   async instancesWithoutPendingWork(
     options: QuietReconciliationOptions,
   ): Promise<ReconciliationPage> {
+    this.assertOutsideDatabaseScope({
+      actorType: "instances",
+      actorId: "",
+      operation: "withoutPendingWork",
+    })
     await this.authorizeAdministration({
       action: "withoutPendingWork",
       resource: "instances",
@@ -1245,6 +1275,11 @@ export class SolidObjectsRuntime {
   async instanceStatesFor(
     options: ReconciliationStatesOptions,
   ): Promise<DeepReadonly<Record<string, JsonObject>>> {
+    this.assertOutsideDatabaseScope({
+      actorType: "instances",
+      actorId: "",
+      operation: "statesFor",
+    })
     await this.authorizeAdministration({
       action: "statesFor",
       resource: "instances",
@@ -1272,6 +1307,11 @@ export class SolidObjectsRuntime {
   async instanceSummariesFor(
     options: ReconciliationInstancesOptions,
   ): Promise<Readonly<Record<string, ReconciliationInstanceSummary>>> {
+    this.assertOutsideDatabaseScope({
+      actorType: "instances",
+      actorId: "",
+      operation: "instancesFor",
+    })
     await this.authorizeAdministration({
       action: "instancesFor",
       resource: "instances",
@@ -1346,6 +1386,11 @@ export class SolidObjectsRuntime {
   }
 
   async orphanedInstances(options: OrphanedReconciliationOptions): Promise<ReconciliationPage> {
+    this.assertOutsideDatabaseScope({
+      actorType: "instances",
+      actorId: "",
+      operation: "orphaned",
+    })
     await this.authorizeAdministration({
       action: "orphaned",
       resource: "instances",
@@ -1363,6 +1408,11 @@ export class SolidObjectsRuntime {
 
   async previewRetention(options: RetentionOptions): Promise<RetentionResult> {
     assertRetentionTarget(options.target)
+    this.assertOutsideDatabaseScope({
+      actorType: options.target,
+      actorId: "",
+      operation: "preview",
+    })
     await this.authorizeAdministration({
       action: "inspect",
       resource: options.target,
@@ -1390,6 +1440,11 @@ export class SolidObjectsRuntime {
   }
 
   async inspectReminders(options: ReminderPageOptions = {}): Promise<ReminderPage> {
+    this.assertOutsideDatabaseScope({
+      actorType: "reminders",
+      actorId: "",
+      operation: "inspect",
+    })
     await this.authorizeAdministration({
       action: "inspect",
       resource: "reminders",

@@ -19,6 +19,23 @@
   callback only before the first `await`, because the turn-scoped context is
   restored as soon as the callback returns a promise (see [browser async
   context](docs/api.md)); never await these reads inside a callback there.
+- **Breaking:** The remaining public runtime read entry points and
+  `runtime.doctor.run()` now reject with `SyncInsideTransaction` inside a
+  `runtime.settings.database.transaction(...)` or
+  `runtime.settings.database.connection(...)` callback, matching the reads
+  above: `runtime.reconciliation.active()`,
+  `runtime.reconciliation.withoutPendingWork()`,
+  `runtime.reconciliation.statesFor()`,
+  `runtime.reconciliation.instancesFor()`, `runtime.reconciliation.orphaned()`,
+  `runtime.deadLetters.all()`, `runtime.processes.all()`,
+  `runtime.reminders.all()`, `runtime.retention.preview()`,
+  `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`. Call
+  these reads after the callback returns. On SQLite and sqlite-wasm a nested
+  call used to wait on the access slot the callback held; on PostgreSQL and
+  MySQL it used to read on a second pooled connection. Browser hosts have the
+  same limits as the reads above: the guard does not apply inside a
+  `database.transaction()` callback and applies inside a
+  `database.connection()` callback only before the first `await`.
 - **Breaking:** `reference.send(...)` and `reference.send.with(...)` called
   inside an open `runtime.settings.database.transaction(...)` now reject with
   `SyncInsideTransaction` before storing a message, matching direct calls and
