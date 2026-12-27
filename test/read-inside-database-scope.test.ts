@@ -267,10 +267,7 @@ async function expectRejectedRead(
   expect(error).toMatchObject({ details: testCase.details(actorId) })
 }
 
-async function scopeContext(
-  actorId: string,
-  database?: SQLiteWasmDatabase,
-): Promise<ReadContext> {
+async function scopeContext(actorId: string, database?: SQLiteWasmDatabase): Promise<ReadContext> {
   const activeRuntime = database ? configuredRuntime({ database }) : configuredRuntime()
   runtime = activeRuntime
   await activeRuntime.install()
