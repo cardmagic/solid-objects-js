@@ -193,52 +193,55 @@ describe("async send inside a database connection callback", () => {
     expect(await messageIds(runtime)).toEqual([])
   })
 
-  it("rejects reference.send inside shared sqlite-wasm connection callbacks", async () => {
-    const name = `send-inside-connection-${crypto.randomUUID()}`
-    const holder = sharedSqliteWasm({ path: ":memory:", name })
-    const remote = sharedSqliteWasm({ path: ":memory:", name })
-    sharedDatabases.push(holder, remote)
-    const settings = {
-      authorizeMessage: () => true,
-      authorizeQuery: () => true,
-      authorizeDestroy: () => true,
-      pollingIntervalMilliseconds: 1,
-      syncPollingIntervalMilliseconds: 1,
-    }
-    const holderRuntime = createRuntime({ database: holder, ...settings })
-    const remoteRuntime = createRuntime({ database: remote, ...settings })
-    sharedRuntimes.push(holderRuntime, remoteRuntime)
-    await holderRuntime.install()
-    await remoteRuntime.install()
+  it.skipIf(!globalThis.navigator?.locks)(
+    "rejects reference.send inside shared sqlite-wasm connection callbacks",
+    async () => {
+      const name = `send-inside-connection-${crypto.randomUUID()}`
+      const holder = sharedSqliteWasm({ path: ":memory:", name })
+      const remote = sharedSqliteWasm({ path: ":memory:", name })
+      sharedDatabases.push(holder, remote)
+      const settings = {
+        authorizeMessage: () => true,
+        authorizeQuery: () => true,
+        authorizeDestroy: () => true,
+        pollingIntervalMilliseconds: 1,
+        syncPollingIntervalMilliseconds: 1,
+      }
+      const holderRuntime = createRuntime({ database: holder, ...settings })
+      const remoteRuntime = createRuntime({ database: remote, ...settings })
+      sharedRuntimes.push(holderRuntime, remoteRuntime)
+      await holderRuntime.install()
+      await remoteRuntime.install()
 
-    for (const [database, activeRuntime, actorId] of [
-      [holder, holderRuntime, "shared-holder-send"],
-      [remote, remoteRuntime, "shared-remote-send"],
-    ] as const) {
-      const counter = activeRuntime.ref(Counter, actorId)
-      const error = await database.connection(async (connection) => {
-        expect(database.connectionActive?.()).toBe(true)
-        await connection.all("SELECT 1 AS one")
-        try {
-          await settleWithinBound(counter.send.inc())
-        } catch (raised) {
-          return raised
-        }
-        throw new Error("expected send to fail")
-      })
+      for (const [database, activeRuntime, actorId] of [
+        [holder, holderRuntime, "shared-holder-send"],
+        [remote, remoteRuntime, "shared-remote-send"],
+      ] as const) {
+        const counter = activeRuntime.ref(Counter, actorId)
+        const error = await database.connection(async (connection) => {
+          expect(database.connectionActive?.()).toBe(true)
+          await connection.all("SELECT 1 AS one")
+          try {
+            await settleWithinBound(counter.send.inc())
+          } catch (raised) {
+            return raised
+          }
+          throw new Error("expected send to fail")
+        })
 
-      expect(error).toBeInstanceOf(SyncInsideTransaction)
-      expect(error).toMatchObject({
-        details: {
-          actorType: Counter.actorType,
-          actorId,
-          operation: "inc",
-        },
-      })
-      expect(database.connectionActive?.()).toBe(false)
-    }
-    expect(await messageIds(holderRuntime)).toEqual([])
-  })
+        expect(error).toBeInstanceOf(SyncInsideTransaction)
+        expect(error).toMatchObject({
+          details: {
+            actorType: Counter.actorType,
+            actorId,
+            operation: "inc",
+          },
+        })
+        expect(database.connectionActive?.()).toBe(false)
+      }
+      expect(await messageIds(holderRuntime)).toEqual([])
+    },
+  )
 })
 
 async function settleWithinBound<Value>(pending: Promise<Value>): Promise<Value> {
