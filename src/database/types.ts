@@ -22,6 +22,7 @@ export interface Database {
   readonly family: DatabaseFamily
   readonly schemaIdentity: string
   transactionActive?(): boolean
+  connectionActive?(): boolean
   wakeUp?(options?: { channelPrefix?: string }): NotificationWakeUpAdapter
   connection<Result>(callback: (connection: DatabaseConnection) => Promise<Result>): Promise<Result>
   transaction<Result>(

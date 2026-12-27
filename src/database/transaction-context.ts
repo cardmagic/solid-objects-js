@@ -1,19 +1,21 @@
 import { createContextStore } from "../platform/context-store.js"
 
-interface TransactionScope {
+type DatabaseScopeKind = "transaction" | "connection"
+
+interface DatabaseScope {
   database: object
+  kind: DatabaseScopeKind
   active: boolean
 }
 
-const transactionScopes = createContextStore<readonly TransactionScope[]>()
+const databaseScopes = createContextStore<readonly DatabaseScope[]>()
 
-export function withDatabaseTransaction<Result>(
-  database: object,
+function withDatabaseScope<Result>(
+  scope: DatabaseScope,
   operation: () => Promise<Result>,
 ): Promise<Result> {
-  const scope: TransactionScope = { database, active: true }
-  const scopes = [...(transactionScopes.getStore() ?? []), scope]
-  return transactionScopes.run(scopes, async () => {
+  const scopes = [...(databaseScopes.getStore() ?? []), scope]
+  return databaseScopes.run(scopes, async () => {
     try {
       return await operation()
     } finally {
@@ -22,9 +24,32 @@ export function withDatabaseTransaction<Result>(
   })
 }
 
-export function databaseTransactionActive(database: object): boolean {
+function databaseScopeActive(kind: DatabaseScopeKind, database: object): boolean {
   return (
-    transactionScopes.getStore()?.some((scope) => scope.database === database && scope.active) ??
-    false
+    databaseScopes
+      .getStore()
+      ?.some((scope) => scope.kind === kind && scope.database === database && scope.active) ?? false
   )
+}
+
+export function withDatabaseTransaction<Result>(
+  database: object,
+  operation: () => Promise<Result>,
+): Promise<Result> {
+  return withDatabaseScope({ database, kind: "transaction", active: true }, operation)
+}
+
+export function databaseTransactionActive(database: object): boolean {
+  return databaseScopeActive("transaction", database)
+}
+
+export function withDatabaseConnection<Result>(
+  database: object,
+  operation: () => Promise<Result>,
+): Promise<Result> {
+  return withDatabaseScope({ database, kind: "connection", active: true }, operation)
+}
+
+export function databaseConnectionActive(database: object): boolean {
+  return databaseScopeActive("connection", database)
 }

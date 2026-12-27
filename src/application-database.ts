@@ -19,6 +19,10 @@ class GuardedApplicationDatabase implements Database {
     return this.database.transactionActive?.() ?? false
   }
 
+  connectionActive(): boolean {
+    return this.database.connectionActive?.() ?? false
+  }
+
   connection<Result>(
     callback: (connection: DatabaseConnection) => Promise<Result>,
   ): Promise<Result> {

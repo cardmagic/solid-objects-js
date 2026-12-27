@@ -12,6 +12,18 @@
   commits, stage actor-owned work through a commit action, or, for host
   packages, call `runtime.enqueueInternalMessageInTransaction()` inside the
   transaction and `runtime.announceInternalMessage()` after commit.
+- **Breaking:** `reference.send(...)` and `reference.send.with(...)` awaited
+  inside a `runtime.settings.database.connection(...)` callback now reject with
+  `SyncInsideTransaction` before storing a message, matching the guard inside
+  `runtime.settings.database.transaction(...)`. On SQLite the send used to wait
+  for the database access slot that the callback holds, so awaiting it inside
+  the connection callback hung forever. On PostgreSQL and MySQL it used to
+  enqueue on a second pooled connection while the callback held its own. Call
+  the reference after the connection callback returns. Browser hosts do not get
+  this guard: their turn-scoped context is restored as soon as the callback
+  returns a promise, before `sendMessage` reaches the check (see [browser async
+  context](docs/api.md)), so never await a send inside a connection callback
+  there.
 - New `solid-objects init` command adds a `## Solid Objects` pointer section
   to `AGENTS.md` in the current directory. It creates the file when it is
   missing, appends the section to existing content without changing that

@@ -7,7 +7,12 @@ import {
   requireDatabaseDeadlineRemaining,
 } from "./deadline.js"
 import { DatabaseDeadlineExceeded } from "../errors.js"
-import { databaseTransactionActive, withDatabaseTransaction } from "./transaction-context.js"
+import {
+  databaseConnectionActive,
+  databaseTransactionActive,
+  withDatabaseConnection,
+  withDatabaseTransaction,
+} from "./transaction-context.js"
 
 export type SQLiteSynchronous = "normal" | "full"
 
@@ -91,7 +96,9 @@ export class SQLiteDatabase implements Database {
   async connection<Result>(
     callback: (connection: DatabaseConnection) => Promise<Result>,
   ): Promise<Result> {
-    return this.withAccess(() => callback(this.databaseConnection))
+    return this.withAccess(() =>
+      withDatabaseConnection(this, () => callback(this.databaseConnection)),
+    )
   }
 
   async transaction<Result>(
@@ -102,6 +109,10 @@ export class SQLiteDatabase implements Database {
 
   transactionActive(): boolean {
     return databaseTransactionActive(this)
+  }
+
+  connectionActive(): boolean {
+    return databaseConnectionActive(this)
   }
 
   async close(): Promise<void> {

@@ -2,7 +2,12 @@ import { randomUUID } from "../platform/uuid.js"
 import { requireWebLocks } from "../platform/web-locks.js"
 import { DatabaseDeadlineExceeded } from "../errors.js"
 import { requireDatabaseDeadlineRemaining } from "./deadline.js"
-import { databaseTransactionActive, withDatabaseTransaction } from "./transaction-context.js"
+import {
+  databaseConnectionActive,
+  databaseTransactionActive,
+  withDatabaseConnection,
+  withDatabaseTransaction,
+} from "./transaction-context.js"
 import { sqliteWasm, type SQLiteWasmDatabase } from "./sqlite-wasm.js"
 import type { Database, DatabaseConnection, RunResult } from "./types.js"
 
@@ -177,7 +182,10 @@ export class SharedSQLiteWasmDatabase implements Database {
   async connection<Result>(
     callback: (connection: DatabaseConnection) => Promise<Result>,
   ): Promise<Result> {
-    return this.dispatchSession({ mode: "connection", callback })
+    return this.dispatchSession({
+      mode: "connection",
+      callback: (connection) => withDatabaseConnection(this, () => callback(connection)),
+    })
   }
 
   async transaction<Result>(
@@ -212,6 +220,10 @@ export class SharedSQLiteWasmDatabase implements Database {
 
   transactionActive(): boolean {
     return databaseTransactionActive(this)
+  }
+
+  connectionActive(): boolean {
+    return databaseConnectionActive(this)
   }
 
   async close(): Promise<void> {
