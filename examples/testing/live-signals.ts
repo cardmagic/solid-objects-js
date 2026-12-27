@@ -13,9 +13,7 @@ import {
   type ActorSnapshot,
 } from "solid-objects"
 import { sqlite } from "solid-objects/database/sqlite"
-// Type-only import so the example type-checks from source. A published app
-// writes `import type { LiveSignal } from "solid-objects/signals"`.
-import type { LiveSignal } from "../../src/signals.js"
+import type { LiveSignal } from "solid-objects/signals"
 
 export class Counter extends Actor {
   static override readonly actorType = "Counter"
@@ -177,11 +175,8 @@ export async function proveLiveSignals(): Promise<LiveSignalsSummary> {
     // that imports the built package this line is simply:
     //   import "solid-objects/signals"
     //   import { activeLiveSubscriptionCount, configureLiveSignals, liveEntryCount } from "solid-objects/signals"
-    // The example loads the source module directly because the repo's source
-    // hooks do not map the solid-objects/signals subpath and a fresh checkout
-    // has no dist build.
     const { activeLiveSubscriptionCount, configureLiveSignals, liveEntryCount } =
-      await import("../../src/signals.js")
+      await import("solid-objects/signals")
     configureLiveSignals({ lingerMilliseconds: 50, retryMilliseconds: 50 })
 
     const count = counter.live.count!
