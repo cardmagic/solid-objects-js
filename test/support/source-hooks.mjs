@@ -6,6 +6,7 @@ const packageEntries = new Map([
   ["solid-objects", "index.ts"],
   ["solid-objects/core", "core.ts"],
   ["solid-objects/database/sqlite", "database/sqlite.ts"],
+  ["solid-objects/signals", "signals.ts"],
 ])
 
 export async function resolve(specifier, context, nextResolve) {

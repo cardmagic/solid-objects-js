@@ -7,7 +7,8 @@
       "solid-objects/database/sqlite": ["./src/database/sqlite.ts"],
       "solid-objects/database/postgresql": ["./src/database/postgresql.ts"],
       "solid-objects/database/mysql": ["./src/database/mysql.ts"],
-      "solid-objects/core": ["./src/core.ts"]
+      "solid-objects/core": ["./src/core.ts"],
+      "solid-objects/signals": ["./src/signals.ts"]
     }
   },
   "include": [
