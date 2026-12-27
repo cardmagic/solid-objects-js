@@ -5,6 +5,12 @@
 
 **Open Source Durable Objects in your Node app.**
 
+In a shopping cart, paying twice at the same time is a big problem. The payment provider might time out, and your Node site could be restarting before recovery finishes.
+
+To deal with this safely, you often need logic scattered between 7-10 files like database row locks, Redis locks, delayed jobs, retries, and cleanup code to keep that process straight. They are not all large, but they must agree about the same payment state and failure rules. That coordination is the difficult part.
+
+With Solid Objects, one actor in one file owns each shopping cart's full state and recovery work. Method calls on that object run one at a time, state lives in your existing SQL database, and scheduled recovery resume after restarts.
+
 Solid Objects is a SQL-backed virtual actor library for TypeScript and Node.js,
 with durable state, ordered operations, and automatic activation. Each actor
 has a stable identity, and its state lives in the SQL database that your app
@@ -29,12 +35,6 @@ published independently of package versions.
 
 **It is not** Solid Queue, SolidJS, or the `service_actor` gem, and it is not
 affiliated with Rails or Cloudflare.
-
-In a shopping cart, paying twice at the same time is a big problem. The payment provider might time out, and your Node site could be restarting before recovery finishes.
-
-To deal with this safely, you often need logic scattered between 7-10 files like database row locks, Redis locks, delayed jobs, retries, and cleanup code to keep that process straight. They are not all large, but they must agree about the same payment state and failure rules. That coordination is the difficult part.
-
-With Solid Objects, one actor in one file owns each shopping cart's full state and recovery work. Method calls on that object run one at a time, state lives in your existing SQL database, and scheduled recovery resume after restarts.
 
 Deploying on Cloudflare? The [Durable Objects backend](docs/cloudflare.md) runs
 the same actor API on Workers, with durable mailboxes, alarms, and browser
