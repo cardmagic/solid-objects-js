@@ -130,6 +130,11 @@ Reconciliation reads call `authorizeAdministration` with the resource
 `instancesFor`, and `orphaned`. `outcomesFor` uses the resource `messages`. It
 runs no message or query policy, and it returns caller-chosen idempotency keys.
 
+Pausing or resuming an instance calls `authorizeAdministration` with the
+resource `instances`, the action `pause` or `resume`, and the resource ID
+`JSON.stringify([actorType, actorId])`. The check runs before the instance
+lookup, so a denied caller cannot use actor IDs as an existence oracle.
+
 Actor diagnostics and actor observers call `authorizeAdministration` with the
 resource `actor_diagnostics` and the resource ID
 `JSON.stringify([actorType, actorId])`. `diagnostics()` uses the action

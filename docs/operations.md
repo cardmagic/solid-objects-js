@@ -100,6 +100,21 @@ releases every role claim before persisting `stopped`. `cleanup()` reauthorizes
 separately and performs the same release for stale running or draining
 processes. The cleanup count is instrumented; application payloads are not.
 
+`runtime.administration.pause()` and `.resume()` pause or resume one actor
+instance. A pause that changes the instance sets `paused` to 1 and prevents
+workers from claiming new turns for that identity; a turn already executing may
+still commit. A resume that changes the instance sets `paused` to 0 and wakes
+the `actors` role so queued messages for that actor can run. Both authorize with
+action `pause` or `resume` on resource
+`instances` and the resource ID `JSON.stringify([actorType, actorId])`, then
+find the instance by actor type and actor id. An unknown instance throws an
+`Error` naming both values. Repeating a call on an instance already in that
+state returns `changed: false` and writes no audit row. Each change writes one
+`instance.pause` or `instance.resume` row to
+`solid_objects_administration_events` in the same transaction, with the
+instance id as the subject and the identity from `administrationIdentity` as
+the actor. A refused caller throws `Unauthorized` without a write.
+
 Committed calls and `message.wait()` apply `timeoutMilliseconds` to the entire
 durable wait. The clock starts before enqueue or message lookup. Adapter
 deadlines
@@ -212,12 +227,17 @@ own administration policy.
 
 The packaged `solid-objects` executable loads a configured runtime exported as
 default or `runtime` from `solid-objects.config.js`, or from `--config PATH`.
-It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `dead-letters`,
-`retry-dead-letter`, `reminders`, `resume-reminder`, `redrives`,
-`start-redrive`, `cancel-redrive`, `reconciliation`, and `prune`.
+It provides `start`, `doctor`, `status`, `inspect`, `cleanup`, `pause-instance`,
+`resume-instance`, `dead-letters`, `retry-dead-letter`, `reminders`,
+`resume-reminder`, `redrives`, `start-redrive`, `cancel-redrive`,
+`reconciliation`, and `prune`.
 `inspect ACTOR_TYPE ACTOR_ID [--limit N]` prints one actor's diagnostics from
 `runtime.diagnostics()`; write `--` before a flag-like argument, for example
-`solid-objects inspect Counter -- --shard`. `dead-letters [--actor-type TYPE]
+`solid-objects inspect Counter -- --shard`. `pause-instance ACTOR_TYPE ACTOR_ID`
+and `resume-instance ACTOR_TYPE ACTOR_ID` pause or resume one instance and print
+the returned `{ actorType, actorId, paused, changed }` object as JSON, with
+`{ source: "cli" }` as the authorization context.
+`dead-letters [--actor-type TYPE]
 [--actor-id ID]` lists dead letters, filtered by actor when given; an option
 value that starts with `-` takes the long `--option=value` form, for example
 `solid-objects dead-letters --actor-id=--shard`. `dead-letters --kind
@@ -409,10 +429,11 @@ authorization context through `authorizeAdministration` under the
 `effect_dead_letters` or `broadcast_dead_letters` resource, like the runtime
 calls above.
 
-Retry, reminder resume, redrive, and cancel each go through
-`authorizeAdministration` under their own resource name: `dead_letters`,
-`effect_dead_letters`, `broadcast_dead_letters`, `reminders`, and `redrives`.
-Every retry, every reminder resume that moves a paused reminder, and every task
+Retry, reminder resume, instance pause and resume, redrive, and cancel each go
+through `authorizeAdministration` under their own resource name: `dead_letters`,
+`effect_dead_letters`, `broadcast_dead_letters`, `reminders`, `instances`, and
+`redrives`. Every retry, every reminder resume that moves a paused reminder,
+every instance pause or resume that changes the instance, and every task
 transition writes one row to `solid_objects_administration_events`, holding the
 action, the kind, the subject, the identity, and when it happened. The identity
 comes from `administrationIdentity`, which receives the authorization context
@@ -423,9 +444,10 @@ twice writes two rows, because an operator did two things and a log that shows
 one cannot answer who pressed what. The row the event names carries the outcome.
 A refused caller writes nothing, and a retry that raises after the lookup writes
 nothing, because the event shares the transaction with the work. The redrive
-transitions and reminder resume are different: `redrive.start`,
-`redrive.finish`, `redrive.cancel`, and `reminder.resume` are written only when
-the task or reminder actually changes.
+transitions, reminder resume, and instance pause or resume are different:
+`redrive.start`, `redrive.finish`, `redrive.cancel`, `reminder.resume`,
+`instance.pause`, and `instance.resume` are written only when the task,
+reminder, or instance actually changes.
 
 The Durable Objects engine keeps its own message and outbox tables inside each
 object, so these scopes and redrive cover the SQL backends. `deadLetters` there
