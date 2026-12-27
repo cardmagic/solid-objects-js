@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 import { DatabaseSync } from "node:sqlite"
 import { rm } from "node:fs/promises"
 import { sqlite } from "../src/database/sqlite.js"
@@ -34,24 +34,30 @@ describe("database deadlines", () => {
   })
 
   it("releases a pooled resource acquired after its deadline", async () => {
-    let completeAcquisition: ((resource: string) => void) | undefined
-    const acquisition = new Promise<string>((resolve) => {
-      completeAcquisition = resolve
-    })
-    const released: string[] = []
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "performance"] })
+    try {
+      let completeAcquisition: ((resource: string) => void) | undefined
+      const acquisition = new Promise<string>((resolve) => {
+        completeAcquisition = resolve
+      })
+      const released: string[] = []
 
-    await expect(
-      withDatabaseDeadline({ timeoutMilliseconds: 10 }, () =>
+      const pending = withDatabaseDeadline({ timeoutMilliseconds: 10 }, () =>
         acquireBeforeDatabaseDeadline(
           () => acquisition,
           (resource) => released.push(resource),
         ),
-      ),
-    ).rejects.toBeInstanceOf(DatabaseDeadlineExceeded)
-    completeAcquisition?.("late connection")
-    await eventually(() => released.length === 1)
+      )
+      const rejected = expect(pending).rejects.toBeInstanceOf(DatabaseDeadlineExceeded)
+      await vi.advanceTimersByTimeAsync(10)
+      await rejected
+      completeAcquisition?.("late connection")
+      await eventually(() => released.length === 1)
 
-    expect(released).toEqual(["late connection"])
+      expect(released).toEqual(["late connection"])
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it("does not start an acquisition after the deadline has expired", async () => {
