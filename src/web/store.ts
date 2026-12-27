@@ -384,17 +384,6 @@ export class DashboardStore {
     })
   }
 
-  async setPaused(options: { id: string; paused: boolean }): Promise<boolean> {
-    const result = await this.runtime.settings.database.transaction(async (connection) => {
-      const now = await connection.nowMilliseconds()
-      return connection.run(
-        `UPDATE ${this.table("instances")} SET paused = ?, updated_at_ms = ? WHERE id = ?`,
-        [options.paused, now, options.id],
-      )
-    })
-    return result.changes > 0
-  }
-
   async healthy(): Promise<void> {
     await this.runtime.settings.database.connection((connection) =>
       connection.get(`SELECT 1 AS healthy FROM ${this.table("schema_migrations")} LIMIT 1`),

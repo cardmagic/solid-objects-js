@@ -3,7 +3,6 @@ import { Actor } from "../src/actor.js"
 import { runCli } from "../src/cli.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
-import { DashboardStore } from "../src/web/store.js"
 
 class ActivationCounter extends Actor {
   static override readonly actorType = "ActivationCounter"
@@ -212,25 +211,41 @@ describe("actor diagnostics activation", () => {
     })
   })
 
-  it("reports an actor paused through the dashboard store", async () => {
+  it("reports an actor paused through runtime administration", async () => {
     runtime = configuredRuntime()
     await runtime.install()
     await ActivationCounter.ref("paused").send.increment()
     expect(await runtime.worker().runUntilIdle()).toBe(1)
-    const instance = await runtime.repository.findInstanceByIdentity(
-      ActivationCounter.actorType,
-      "paused",
-    )
-    if (!instance) throw new Error("expected an instance row")
-    const store = new DashboardStore(runtime)
 
-    expect(await store.setPaused({ id: instance.id, paused: true })).toBe(true)
+    expect(
+      await runtime.administration.pause({
+        actorType: ActivationCounter.actorType,
+        actorId: "paused",
+        authorizationContext: "operator",
+      }),
+    ).toEqual({
+      actorType: ActivationCounter.actorType,
+      actorId: "paused",
+      paused: true,
+      changed: true,
+    })
     const paused = await ActivationCounter.ref("paused").diagnostics({
       authorizationContext: "operator",
     })
     expect(paused.activation).toMatchObject({ paused: true, active: false, generation: "1" })
 
-    expect(await store.setPaused({ id: instance.id, paused: false })).toBe(true)
+    expect(
+      await runtime.administration.resume({
+        actorType: ActivationCounter.actorType,
+        actorId: "paused",
+        authorizationContext: "operator",
+      }),
+    ).toEqual({
+      actorType: ActivationCounter.actorType,
+      actorId: "paused",
+      paused: false,
+      changed: true,
+    })
     const resumed = await ActivationCounter.ref("paused").diagnostics({
       authorizationContext: "operator",
     })
