@@ -420,6 +420,13 @@ export class SolidObjectsRuntime {
       argumentsValue: argumentsObject,
       authorizationContext: invocationOptions.authorizationContext,
     })
+    if (this.settings.database.transactionActive?.()) {
+      throw new SyncInsideTransaction({
+        actorType: reference.actorType,
+        actorId: reference.actorId,
+        operation,
+      })
+    }
     return this.enqueue<Result>({
       reference,
       operation,
