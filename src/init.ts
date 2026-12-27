@@ -1,4 +1,4 @@
-import { readFile, writeFile } from "node:fs/promises"
+import { appendFile, readFile, writeFile } from "node:fs/promises"
 import { join } from "node:path"
 
 const agentsFileName = "AGENTS.md"
@@ -26,19 +26,19 @@ export async function initializeAgentsFile(directory: string): Promise<string> {
   if (existing.includes(Buffer.from(agentGuidePath))) {
     return `${agentsFileName} already contains the Solid Objects pointer section; nothing changed.\n`
   }
-  await writeFile(
-    path,
-    Buffer.concat([existing, Buffer.from(separatorFor(existing)), Buffer.from(pointerSection)]),
-  )
+  await appendFile(path, appendedSection(existing))
   return `Appended the Solid Objects pointer section to ${agentsFileName}.\n`
 }
 
-function separatorFor(content: Buffer): string {
-  if (content.length === 0) return ""
-  const text = content.toString("utf8")
-  if (text.endsWith("\n\n")) return ""
-  if (text.endsWith("\n")) return "\n"
-  return "\n\n"
+function appendedSection(existing: Buffer): Buffer {
+  if (existing.length === 0) return Buffer.from(pointerSection)
+  const text = existing.toString("utf8")
+  const lineEnding = text.includes("\r\n") ? "\r\n" : "\n"
+  const section = lineEnding === "\n" ? pointerSection : pointerSection.replaceAll("\n", lineEnding)
+  let separator = lineEnding + lineEnding
+  if (text.endsWith(lineEnding + lineEnding)) separator = ""
+  else if (text.endsWith("\n")) separator = lineEnding
+  return Buffer.from(`${separator}${section}`)
 }
 
 function isMissingFile(error: unknown): boolean {

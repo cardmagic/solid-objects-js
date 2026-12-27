@@ -1,4 +1,4 @@
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { mkdir, mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
@@ -53,6 +53,7 @@ describe("init command", () => {
     expect(await readFile(join(directory!, "AGENTS.md"), "utf8")).toBe(
       `# AGENTS.md\n\n${pointerSection}`,
     )
+    expect(await readdir(directory!)).toEqual(["AGENTS.md"])
   })
 
   it("appends the pointer section to an existing AGENTS.md without changing its content", async () => {
@@ -67,6 +68,7 @@ describe("init command", () => {
     const contents = await readFile(join(directory!, "AGENTS.md"), "utf8")
     expect(contents.startsWith(original)).toBe(true)
     expect(contents).toBe(`${original}\n${pointerSection}`)
+    expect(await readdir(directory!)).toEqual(["AGENTS.md"])
   })
 
   it("adds a blank line before the pointer section when existing content has no trailing newline", async () => {
@@ -79,6 +81,47 @@ describe("init command", () => {
     expect(await readFile(join(directory!, "AGENTS.md"), "utf8")).toBe(
       `${original}\n\n${pointerSection}`,
     )
+  })
+
+  it("does not add another blank line when existing content already ends with one", async () => {
+    await temporaryDirectory()
+    const original = "# Team instructions\n\n"
+    await writeFile(join(directory!, "AGENTS.md"), original)
+
+    await runInit()
+
+    expect(await readFile(join(directory!, "AGENTS.md"), "utf8")).toBe(
+      `${original}${pointerSection}`,
+    )
+  })
+
+  it("appends the pointer section to an empty AGENTS.md", async () => {
+    await temporaryDirectory()
+    await writeFile(join(directory!, "AGENTS.md"), "")
+
+    const { output } = await runInit()
+
+    expect(output).toBe("Appended the Solid Objects pointer section to AGENTS.md.\n")
+    expect(await readFile(join(directory!, "AGENTS.md"), "utf8")).toBe(pointerSection)
+  })
+
+  it("uses CRLF line endings when the existing AGENTS.md uses CRLF", async () => {
+    await temporaryDirectory()
+    const original = "# Team instructions\r\n\r\nRun the tests.\r\n"
+    await writeFile(join(directory!, "AGENTS.md"), original)
+
+    await runInit()
+
+    expect(await readFile(join(directory!, "AGENTS.md"), "utf8")).toBe(
+      `${original}\r\n${pointerSection.replaceAll("\n", "\r\n")}`,
+    )
+  })
+
+  it("propagates read errors other than a missing file", async () => {
+    await temporaryDirectory()
+    await mkdir(join(directory!, "AGENTS.md"))
+
+    await expect(runInit()).rejects.toMatchObject({ code: "EISDIR" })
   })
 
   it("preserves existing AGENTS.md bytes that are not valid UTF-8", async () => {
