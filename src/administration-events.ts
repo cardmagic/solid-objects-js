@@ -1,3 +1,4 @@
+import { SyncInsideTransaction } from "./errors.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import { readonlyCopy } from "./serialization.js"
 import type { AdministrationOptions, DeepReadonly, JsonObject } from "./types.js"
@@ -36,6 +37,14 @@ export class AdministrationEventManager {
   constructor(private readonly runtime: SolidObjectsRuntime) {}
 
   async all(options: AdministrationEventListOptions = {}): Promise<readonly AdministrationEvent[]> {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({
+        actorType: "administration_events",
+        actorId: "",
+        operation: "inspect",
+      })
+    }
     await this.runtime.authorizeAdministration({
       action: "inspect",
       resource: "administration_events",
