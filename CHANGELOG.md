@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- `reference.send(...)` and `reference.send.with(...)` called inside an open
+  `runtime.settings.database.transaction(...)` now reject with
+  `SyncInsideTransaction` before storing a message, matching direct calls and
+  `message.wait()`. On SQLite the send used to wait for the transaction to
+  release the database access slot, so awaiting it inside the transaction hung
+  instead of failing.
+
 ## 1.3.0 - 2026-12-26
 
 - **Breaking:** `runtime.reconciliation.statesFor()`, `instancesFor()`, and
