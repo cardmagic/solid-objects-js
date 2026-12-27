@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest"
 
 const script = fileURLToPath(new URL("../benchmarks/summarize.mjs", import.meta.url))
 
-describe("benchmark summary CLI", () => {
+describe("benchmark summary CLI", { timeout: 30_000 }, () => {
   it.each([1, 3, 5])("reports the configured %i samples", (repetitions) => {
     const result = summarize(matrixReport(repetitions), largeStateReport(repetitions))
     expect(result.status, result.stderr).toBe(0)

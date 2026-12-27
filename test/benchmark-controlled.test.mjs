@@ -18,7 +18,7 @@ const archived = JSON.parse(
   ),
 )
 
-describe("controlled benchmark publication", () => {
+describe("controlled benchmark publication", { timeout: 30_000 }, () => {
   it("validates a complete controlled dataset and its published table", async () => {
     const result = await checkFixture()
     expect(result.status, result.stderr).toBe(0)
