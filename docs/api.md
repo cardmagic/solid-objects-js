@@ -807,8 +807,11 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
   `runtime.administrationEvents.all()`, `runtime.redrives.find()`,
   `runtime.redrives.all()`, `runtime.reminders.all()`,
   `runtime.retention.preview()`, `runtime.doctor.run()`,
-  `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`. In
-  browser hosts this check does not apply inside a `database.transaction()`
+  `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`.
+  `runtime.realtime.publish()` and a realtime session `subscribe` request
+  reject the same way inside either callback before delivering envelopes or
+  changing an existing subscription. In browser hosts this check does not
+  apply inside a `database.transaction()`
   callback, because the adapter yields before entering it and the turn-scoped
   context is already restored, and inside a `database.connection()` callback it
   is best-effort after the first `await`, because that context is restored as

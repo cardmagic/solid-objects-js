@@ -32,12 +32,12 @@
   `runtime.administration.processes()`, `runtime.administrationEvents.all()`,
   `runtime.redrives.find()`, `runtime.redrives.all()`,
   `runtime.reminders.all()`, `runtime.retention.preview()`,
-  `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`. Call
-  these reads after the callback returns. On SQLite and sqlite-wasm a nested
-  call used to wait on the access slot the callback held; on PostgreSQL and
-  MySQL it used to read on a second pooled connection. Browser hosts have the
-  same limits as the reads above: the guard does not apply inside a
-  `database.transaction()` callback and applies inside a
+  `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`.
+  `runtime.realtime.publish()` and a realtime session `subscribe` request now
+  reject the same way inside either callback, before delivering envelopes or
+  changing an existing subscription. Call these methods after the callback
+  returns. Browser hosts have the same limits as the reads above: the guard
+  does not apply inside a `database.transaction()` callback and applies inside a
   `database.connection()` callback only before the first `await`.
 - **Breaking:** `reference.send(...)` and `reference.send.with(...)` called
   inside an open `runtime.settings.database.transaction(...)` now reject with
