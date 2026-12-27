@@ -790,11 +790,21 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
   `wait()` to block for a result.
 
   Call `outcomesFor()` outside your own work on the Solid Objects database, never
-  inside a `database.transaction()` or `database.connection()` callback. The
-  SQLite and sqlite-wasm adapters serialize access to one connection, so a
-  nested call waits on the callback that holds it and never returns. On
-  PostgreSQL and MySQL a nested call takes a second pool connection while the
-  first is still held.
+  inside a `database.transaction()` or `database.connection()` callback. A nested
+  call rejects with `SyncInsideTransaction` before it touches the database. The
+  SQLite and sqlite-wasm adapters serialize access to one connection, so awaiting
+  the read inside the callback that holds it would wait forever; on PostgreSQL
+  and MySQL it would take a second pool connection while the first is still
+  held. The other runtime reads (`messageReference.status()`, `result()`,
+  `outcome()`, `wait()`, `snapshot()`, `snapshotWithIncarnation()`, `findBy()`,
+  `diagnostics()`, `runtime.wait()`, and `runtime.messageOutcomesFor()`) reject
+  the same way inside either callback. In browser
+  hosts this check does not apply inside a `database.transaction()` callback,
+  because the adapter yields before entering it and the turn-scoped context is
+  already restored, and inside a `database.connection()` callback it is
+  best-effort after the first `await`, because that context is restored as soon
+  as the callback returns a promise (see
+  [Browser async context](#browser-async-context)).
 
 #### Effect callback keys
 

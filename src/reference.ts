@@ -128,9 +128,16 @@ export type ActorMessageSender<ActorType extends Actor> = ActorMessageSenderCore
 export type ActorInvoker<ActorType extends Actor> = DirectMessages<ActorType> &
   DirectQueries<ActorType>
 
+const messageReferenceOperations = new WeakMap<object, string>()
+
+export function messageReferenceOperation(reference: MessageReference): string {
+  return messageReferenceOperations.get(reference) ?? "unknown"
+}
+
 export class MessageReference<Result = unknown> {
   private readonly runtime: ActorRuntime
   private readonly databaseTransactionActive: () => boolean
+  private readonly databaseConnectionActive: () => boolean
   readonly id: string
   readonly requestId: string
   readonly actorType: string
@@ -147,6 +154,7 @@ export class MessageReference<Result = unknown> {
     sequence: bigint
     operation?: string
     databaseTransactionActive?: () => boolean
+    databaseConnectionActive?: () => boolean
   }) {
     this.runtime = options.runtime
     this.id = options.id
@@ -156,6 +164,8 @@ export class MessageReference<Result = unknown> {
     this.sequence = options.sequence
     this.operation = options.operation ?? "unknown"
     this.databaseTransactionActive = options.databaseTransactionActive ?? (() => false)
+    this.databaseConnectionActive = options.databaseConnectionActive ?? (() => false)
+    messageReferenceOperations.set(this, this.operation)
     Object.freeze(this)
   }
 
@@ -172,7 +182,7 @@ export class MessageReference<Result = unknown> {
   }
 
   wait(options: InvocationOptions = {}): Promise<DeepReadonly<Result>> {
-    if (this.databaseTransactionActive()) {
+    if (this.databaseTransactionActive() || this.databaseConnectionActive()) {
       throw new SyncInsideTransaction({
         actorType: this.actorType,
         actorId: this.actorId,
