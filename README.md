@@ -1,7 +1,10 @@
 # Solid Objects for Node and Your Browser
 
 [![CI](https://github.com/cardmagic/solid-objects-js/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/cardmagic/solid-objects-js/actions/workflows/ci.yml)
-[![npm](https://img.shields.io/npm/v/solid-objects)](https://www.npmjs.com/package/solid-objects)
+[![npm version](https://img.shields.io/npm/v/solid-objects)](https://www.npmjs.com/package/solid-objects)
+[![npm downloads](https://img.shields.io/npm/dm/solid-objects)](https://www.npmjs.com/package/solid-objects)
+[![License: MIT](https://img.shields.io/github/license/cardmagic/solid-objects-js)](https://github.com/cardmagic/solid-objects-js/blob/main/MIT-LICENSE)
+[![OpenSSF Scorecard](https://api.securityscorecards.dev/projects/github.com/cardmagic/solid-objects-js/badge)](https://scorecard.dev/viewer/?uri=github.com/cardmagic/solid-objects-js)
 
 **Open Source Durable Objects in your Node app.**
 
