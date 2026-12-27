@@ -798,9 +798,12 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
   held. The other runtime reads (`messageReference.status()`, `result()`,
   `outcome()`, `wait()`, `snapshot()`, `snapshotWithIncarnation()`, `findBy()`,
   and `diagnostics()`) reject the same way inside either callback. In browser
-  hosts this check is best-effort after the first `await` in an async callback,
-  because the turn-scoped context is restored as soon as the callback returns a
-  promise (see [Browser async context](#browser-async-context)).
+  hosts this check does not apply inside a `database.transaction()` callback,
+  because the adapter yields before entering it and the turn-scoped context is
+  already restored, and inside a `database.connection()` callback it is
+  best-effort after the first `await`, because that context is restored as soon
+  as the callback returns a promise (see
+  [Browser async context](#browser-async-context)).
 
 #### Effect callback keys
 

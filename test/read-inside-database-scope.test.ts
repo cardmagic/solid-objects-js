@@ -195,6 +195,15 @@ describe("reads outside a database callback", () => {
     const context = await scopeContext(actorId)
     const { runtime: activeRuntime, counter, message } = context
 
+    let callbacks = 0
+    await activeRuntime.settings.database.transaction(async () => {
+      callbacks += 1
+    })
+    await activeRuntime.settings.database.connection(async () => {
+      callbacks += 1
+    })
+    expect(callbacks).toBe(2)
+
     await expect(counter.snapshot()).resolves.toEqual({ count: 0 })
     await expect(activeRuntime.snapshotWithIncarnation(counter)).resolves.toMatchObject({
       instanceId: expect.any(String),
@@ -224,6 +233,15 @@ describe("reads outside a database callback", () => {
     await expect(
       activeRuntime.messageOutcomesFor({ messageIds: [message.id] }),
     ).resolves.toMatchObject({ [message.id]: { status: "ready" } })
+  })
+
+  it("resolves message.wait() and runtime.wait() outside a callback", async () => {
+    const context = await scopeContext("outside-database-wait")
+    const { runtime: activeRuntime, message } = context
+
+    await activeRuntime.testing.drain({ roles: ["actors"] })
+    await expect(message.wait()).resolves.toBe(1)
+    await expect(activeRuntime.wait(message)).resolves.toBe(1)
   })
 
   it("allows reads from detached work created inside a connection after it returns", async () => {

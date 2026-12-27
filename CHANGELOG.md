@@ -12,10 +12,12 @@
   sqlite-wasm the reads used to wait on the access slot the callback held and
   never return; on PostgreSQL and MySQL they used to run on a second pooled
   connection while the callback held its own. Call these reads after the
-  transaction or connection callback returns. Browser hosts only get this guard
-  before the first `await` inside an async callback, because their turn-scoped
-  context is restored as soon as the callback returns a promise (see [browser
-  async context](docs/api.md)); never await these reads inside a callback there.
+  transaction or connection callback returns. In browser hosts the guard does
+  not apply inside a `database.transaction()` callback, because the adapter
+  yields before entering it, and applies inside a `database.connection()`
+  callback only before the first `await`, because the turn-scoped context is
+  restored as soon as the callback returns a promise (see [browser async
+  context](docs/api.md)); never await these reads inside a callback there.
 - **Breaking:** `reference.send(...)` and `reference.send.with(...)` called
   inside an open `runtime.settings.database.transaction(...)` now reject with
   `SyncInsideTransaction` before storing a message, matching direct calls and
