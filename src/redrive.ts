@@ -1,5 +1,6 @@
 import type { DatabaseConnection } from "./database/types.js"
 import type { DeadLetterKind, RedriveFilters } from "./dead-letter-scopes.js"
+import { SyncInsideTransaction } from "./errors.js"
 import { randomUUID, sha256Hex } from "./platform/uuid.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import type { AdministrationOptions } from "./types.js"
@@ -56,6 +57,7 @@ export class RedriveManager {
   }
 
   async find(id: string, options: AdministrationOptions = {}): Promise<RedriveTask> {
+    this.assertOutsideDatabaseScope()
     await this.authorize({ action: "inspect", options, resourceId: id })
     return await this.task(await this.require(id))
   }
@@ -63,6 +65,7 @@ export class RedriveManager {
   async all(
     options: AdministrationOptions & { status?: RedriveStatus } = {},
   ): Promise<readonly RedriveTask[]> {
+    this.assertOutsideDatabaseScope()
     await this.authorize({ action: "inspect", options })
     const status = options.status
     const rows = await this.runtime.settings.database.connection((connection) =>
@@ -262,6 +265,17 @@ export class RedriveManager {
 
   private table(): string {
     return this.runtime.repository.table("redrives")
+  }
+
+  private assertOutsideDatabaseScope(): void {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({
+        actorType: "redrives",
+        actorId: "",
+        operation: "inspect",
+      })
+    }
   }
 
   private async authorize(input: {

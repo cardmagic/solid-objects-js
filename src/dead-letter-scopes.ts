@@ -1,4 +1,5 @@
 import type { DatabaseConnection } from "./database/types.js"
+import { SyncInsideTransaction } from "./errors.js"
 import type { RedriveTask } from "./redrive.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import { normalizeJson } from "./serialization.js"
@@ -69,6 +70,14 @@ export class DeadLetterScope {
   }
 
   async all(options: DeadRowListOptions = {}): Promise<readonly DeadRow[]> {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({
+        actorType: this.resource,
+        actorId: "",
+        operation: "inspect",
+      })
+    }
     await this.authorize({ action: "inspect", options })
     const rows = await this.runtime.settings.database.connection((connection) =>
       this.matching({

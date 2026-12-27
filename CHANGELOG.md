@@ -27,9 +27,11 @@
   `runtime.reconciliation.withoutPendingWork()`,
   `runtime.reconciliation.statesFor()`,
   `runtime.reconciliation.instancesFor()`, `runtime.reconciliation.orphaned()`,
-  `runtime.deadLetters.all()`, `runtime.processes.all()`,
-  `runtime.administration.processes()`, `runtime.reminders.all()`,
-  `runtime.retention.preview()`,
+  `runtime.deadLetters.all()`, `runtime.deadLetters.effects.all()`,
+  `runtime.deadLetters.broadcasts.all()`, `runtime.processes.all()`,
+  `runtime.administration.processes()`, `runtime.administrationEvents.all()`,
+  `runtime.redrives.find()`, `runtime.redrives.all()`,
+  `runtime.reminders.all()`, `runtime.retention.preview()`,
   `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`. Call
   these reads after the callback returns. On SQLite and sqlite-wasm a nested
   call used to wait on the access slot the callback held; on PostgreSQL and

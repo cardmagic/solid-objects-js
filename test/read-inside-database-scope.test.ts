@@ -4,6 +4,7 @@ import type { SolidObjectsConfiguration } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { sqliteWasm, type SQLiteWasmDatabase } from "../src/database/sqlite-wasm.js"
 import { SyncInsideTransaction } from "../src/errors.js"
+import type { RedriveTask } from "../src/redrive.js"
 import type { ActorReference, MessageReference } from "../src/reference.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 
@@ -27,6 +28,7 @@ interface ReadContext {
   runtime: SolidObjectsRuntime
   counter: ActorReference<Counter>
   message: MessageReference<number>
+  redrive: RedriveTask
 }
 
 interface ReadCase {
@@ -149,9 +151,34 @@ const readCases: readonly ReadCase[] = [
     details: () => ({ actorType: "dead_letters", actorId: "", operation: "inspect" }),
   },
   {
+    name: "runtime.deadLetters.effects.all",
+    read: ({ runtime }) => runtime.deadLetters.effects.all(),
+    details: () => ({ actorType: "effect_dead_letters", actorId: "", operation: "inspect" }),
+  },
+  {
+    name: "runtime.deadLetters.broadcasts.all",
+    read: ({ runtime }) => runtime.deadLetters.broadcasts.all(),
+    details: () => ({ actorType: "broadcast_dead_letters", actorId: "", operation: "inspect" }),
+  },
+  {
     name: "runtime.processes.all",
     read: ({ runtime }) => runtime.processes.all(),
     details: () => ({ actorType: "processes", actorId: "", operation: "inspect" }),
+  },
+  {
+    name: "runtime.administrationEvents.all",
+    read: ({ runtime }) => runtime.administrationEvents.all(),
+    details: () => ({ actorType: "administration_events", actorId: "", operation: "inspect" }),
+  },
+  {
+    name: "runtime.redrives.find",
+    read: ({ runtime, redrive }) => runtime.redrives.find(redrive.id),
+    details: () => ({ actorType: "redrives", actorId: "", operation: "inspect" }),
+  },
+  {
+    name: "runtime.redrives.all",
+    read: ({ runtime }) => runtime.redrives.all(),
+    details: () => ({ actorType: "redrives", actorId: "", operation: "inspect" }),
   },
   {
     name: "runtime.reminders.all",
@@ -250,6 +277,7 @@ describe("read guards inside a sqlite transaction callback", () => {
     await activeRuntime.install()
     const counter = Counter.ref("guard-before-authorization")
     const message = await counter.send.with({ idempotencyKey: IDEMPOTENCY_KEY }).inc()
+    const redrive = await activeRuntime.deadLetters.effects.redrive()
     authorizationCalls = 0
 
     const caught: unknown[] = []
@@ -278,7 +306,12 @@ describe("read guards inside a sqlite transaction callback", () => {
             ownerIds: [counter.actorId],
           }),
         () => activeRuntime.deadLetters.all(),
+        () => activeRuntime.deadLetters.effects.all(),
+        () => activeRuntime.deadLetters.broadcasts.all(),
         () => activeRuntime.processes.all(),
+        () => activeRuntime.administrationEvents.all(),
+        () => activeRuntime.redrives.find(redrive.id),
+        () => activeRuntime.redrives.all(),
         () => activeRuntime.reminders.all(),
         () => activeRuntime.retention.preview({ target: "messages" }),
         () => activeRuntime.doctor.run({ roundTrip: "skip" }),
@@ -305,7 +338,7 @@ describe("read guards inside a sqlite transaction callback", () => {
       }
     })
 
-    expect(caught).toHaveLength(17)
+    expect(caught).toHaveLength(22)
     for (const raised of caught) expect(raised).toBeInstanceOf(SyncInsideTransaction)
     expect(authorizationCalls).toBe(0)
   })
@@ -315,7 +348,7 @@ describe("reads outside a database callback", () => {
   it("resolves every guarded read after a transaction and a connection callback return", async () => {
     const actorId = "outside-database-scope"
     const context = await scopeContext(actorId)
-    const { runtime: activeRuntime, counter, message } = context
+    const { runtime: activeRuntime, counter, message, redrive } = context
 
     let callbacks = 0
     await activeRuntime.settings.database.transaction(async () => {
@@ -389,7 +422,34 @@ describe("reads outside a database callback", () => {
       }),
     ).resolves.toMatchObject({ items: expect.any(Array), nextCursor: null })
     await expect(activeRuntime.deadLetters.all()).resolves.toEqual([])
+    await expect(activeRuntime.deadLetters.effects.all()).resolves.toEqual([])
+    await expect(activeRuntime.deadLetters.broadcasts.all()).resolves.toEqual([])
     await expect(activeRuntime.processes.all()).resolves.toEqual([])
+    await expect(activeRuntime.administrationEvents.all()).resolves.toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          action: "redrive.start",
+          kind: "effect",
+          subjectId: redrive.id,
+        }),
+      ]),
+    )
+    await expect(activeRuntime.redrives.find(redrive.id)).resolves.toMatchObject({
+      id: redrive.id,
+      kind: "effect",
+      status: "running",
+      moved: 0,
+      remaining: 0,
+    })
+    await expect(activeRuntime.redrives.all()).resolves.toMatchObject([
+      {
+        id: redrive.id,
+        kind: "effect",
+        status: "running",
+        moved: 0,
+        remaining: 0,
+      },
+    ])
     await expect(activeRuntime.reminders.all()).resolves.toMatchObject({
       items: [],
       nextCursor: null,
@@ -475,7 +535,8 @@ async function scopeContext(actorId: string, database?: SQLiteWasmDatabase): Pro
   await activeRuntime.install()
   const counter = Counter.ref(actorId)
   const message = await counter.send.with({ idempotencyKey: IDEMPOTENCY_KEY }).inc()
-  return { runtime: activeRuntime, counter, message }
+  const redrive = await activeRuntime.deadLetters.effects.redrive()
+  return { runtime: activeRuntime, counter, message, redrive }
 }
 
 async function settleWithinBound<Value>(pending: Promise<Value>): Promise<Value> {

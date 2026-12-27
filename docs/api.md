@@ -802,8 +802,10 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
   `runtime.reconciliation.withoutPendingWork()`,
   `runtime.reconciliation.statesFor()`, `runtime.reconciliation.instancesFor()`,
   `runtime.reconciliation.orphaned()`, `runtime.deadLetters.all()`,
+  `runtime.deadLetters.effects.all()`, `runtime.deadLetters.broadcasts.all()`,
   `runtime.processes.all()`, `runtime.administration.processes()`,
-  `runtime.reminders.all()`,
+  `runtime.administrationEvents.all()`, `runtime.redrives.find()`,
+  `runtime.redrives.all()`, `runtime.reminders.all()`,
   `runtime.retention.preview()`, `runtime.doctor.run()`,
   `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`. In
   browser hosts this check does not apply inside a `database.transaction()`
