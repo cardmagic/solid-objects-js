@@ -177,6 +177,22 @@ reminder writes none. An authorization refusal answers 403, any other
 `SolidObjectsError` renders the list again with status 422 and the error text,
 keeping the current filter and page, and any other error answers 500.
 
+The Reconciliation page at `/reconciliation` is read-only and has a
+Reconciliation tab in the navigation. The `view` query parameter selects the
+active view (`active`, the default) or the quiet view (`quiet`). The active
+view reads `runtime.reconciliation.active()`, and the quiet view reads
+`runtime.reconciliation.withoutPendingWork()` with `quiet_for_ms` defaulting to
+`0`. Both views pass `actor_type`, `limit`, and `cursor` to the runtime read. A
+GET form filters by `view`, `actor_type`, and `quiet_for_ms` and keeps the
+submitted values. The table shows Instance, Actor type, Actor ID, State version,
+Revision, Status, Created, and Updated; the actor type links to the instance
+detail page. When more rows exist, a Next link keeps the current filters and
+sets `cursor` to the next cursor. An empty page shows `No records`. An unknown
+`view` renders the page with status 422 and an error without calling the
+runtime, and a `limit` or `quiet_for_ms` value the runtime rejects renders the
+page with status 422 and the runtime `TypeError` message. The page has no write
+controls.
+
 `HEAD /` performs only a schema reachability query and creates no CSRF session
 state. Use it for liveness checks instead of polling the full dashboard.
 
