@@ -690,7 +690,10 @@ idempotencyKey })` throws `MessagePruned` for a key the actor remembers and
   `cleanup()`.
 - `runtime.administration` / `AdministrationManager`: an authorized
   `processes()` query for inspecting live and stale process rows through the
-  runtime's own database adapter.
+  runtime's own database adapter, plus idempotent `pause()` and `resume()` for
+  one actor instance. Both take `{ actorType, actorId }` and return
+  `{ actorType, actorId, paused, changed }`. See
+  [Instance pause and resume](#instance-pause-and-resume).
 - `runtime.administrationEvents` / `AdministrationEventManager`: authorized,
   read-only `all()` over the `administration_events` audit rows, newest first,
   optionally filtered by `action`, `kind`, or `subjectId` and bounded by
@@ -738,6 +741,26 @@ rows for `preview()` and rows actually deleted for `prune()`.
 `runtime.administrationEvents.all()` authorizes with `action: "inspect"` and
 `resource: "administration_events"`, and throws `RangeError` unless `limit` is
 an integer from 1 to 1,000.
+
+### Instance pause and resume
+
+`runtime.administration.pause({ actorType, actorId, authorizationContext })`
+and `.resume(...)` authorize with the action `pause` or `resume` on the resource
+`instances` and the resource ID `JSON.stringify([actorType, actorId])`, then
+find the instance by actor type and actor id. An unknown instance throws an
+`Error` naming both values. A pause that changes the instance sets `paused` to
+1 and a resume sets it to 0, bumping `updated_at_ms`. A call that finds the
+instance already in that state is a no-op: it returns `changed: false` and
+writes no audit row. Each
+change writes one `instance.pause` or `instance.resume` row to
+`solid_objects_administration_events` in the same transaction, with the
+instance id as the subject and the identity from `administrationIdentity` as
+the actor. A refused caller throws `Unauthorized` before the instance lookup.
+A resume that changed the row wakes the `actors` role so queued messages for
+that actor can run. The operator dashboard's pause and resume actions call the
+same methods. The packaged `solid-objects pause-instance ACTOR_TYPE ACTOR_ID`
+and `solid-objects resume-instance ACTOR_TYPE ACTOR_ID` commands print the
+returned object as JSON.
 
 ### Reconciliation batch reads
 
