@@ -1,6 +1,8 @@
 import type { InvalidationEnvelope, RealtimeEnvelope } from "./browser/index.js"
 import type { BroadcastEvent } from "./configuration.js"
 import type { PayloadEnvelope } from "./browser/index.js"
+import type { Database } from "./database/types.js"
+import { SyncInsideTransaction } from "./errors.js"
 import type { JsonObject } from "./types.js"
 
 export interface RealtimeRuntime {
@@ -17,6 +19,9 @@ export interface RealtimeRuntime {
     authorizationContext: unknown
   }): Promise<PayloadEnvelope[]>
   emitInstrumentation(name: string, attributes: JsonObject): void
+  settings?: {
+    database: Pick<Database, "transactionActive" | "connectionActive">
+  }
 }
 
 const MAXIMUM_PAYLOADS_PER_SUBSCRIPTION = 50
@@ -51,12 +56,18 @@ export class RealtimeManager {
     let session: ManagedRealtimeSession
     session = new ManagedRealtimeSession(options, {
       receive: (value) => this.receive(session, value),
+      checkReceiveScope: (value) => this.checkReceiveScope(value),
       disconnect: () => this.removeSession(session),
     })
     return session
   }
 
   async publish(event: BroadcastEvent): Promise<void> {
+    this.assertOutsideDatabaseScope({
+      actorType: event.actorType,
+      actorId: event.actorId,
+      operation: "publish",
+    })
     const key = subscriptionKey(event)
     const sessions = [...(this.subscriptions.get(key) ?? [])]
     await Promise.all(
@@ -95,6 +106,11 @@ export class RealtimeManager {
       this.remove(session, request)
       return
     }
+    this.assertOutsideDatabaseScope({
+      actorType: request.actorType,
+      actorId: request.actorId,
+      operation: "subscribe",
+    })
 
     try {
       const snapshot = await this.runtime.subscriptionSnapshot({
@@ -156,6 +172,29 @@ export class RealtimeManager {
     if (sessions.size === 0) this.subscriptions.delete(key)
     session.remove(subscription)
   }
+
+  private checkReceiveScope(value: unknown): void {
+    const database = this.runtime.settings?.database
+    if (!database?.transactionActive?.() && !database?.connectionActive?.()) return
+    const request = parseSubscriptionRequest(value)
+    if (request.action === "unsubscribe") return
+    this.assertOutsideDatabaseScope({
+      actorType: request.actorType,
+      actorId: request.actorId,
+      operation: "subscribe",
+    })
+  }
+
+  private assertOutsideDatabaseScope(options: {
+    actorType: string
+    actorId: string
+    operation: string
+  }): void {
+    const database = this.runtime.settings?.database
+    if (database?.transactionActive?.() || database?.connectionActive?.()) {
+      throw new SyncInsideTransaction(options)
+    }
+  }
 }
 
 class ManagedRealtimeSession implements RealtimeSession {
@@ -170,6 +209,7 @@ class ManagedRealtimeSession implements RealtimeSession {
     private readonly options: RealtimeConnectionOptions,
     private readonly lifecycle: {
       receive(value: unknown): Promise<void>
+      checkReceiveScope(value: unknown): void
       disconnect(): void
     },
   ) {
@@ -181,6 +221,13 @@ class ManagedRealtimeSession implements RealtimeSession {
   }
 
   receive(value: unknown): Promise<void> {
+    if (!this.#closed) {
+      try {
+        this.lifecycle.checkReceiveScope(value)
+      } catch (error) {
+        return Promise.reject(error)
+      }
+    }
     const request = this.#requests.catch(() => undefined).then(() => this.lifecycle.receive(value))
     this.#requests = request
     return request

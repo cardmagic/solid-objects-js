@@ -7,8 +7,9 @@ import {
 } from "../src/actor.js"
 import type { SolidObjectsConfiguration } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
-import { Unauthorized } from "../src/errors.js"
+import { SyncInsideTransaction, Unauthorized } from "../src/errors.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
+import { RealtimeManager } from "../src/realtime.js"
 import type {
   InvalidationEnvelope,
   PayloadEnvelope,
@@ -328,6 +329,220 @@ describe("realtime subscriptions", () => {
     expect(await countRows("broadcasts", "WHERE status = 'delivered'")).toBe(1)
   })
 
+  it.each(["transaction", "connection"] as const)(
+    "rejects publish inside a %s callback without dropping the subscription",
+    async (scope) => {
+      const instrumentation = vi.fn()
+      const activeRuntime = configuredRuntime({
+        authorizeSubscription: () => true,
+        instrumentation,
+      })
+      runtime = activeRuntime
+      await activeRuntime.install()
+      const delivered: RealtimeEnvelope[] = []
+      const session = activeRuntime.realtime.connect({
+        authorizationContext: {},
+        send: (envelope) => {
+          delivered.push(envelope)
+        },
+      })
+      await session.receive({
+        version: 1,
+        action: "subscribe",
+        actorType: RealtimeCounter.actorType,
+        actorId: "scoped-publish",
+      })
+      delivered.length = 0
+      instrumentation.mockClear()
+      const event = {
+        actorType: RealtimeCounter.actorType,
+        actorId: "scoped-publish",
+        instanceId: "instance",
+        revision: "1",
+        observables: { count: 1 },
+      }
+
+      const error = await rejectsInDatabaseScope(
+        activeRuntime,
+        scope,
+        () => activeRuntime.realtime.publish(event),
+        "publish",
+      )
+
+      expect(error).toBeInstanceOf(SyncInsideTransaction)
+      expect(error).toMatchObject({
+        details: {
+          actorType: RealtimeCounter.actorType,
+          actorId: "scoped-publish",
+          operation: "publish",
+        },
+      })
+      expect(delivered).toEqual([])
+      expect(instrumentation).not.toHaveBeenCalledWith(
+        expect.objectContaining({ name: "solid_objects.subscription.delivery_failed" }),
+      )
+
+      await RealtimeCounter.ref("scoped-publish").increment()
+      expect(await activeRuntime.broadcastWorker().runUntilIdle()).toBe(1)
+      expect(invalidations(delivered).map(({ revision }) => revision)).toEqual(["1"])
+    },
+  )
+
+  it.each(["transaction", "connection"] as const)(
+    "rejects subscribe inside a %s callback without dropping the existing subscription",
+    async (scope) => {
+      const authorizeSubscription = vi.fn(() => true)
+      const instrumentation = vi.fn()
+      const activeRuntime = configuredRuntime({
+        authorizeSubscription,
+        instrumentation,
+      })
+      runtime = activeRuntime
+      await activeRuntime.install()
+      const delivered: RealtimeEnvelope[] = []
+      const session = activeRuntime.realtime.connect({
+        authorizationContext: {},
+        send: (envelope) => {
+          delivered.push(envelope)
+        },
+      })
+      const request = {
+        version: 1 as const,
+        action: "subscribe" as const,
+        actorType: RealtimeCounter.actorType,
+        actorId: "scoped-subscribe",
+      }
+      await session.receive(request)
+      delivered.length = 0
+      instrumentation.mockClear()
+      authorizeSubscription.mockClear()
+
+      const error = await rejectsInDatabaseScope(
+        activeRuntime,
+        scope,
+        () => session.receive(request),
+        "subscribe",
+      )
+
+      expect(error).toBeInstanceOf(SyncInsideTransaction)
+      expect(error).toMatchObject({
+        details: {
+          actorType: RealtimeCounter.actorType,
+          actorId: "scoped-subscribe",
+          operation: "subscribe",
+        },
+      })
+      expect(authorizeSubscription).not.toHaveBeenCalled()
+      expect(instrumentation).not.toHaveBeenCalledWith(
+        expect.objectContaining({ name: "solid_objects.realtime.disconnected" }),
+      )
+
+      await RealtimeCounter.ref("scoped-subscribe").increment()
+      expect(await activeRuntime.broadcastWorker().runUntilIdle()).toBe(1)
+      expect(invalidations(delivered).map(({ revision }) => revision)).toEqual(["1"])
+    },
+  )
+
+  it.each(["transaction", "connection"] as const)(
+    "allows unsubscribe inside a %s callback",
+    async (scope) => {
+      const activeRuntime = configuredRuntime({ authorizeSubscription: () => true })
+      runtime = activeRuntime
+      await activeRuntime.install()
+      const delivered: RealtimeEnvelope[] = []
+      const session = activeRuntime.realtime.connect({
+        authorizationContext: {},
+        send: (envelope) => {
+          delivered.push(envelope)
+        },
+      })
+      const request = {
+        version: 1 as const,
+        action: "subscribe" as const,
+        actorType: RealtimeCounter.actorType,
+        actorId: "scoped-unsubscribe",
+      }
+      await session.receive(request)
+      delivered.length = 0
+
+      await inDatabaseScope(activeRuntime, scope, () =>
+        session.receive({ ...request, action: "unsubscribe" }),
+      )
+
+      await RealtimeCounter.ref("scoped-unsubscribe").increment()
+      expect(await activeRuntime.broadcastWorker().runUntilIdle()).toBe(1)
+      expect(delivered).toEqual([])
+    },
+  )
+
+  it("checks the database scope when a session receives a request", async () => {
+    let connectionActive = false
+    const subscriptionSnapshot = vi.fn(async () => {
+      throw new Error("unexpected snapshot")
+    })
+    const manager = new RealtimeManager({
+      subscriptionSnapshot,
+      subscriptionPayloads: async () => [],
+      emitInstrumentation: () => {},
+      settings: {
+        database: {
+          transactionActive: () => false,
+          connectionActive: () => connectionActive,
+        },
+      },
+    })
+    const session = manager.connect({ authorizationContext: {}, send: () => {} })
+
+    connectionActive = true
+    const pending = session.receive({
+      version: 1,
+      action: "subscribe",
+      actorType: RealtimeCounter.actorType,
+      actorId: "turn-scoped",
+    })
+    connectionActive = false
+
+    await expect(pending).rejects.toBeInstanceOf(SyncInsideTransaction)
+    expect(subscriptionSnapshot).not.toHaveBeenCalled()
+  })
+
+  it("rejects a scoped request without waiting for earlier requests", async () => {
+    let connectionActive = false
+    const subscriptionSnapshot = vi.fn(() => new Promise<never>(() => {}))
+    const manager = new RealtimeManager({
+      subscriptionSnapshot,
+      subscriptionPayloads: async () => [],
+      emitInstrumentation: () => {},
+      settings: {
+        database: {
+          transactionActive: () => false,
+          connectionActive: () => connectionActive,
+        },
+      },
+    })
+    const session = manager.connect({ authorizationContext: {}, send: () => {} })
+    const pending = session.receive({
+      version: 1,
+      action: "subscribe",
+      actorType: RealtimeCounter.actorType,
+      actorId: "pending",
+    })
+    await vi.waitFor(() => expect(subscriptionSnapshot).toHaveBeenCalledOnce())
+
+    connectionActive = true
+    const scoped = session.receive({
+      version: 1,
+      action: "subscribe",
+      actorType: RealtimeCounter.actorType,
+      actorId: "scoped",
+    })
+    connectionActive = false
+
+    await expect(scoped).rejects.toBeInstanceOf(SyncInsideTransaction)
+    expect(subscriptionSnapshot).toHaveBeenCalledOnce()
+    void pending
+  })
+
   it("delivers personalized payloads under each subscriber context", async () => {
     runtime = configuredRuntime({
       authorizeSubscription: () => true,
@@ -522,6 +737,32 @@ function invalidations(envelopes: RealtimeEnvelope[]): InvalidationEnvelope[] {
 
 function payloads(envelopes: RealtimeEnvelope[]): PayloadEnvelope[] {
   return envelopes.filter((envelope): envelope is PayloadEnvelope => envelope.kind === "payload")
+}
+
+async function rejectsInDatabaseScope(
+  runtime: SolidObjectsRuntime,
+  scope: "transaction" | "connection",
+  operation: () => Promise<void>,
+  name: string,
+): Promise<unknown> {
+  return await inDatabaseScope(runtime, scope, async () => {
+    try {
+      await operation()
+    } catch (raised) {
+      return raised
+    }
+    throw new Error(`expected ${name} to reject inside a ${scope} callback`)
+  })
+}
+
+function inDatabaseScope<Result>(
+  runtime: SolidObjectsRuntime,
+  scope: "transaction" | "connection",
+  operation: () => Promise<Result>,
+): Promise<Result> {
+  return scope === "transaction"
+    ? runtime.settings.database.transaction(operation)
+    : runtime.settings.database.connection(operation)
 }
 
 async function countRows(table: string, condition = ""): Promise<number> {
