@@ -12,6 +12,15 @@
   commits, stage actor-owned work through a commit action, or, for host
   packages, call `runtime.enqueueInternalMessageInTransaction()` inside the
   transaction and `runtime.announceInternalMessage()` after commit.
+- Documentation only. New tested example: `examples/testing/effect-recovery.ts`
+  shows how `requestEffectRecovery()` handles an effect left `processing` by a
+  SIGKILLed effect worker: while the dead worker's heartbeat is fresh it
+  reports `deferred` through `onStatus`, once the heartbeat is stale it retires
+  the effect through `onRecovery` and reports `retired` through `onStatus`,
+  and a later check reports `alreadyRetired` without calling `onRecovery`
+  again. Run the file with Node.js 24.4 or newer to print the JSON summary;
+  `proveEffectRecovery()` can also be imported by a test. No runtime change
+  and no new public API.
 
 ## 1.3.0 - 2026-12-26
 
