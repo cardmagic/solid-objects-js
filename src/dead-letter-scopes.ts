@@ -90,6 +90,14 @@ export class DeadLetterScope {
   }
 
   async retry(id: string, options: AdministrationOptions = {}): Promise<DeadRow> {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({
+        actorType: this.resource,
+        actorId: id,
+        operation: "retry",
+      })
+    }
     await this.authorize({ action: "retry", options, resourceId: id })
     const actor = await this.runtime.administrationIdentity(options.authorizationContext)
     const row = await this.runtime.settings.database.transaction(async (connection) => {

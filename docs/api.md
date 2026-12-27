@@ -831,6 +831,19 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
   `runtime.redrives.all()`, `runtime.reminders.all()`,
   `runtime.retention.preview()`, `runtime.doctor.run()`,
   `runtime.subscriptionSnapshot()`, and `runtime.subscriptionPayloads()`.
+  These public writes and administration mutations reject the same way inside
+  either callback, before asking authorization or touching the database:
+  `reference.destroy()` and `runtime.destroy()`,
+  `runtime.administration.pause()` and `resume()`,
+  `runtime.deadLetters.retry()`, `runtime.deadLetters.effects.retry()`,
+  `runtime.deadLetters.broadcasts.retry()`,
+  `runtime.deadLetters.effects.redrive()`,
+  `runtime.deadLetters.broadcasts.redrive()`, `runtime.redrives.start()`,
+  `runtime.redrives.cancel()`, `runtime.redrives.advance()`,
+  `runtime.reminders.resume()`,
+  `runtime.retention.prune()`, `runtime.processes.cleanup()`,
+  `runtime.cleanupProcesses()`, `runtime.install()`,
+  `runtime.enqueueInternalMessage()`, and `runtime.testing.reset()`.
   `runtime.realtime.publish()` and a realtime session `subscribe` request
   reject the same way inside either callback before delivering envelopes or
   changing an existing subscription. In browser hosts this check does not

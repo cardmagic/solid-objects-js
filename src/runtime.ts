@@ -263,6 +263,11 @@ export class SolidObjectsRuntime {
   }
 
   async install(): Promise<void> {
+    this.assertOutsideDatabaseScope({
+      actorType: "schema",
+      actorId: "",
+      operation: "install",
+    })
     await this.settings.database.transaction((connection) =>
       installSchema({
         connection,
@@ -1035,6 +1040,11 @@ export class SolidObjectsRuntime {
   ): Promise<boolean> {
     if (currentActor())
       throw new ActorCallCycle("actors cannot synchronously destroy another actor")
+    this.assertOutsideDatabaseScope({
+      actorType: reference.actorType,
+      actorId: reference.actorId,
+      operation: "destroy",
+    })
     const authorized = await this.settings.authorizeDestroy({
       actorType: reference.actorType,
       actorId: reference.actorId,
@@ -1106,6 +1116,11 @@ export class SolidObjectsRuntime {
     id: string,
     options: AdministrationOptions = {},
   ): Promise<MessageReference> {
+    this.assertOutsideDatabaseScope({
+      actorType: "dead_letters",
+      actorId: id,
+      operation: "retry",
+    })
     await this.authorizeAdministration({
       action: "retry",
       resource: "dead_letters",
@@ -1202,6 +1217,11 @@ export class SolidObjectsRuntime {
   }
 
   async cleanupProcesses(options: AdministrationOptions = {}): Promise<ProcessCleanupResult> {
+    this.assertOutsideDatabaseScope({
+      actorType: "processes",
+      actorId: "",
+      operation: "cleanup",
+    })
     await this.authorizeAdministration({
       action: "cleanup",
       resource: "processes",
@@ -1424,6 +1444,11 @@ export class SolidObjectsRuntime {
 
   async pruneRetention(options: RetentionOptions): Promise<RetentionResult> {
     assertRetentionTarget(options.target)
+    this.assertOutsideDatabaseScope({
+      actorType: options.target,
+      actorId: "",
+      operation: "prune",
+    })
     await this.authorizeAdministration({
       action: "prune",
       resource: options.target,
@@ -1468,6 +1493,11 @@ export class SolidObjectsRuntime {
   }
 
   async resumeReminder(id: string, options: ResumeReminderOptions = {}): Promise<ReminderRecord> {
+    this.assertOutsideDatabaseScope({
+      actorType: "reminders",
+      actorId: id,
+      operation: "resume",
+    })
     await this.authorizeAdministration({
       action: "resume",
       resource: "reminders",
@@ -1527,6 +1557,11 @@ export class SolidObjectsRuntime {
       paused: boolean
     },
   ): Promise<{ actorType: string; actorId: string; paused: boolean; changed: boolean }> {
+    this.assertOutsideDatabaseScope({
+      actorType: options.actorType,
+      actorId: options.actorId,
+      operation: options.paused ? "pause" : "resume",
+    })
     await this.authorizeAdministration({
       action: options.paused ? "pause" : "resume",
       resource: "instances",
@@ -1863,6 +1898,11 @@ export class SolidObjectsRuntime {
   }
 
   async resetForTesting(): Promise<void> {
+    this.assertOutsideDatabaseScope({
+      actorType: "testing",
+      actorId: "",
+      operation: "reset",
+    })
     if (this.running) throw new Error("abort runtime.run() before resetting test state")
     await this.stopCallerWorkers()
     this.realtime.close()
@@ -2038,6 +2078,7 @@ export class SolidObjectsRuntime {
     idempotencyKey?: string
   }): Promise<MessageReference<Result>> {
     const { actorType, actorId, operation, argumentsValue = {}, idempotencyKey } = options
+    this.assertOutsideDatabaseScope({ actorType, actorId, operation })
     const actor = this.fetchActor(actorType)
     if (!actor.operations.has(operation)) {
       throw new UnknownOperation(`unknown operation ${JSON.stringify(operation)}`)
