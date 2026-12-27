@@ -244,7 +244,7 @@ export async function proveEffectRecovery(): Promise<EffectRecoverySummary> {
     const freshHeartbeatSnapshot = await report.snapshot()
     const freshHeartbeatRows = await effectRows(runtime)
     assert.deepEqual(freshHeartbeatSnapshot.notifications, [
-      { kind: "status", outcome: "deferred" },
+      { kind: "status", outcome: EffectRecoveryOutcome.Deferred },
     ])
     assert.deepEqual(freshHeartbeatRows, [{ status: "processing", attemptCount: 1 }])
 
@@ -252,6 +252,8 @@ export async function proveEffectRecovery(): Promise<EffectRecoverySummary> {
     // in for waiting out processAliveThresholdMilliseconds. The next check
     // retires the effect through onRecovery and reports "retired" through
     // onStatus in the same turn.
+    // Retirement fences library state at the effect row; it does not cancel
+    // external work. External actions still need their own idempotency keys.
     await runtime.settings.database.connection((connection) =>
       connection.run(
         `UPDATE ${runtime.repository.table("processes")} SET heartbeat_at_ms = 0 WHERE kind = 'effect_worker'`,
@@ -261,9 +263,13 @@ export async function proveEffectRecovery(): Promise<EffectRecoverySummary> {
     const staleHeartbeatSnapshot = await report.snapshot()
     const staleHeartbeatRows = await effectRows(runtime)
     assert.deepEqual(staleHeartbeatSnapshot.notifications, [
-      { kind: "status", outcome: "deferred" },
-      { kind: "recovery", outcome: "retired", arguments: { revision: 1 } },
-      { kind: "status", outcome: "retired" },
+      { kind: "status", outcome: EffectRecoveryOutcome.Deferred },
+      {
+        kind: "recovery",
+        outcome: EffectRecoveryOutcome.Retired,
+        arguments: { revision: 1 },
+      },
+      { kind: "status", outcome: EffectRecoveryOutcome.Retired },
     ])
     assert.deepEqual(staleHeartbeatRows, [{ status: "completed", attemptCount: 1 }])
 
@@ -273,10 +279,14 @@ export async function proveEffectRecovery(): Promise<EffectRecoverySummary> {
     const laterSnapshot = await report.snapshot()
     const laterRows = await effectRows(runtime)
     assert.deepEqual(laterSnapshot.notifications, [
-      { kind: "status", outcome: "deferred" },
-      { kind: "recovery", outcome: "retired", arguments: { revision: 1 } },
-      { kind: "status", outcome: "retired" },
-      { kind: "status", outcome: "alreadyRetired" },
+      { kind: "status", outcome: EffectRecoveryOutcome.Deferred },
+      {
+        kind: "recovery",
+        outcome: EffectRecoveryOutcome.Retired,
+        arguments: { revision: 1 },
+      },
+      { kind: "status", outcome: EffectRecoveryOutcome.Retired },
+      { kind: "status", outcome: EffectRecoveryOutcome.AlreadyRetired },
     ])
     assert.equal(laterSnapshot.starts, 1)
     assert.deepEqual(laterRows, [{ status: "completed", attemptCount: 1 }])
