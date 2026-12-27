@@ -6,9 +6,10 @@
   or `runtime.settings.database.connection(...)` callback now reject with
   `SyncInsideTransaction` instead of waiting on the database: `snapshot()`,
   `snapshotWithIncarnation()`, `findBy()`, `diagnostics()`,
-  `runtime.reconciliation.outcomesFor()`, `message.status()`, `message.result()`,
-  and `message.outcome()`. `message.wait()` inside a connection callback now
-  rejects the same way it already did inside a transaction. On SQLite and
+  `runtime.messageOutcomesFor()`, `runtime.reconciliation.outcomesFor()`,
+  `message.status()`, `message.result()`, and `message.outcome()`.
+  `message.wait()` and `runtime.wait()` inside a connection callback now reject
+  the same way they already did inside a transaction. On SQLite and
   sqlite-wasm the reads used to wait on the access slot the callback held and
   never return; on PostgreSQL and MySQL they used to run on a second pooled
   connection while the callback held its own. Call these reads after the

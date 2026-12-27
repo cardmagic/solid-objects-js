@@ -797,7 +797,8 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
   and MySQL it would take a second pool connection while the first is still
   held. The other runtime reads (`messageReference.status()`, `result()`,
   `outcome()`, `wait()`, `snapshot()`, `snapshotWithIncarnation()`, `findBy()`,
-  and `diagnostics()`) reject the same way inside either callback. In browser
+  `diagnostics()`, `runtime.wait()`, and `runtime.messageOutcomesFor()`) reject
+  the same way inside either callback. In browser
   hosts this check does not apply inside a `database.transaction()` callback,
   because the adapter yields before entering it and the turn-scoped context is
   already restored, and inside a `database.connection()` callback it is
