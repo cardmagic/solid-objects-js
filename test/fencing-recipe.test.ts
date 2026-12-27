@@ -5,6 +5,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { expect, it } from "vitest"
+import { nodeTypeScriptExecArgv } from "./support/node-typescript-exec-argv.js"
 
 interface FencingProof {
   directory: string
@@ -17,15 +18,8 @@ interface FencingProof {
 const demoPath = fileURLToPath(new URL("../examples/fencing/demo.ts", import.meta.url))
 const processPath = fileURLToPath(new URL("../examples/fencing/process.ts", import.meta.url))
 const correctnessPath = fileURLToPath(new URL("../docs/correctness.md", import.meta.url))
-const sourceHooks = fileURLToPath(new URL("./support/register-source-hooks.mjs", import.meta.url))
 
-const demoArguments = [
-  "--experimental-transform-types",
-  "--disable-warning=ExperimentalWarning",
-  "--import",
-  sourceHooks,
-  demoPath,
-]
+const demoArguments = [...nodeTypeScriptExecArgv(), demoPath]
 
 function runDemo(): Promise<{ code: number | null; stdout: string; stderr: string }> {
   return new Promise((resolve, reject) => {

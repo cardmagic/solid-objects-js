@@ -2,6 +2,7 @@ import { execFile } from "node:child_process"
 import { fileURLToPath, pathToFileURL } from "node:url"
 import { promisify } from "node:util"
 import { describe, expect, it } from "vitest"
+import { nodeTypeScriptExecArgv } from "./support/node-typescript-exec-argv.js"
 
 const examplePath = fileURLToPath(
   new URL("../examples/testing/effect-recovery.ts", import.meta.url),
@@ -11,17 +12,9 @@ const examplePath = fileURLToPath(
 const exampleModulePath: string = fileURLToPath(
   new URL("../examples/testing/effect-recovery.js", import.meta.url),
 )
-const sourceHooksPath = fileURLToPath(
-  new URL("./support/register-source-hooks.mjs", import.meta.url),
-)
 const execFileAsync = promisify(execFile)
 
-const nodeArguments = [
-  "--experimental-transform-types",
-  "--disable-warning=ExperimentalWarning",
-  "--import",
-  sourceHooksPath,
-]
+const nodeArguments = [...nodeTypeScriptExecArgv()]
 
 interface EffectRecoveryModule {
   proveEffectRecovery: () => Promise<unknown>
