@@ -457,13 +457,11 @@ export class SolidObjectsRuntime {
       argumentsValue: argumentsObject,
       authorizationContext: invocationOptions.authorizationContext,
     })
-    if (this.settings.database.transactionActive?.()) {
-      throw new SyncInsideTransaction({
-        actorType: reference.actorType,
-        actorId: reference.actorId,
-        operation,
-      })
-    }
+    this.assertOutsideDatabaseScope({
+      actorType: reference.actorType,
+      actorId: reference.actorId,
+      operation,
+    })
     const timeout = invocationTimeout(invocationOptions)
     const deadline = performance.now() + timeout
     let messageReference: MessageReference<Result>

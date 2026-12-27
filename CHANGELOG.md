@@ -61,6 +61,20 @@
   returns a promise, before `sendMessage` reaches the check (see [browser async
   context](docs/api.md)), so never await a send inside a connection callback
   there.
+- **Breaking:** Direct synchronous actor calls and queries, such as
+  `await counter.inc()` on a reference, awaited inside a
+  `runtime.settings.database.connection(...)` callback now reject with
+  `SyncInsideTransaction` before enqueueing, matching the guard inside
+  `runtime.settings.database.transaction(...)`. On SQLite and sqlite-wasm the
+  call used to wait for the database access slot that the callback holds, so
+  awaiting it inside the connection callback stalled until the invocation
+  timeout and then failed with `SyncEnqueueTimeout`. On PostgreSQL and MySQL it
+  used to enqueue on a second pooled connection while the callback held its
+  own. Call the reference after the connection callback returns. Browser hosts
+  do not get this guard: their turn-scoped context is restored as soon as the
+  callback returns a promise, before `invoke` reaches the check (see [browser
+  async context](docs/api.md)), so never await a direct call inside a
+  connection callback there.
 - New `solid-objects init` command adds a `## Solid Objects` pointer section
   to `AGENTS.md` in the current directory. It creates the file when it is
   missing, appends the section to existing content without changing that
