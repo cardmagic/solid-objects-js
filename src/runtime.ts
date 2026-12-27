@@ -67,6 +67,7 @@ import {
   ActorReferenceCore,
   createActorReference,
   MessageReference,
+  messageReferenceOperation,
   type ActorReference,
   type ActorSnapshot,
 } from "./reference.js"
@@ -420,16 +421,11 @@ export class SolidObjectsRuntime {
       argumentsValue: argumentsObject,
       authorizationContext: invocationOptions.authorizationContext,
     })
-    if (
-      this.settings.database.transactionActive?.() ||
-      this.settings.database.connectionActive?.()
-    ) {
-      throw new SyncInsideTransaction({
-        actorType: reference.actorType,
-        actorId: reference.actorId,
-        operation,
-      })
-    }
+    this.assertOutsideDatabaseScope({
+      actorType: reference.actorType,
+      actorId: reference.actorId,
+      operation,
+    })
     return this.enqueue<Result>({
       reference,
       operation,
@@ -499,15 +495,32 @@ export class SolidObjectsRuntime {
     return this.waitForResult(messageReference, { timeout, deadline })
   }
 
+  private assertOutsideDatabaseScope(options: {
+    actorType: string
+    actorId: string
+    operation: string
+  }): void {
+    if (
+      this.settings.database.transactionActive?.() ||
+      this.settings.database.connectionActive?.()
+    ) {
+      throw new SyncInsideTransaction(options)
+    }
+  }
+
   async wait<Result>(
     messageReference: MessageReference<Result>,
     options: InvocationOptions = {},
   ): Promise<DeepReadonly<Result>> {
+    this.assertOutsideDatabaseScope({
+      actorType: messageReference.actorType,
+      actorId: messageReference.actorId,
+      operation: messageReferenceOperation(messageReference),
+    })
     const timeout = invocationTimeout(options)
     const deadline = performance.now() + timeout
-    let message: MessageRow
     try {
-      message = await withDatabaseDeadline({ timeoutMilliseconds: timeout }, () =>
+      await withDatabaseDeadline({ timeoutMilliseconds: timeout }, () =>
         this.authorizeMessageReference(messageReference, options.authorizationContext),
       )
     } catch (error) {
@@ -516,13 +529,6 @@ export class SolidObjectsRuntime {
         messageReference,
         timeout,
         operation: "unknown",
-      })
-    }
-    if (this.settings.database.transactionActive?.()) {
-      throw new SyncInsideTransaction({
-        actorType: messageReference.actorType,
-        actorId: messageReference.actorId,
-        operation: message.operation,
       })
     }
     return this.waitForResult(messageReference, { timeout, deadline })
@@ -760,6 +766,11 @@ export class SolidObjectsRuntime {
     if (input.idempotencyKey !== undefined && !input.reference) {
       throw new TypeError("findBy with idempotencyKey requires reference")
     }
+    this.assertOutsideDatabaseScope({
+      actorType: input.reference?.actorType ?? "unknown",
+      actorId: input.reference?.actorId ?? "",
+      operation: "findBy",
+    })
 
     const message = await this.lookedUpMessage(input)
     if (!message) return await this.absentMessage(input)
@@ -772,6 +783,11 @@ export class SolidObjectsRuntime {
     messageReference: MessageReference<Result>,
     options: SnapshotOptions = {},
   ): Promise<Outcome<Result>> {
+    this.assertOutsideDatabaseScope({
+      actorType: messageReference.actorType,
+      actorId: messageReference.actorId,
+      operation: messageReferenceOperation(messageReference),
+    })
     const message = await this.authorizeMessageReference(
       messageReference,
       options.authorizationContext,
@@ -807,6 +823,11 @@ export class SolidObjectsRuntime {
     messageReference: MessageReference,
     options: SnapshotOptions = {},
   ): Promise<MessageStatus> {
+    this.assertOutsideDatabaseScope({
+      actorType: messageReference.actorType,
+      actorId: messageReference.actorId,
+      operation: messageReferenceOperation(messageReference),
+    })
     const message = await this.authorizeMessageReference(
       messageReference,
       options.authorizationContext,
@@ -818,6 +839,11 @@ export class SolidObjectsRuntime {
     messageReference: MessageReference<Result>,
     options: SnapshotOptions = {},
   ): Promise<DeepReadonly<Result> | undefined> {
+    this.assertOutsideDatabaseScope({
+      actorType: messageReference.actorType,
+      actorId: messageReference.actorId,
+      operation: messageReferenceOperation(messageReference),
+    })
     const message = await this.authorizeMessageReference(
       messageReference,
       options.authorizationContext,
@@ -834,6 +860,11 @@ export class SolidObjectsRuntime {
     reference: ActorReferenceCore<ActorType>,
     options: SnapshotOptions = {},
   ): Promise<ActorSnapshot<ActorType>> {
+    this.assertOutsideDatabaseScope({
+      actorType: reference.actorType,
+      actorId: reference.actorId,
+      operation: "snapshot",
+    })
     await this.authorize({
       kind: "query",
       reference,
@@ -849,6 +880,11 @@ export class SolidObjectsRuntime {
     reference: ActorReferenceCore<ActorType>,
     options: SnapshotOptions = {},
   ): Promise<SnapshotWithIncarnation<ActorType>> {
+    this.assertOutsideDatabaseScope({
+      actorType: reference.actorType,
+      actorId: reference.actorId,
+      operation: "snapshotWithIncarnation",
+    })
     await this.authorize({
       kind: "query",
       reference,
@@ -1266,6 +1302,11 @@ export class SolidObjectsRuntime {
   async messageOutcomesFor(
     options: ReconciliationOutcomesOptions,
   ): Promise<Readonly<Record<string, ReconciliationOutcome>>> {
+    this.assertOutsideDatabaseScope({
+      actorType: "messages",
+      actorId: "",
+      operation: "outcomesFor",
+    })
     await this.authorizeAdministration({
       action: "outcomesFor",
       resource: "messages",
@@ -1776,10 +1817,15 @@ export class SolidObjectsRuntime {
     await this.repository.resetForTesting()
   }
 
-  diagnostics(
+  async diagnostics(
     reference: ActorReferenceCore<Actor>,
     options: DiagnosticOptions = {},
   ): Promise<ActorDiagnostics> {
+    this.assertOutsideDatabaseScope({
+      actorType: reference.actorType,
+      actorId: reference.actorId,
+      operation: "diagnostics",
+    })
     return actorDiagnostics({
       runtime: this,
       actorType: reference.actorType,
@@ -2162,6 +2208,7 @@ export class SolidObjectsRuntime {
       sequence: BigInt(message.sequence),
       operation: message.operation,
       databaseTransactionActive: () => this.settings.database.transactionActive?.() ?? false,
+      databaseConnectionActive: () => this.settings.database.connectionActive?.() ?? false,
     })
   }
 
