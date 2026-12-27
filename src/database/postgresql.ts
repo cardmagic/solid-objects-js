@@ -15,7 +15,12 @@ import {
   requireDatabaseDeadlineRemaining,
 } from "./deadline.js"
 import { DatabaseDeadlineExceeded } from "../errors.js"
-import { databaseTransactionActive, withDatabaseTransaction } from "./transaction-context.js"
+import {
+  databaseConnectionActive,
+  databaseTransactionActive,
+  withDatabaseConnection,
+  withDatabaseTransaction,
+} from "./transaction-context.js"
 
 export {
   PostgreSQLWakeUpAdapter,
@@ -140,7 +145,9 @@ export class PostgreSQLDatabase implements Database {
       if (remaining !== undefined) {
         await applyPostgreSQLDeadline({ client, milliseconds: remaining })
       }
-      const result = await callback(new PostgreSQLConnection(client))
+      const result = await withDatabaseConnection(this, () =>
+        callback(new PostgreSQLConnection(client)),
+      )
       requireDatabaseDeadlineRemaining()
       return result
     } catch (error) {
@@ -198,6 +205,10 @@ export class PostgreSQLDatabase implements Database {
 
   transactionActive(): boolean {
     return databaseTransactionActive(this)
+  }
+
+  connectionActive(): boolean {
+    return databaseConnectionActive(this)
   }
 
   async close(): Promise<void> {

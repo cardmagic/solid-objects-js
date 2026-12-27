@@ -19,7 +19,12 @@ import {
   requireDatabaseDeadlineRemaining,
 } from "./deadline.js"
 import { DatabaseDeadlineExceeded } from "../errors.js"
-import { databaseTransactionActive, withDatabaseTransaction } from "./transaction-context.js"
+import {
+  databaseConnectionActive,
+  databaseTransactionActive,
+  withDatabaseConnection,
+  withDatabaseTransaction,
+} from "./transaction-context.js"
 
 export interface MySQLDatabaseOptions {
   connectionString: string
@@ -140,7 +145,9 @@ export class MySQLDatabase implements Database {
     )
     let discardConnection = false
     try {
-      const result = await callback(new MySQLConnection(connection))
+      const result = await withDatabaseConnection(this, () =>
+        callback(new MySQLConnection(connection)),
+      )
       requireDatabaseDeadlineRemaining()
       return result
     } catch (error) {
@@ -204,6 +211,10 @@ export class MySQLDatabase implements Database {
 
   transactionActive(): boolean {
     return databaseTransactionActive(this)
+  }
+
+  connectionActive(): boolean {
+    return databaseConnectionActive(this)
   }
 
   async close(): Promise<void> {

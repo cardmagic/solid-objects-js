@@ -7,7 +7,12 @@ import sqlite3InitModule, {
 import type { Database, DatabaseConnection, RunResult } from "./types.js"
 import { requireDatabaseDeadlineRemaining } from "./deadline.js"
 import { DatabaseDeadlineExceeded } from "../errors.js"
-import { databaseTransactionActive, withDatabaseTransaction } from "./transaction-context.js"
+import {
+  databaseConnectionActive,
+  databaseTransactionActive,
+  withDatabaseConnection,
+  withDatabaseTransaction,
+} from "./transaction-context.js"
 
 export interface SQLiteWasmDatabaseOptions {
   path: string
@@ -103,7 +108,9 @@ export class SQLiteWasmDatabase implements Database {
   async connection<Result>(
     callback: (connection: DatabaseConnection) => Promise<Result>,
   ): Promise<Result> {
-    return this.withAccess(() => callback(this.databaseConnection))
+    return this.withAccess(() =>
+      withDatabaseConnection(this, () => callback(this.databaseConnection)),
+    )
   }
 
   async transaction<Result>(
@@ -114,6 +121,10 @@ export class SQLiteWasmDatabase implements Database {
 
   transactionActive(): boolean {
     return databaseTransactionActive(this)
+  }
+
+  connectionActive(): boolean {
+    return databaseConnectionActive(this)
   }
 
   async close(): Promise<void> {
