@@ -12,6 +12,14 @@
   commits, stage actor-owned work through a commit action, or, for host
   packages, call `runtime.enqueueInternalMessageInTransaction()` inside the
   transaction and `runtime.announceInternalMessage()` after commit.
+- New `solid-objects init` command adds a `## Solid Objects` pointer section
+  to `AGENTS.md` in the current directory. It creates the file when it is
+  missing, appends the section to existing content without changing that
+  content, and reports when the pointer is already present. The section names
+  the agent guide (`node_modules/solid-objects/docs/agents.md`) and the
+  packaged skill (`node_modules/solid-objects/skills/solid-objects/SKILL.md`).
+  The command does not load `solid-objects.config.js`, so it works before
+  configuration exists.
 - Documentation only. New tested example: `examples/testing/effect-recovery.ts`
   shows how `requestEffectRecovery()` handles an effect left `processing` by a
   SIGKILLed effect worker: while the dead worker's heartbeat is fresh it

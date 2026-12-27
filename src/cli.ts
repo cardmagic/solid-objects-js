@@ -1,6 +1,7 @@
 import "./platform/node.js"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
+import { initializeAgentsFile } from "./init.js"
 import type { QuietReconciliationOptions } from "./reconciliation.js"
 import { SolidObjectsRuntime } from "./runtime.js"
 import type { RetentionTarget } from "./retention.js"
@@ -10,10 +11,12 @@ export interface CliRunOptions {
   write?: (value: string) => void
   loadRuntime?: (path: string) => Promise<SolidObjectsRuntime>
   closeRuntime?: boolean
+  cwd?: string
 }
 
 const COMMANDS = new Set([
   "quickstart",
+  "init",
   "start",
   "doctor",
   "status",
@@ -67,6 +70,12 @@ export async function runCli(
       write,
       format: parsed.flags.has("json") ? "json" : "report",
     })
+    return 0
+  }
+  if (command === "init") {
+    assertOptions(parsed, { command })
+    assertNoPositionals(parsed, command)
+    write(await initializeAgentsFile(options.cwd ?? process.cwd()))
     return 0
   }
   const configurationPath = stringOption(parsed, "config") ?? "solid-objects.config.js"
@@ -545,6 +554,7 @@ function help(): string {
 
 Commands:
   quickstart [--json] [--yes]
+  init
   start
   doctor [--skip-round-trip]
   status
