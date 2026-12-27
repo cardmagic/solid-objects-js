@@ -3,7 +3,7 @@ import { Actor } from "../src/actor.js"
 import { mysql, mysqlSql, type MySQLDatabase } from "../src/database/mysql.js"
 import { configure, createRuntime, type SolidObjectsRuntime } from "../src/runtime.js"
 import { receiveTransmitEnvelope, registerTransmit } from "../src/transmit.js"
-import { SyncTimeout } from "../src/errors.js"
+import { SyncInsideTransaction, SyncTimeout } from "../src/errors.js"
 import { DatabaseDeadlineExceeded } from "../src/errors.js"
 import { withDatabaseDeadline } from "../src/database/deadline.js"
 import type { JsonObject } from "../src/types.js"
@@ -889,6 +889,110 @@ describeMySQL("MySQL adapter", () => {
       }
     }
   }, 30_000)
+
+  it("rejects async sends inside a MySQL connection callback", async () => {
+    const { database: activeDatabase, runtime: activeRuntime } = await installGuardRuntime()
+    database = activeDatabase
+    runtime = activeRuntime
+    const actorId = `connection-send-${crypto.randomUUID()}`
+    const counter = MySQLWorkflow.ref(actorId)
+    expect(activeDatabase.connectionActive()).toBe(false)
+
+    const [sendError, keyedError] = await activeDatabase.connection(async (connection) => {
+      expect(activeDatabase.connectionActive()).toBe(true)
+      await connection.all("SELECT 1 AS one")
+      const send = await rejectionWithinBound(counter.send.increment())
+      const keyed = await rejectionWithinBound(
+        counter.send.with({ idempotencyKey: "inside-connection" }).increment(),
+      )
+      return [send, keyed] as const
+    })
+
+    expect(activeDatabase.connectionActive()).toBe(false)
+    for (const error of [sendError, keyedError]) {
+      expect(error).toBeInstanceOf(SyncInsideTransaction)
+      expect(error).toMatchObject({
+        details: {
+          actorType: MySQLWorkflow.actorType,
+          actorId,
+          operation: "increment",
+        },
+      })
+    }
+    expect(await messageIdsForActor(activeRuntime, MySQLWorkflow.actorType, actorId)).toEqual([])
+  }, 15_000)
+
+  it("clears connectionActive after a MySQL connection callback returns or throws", async () => {
+    const { database: activeDatabase, runtime: activeRuntime } = await installGuardRuntime()
+    database = activeDatabase
+    runtime = activeRuntime
+    const actorId = `connection-scope-${crypto.randomUUID()}`
+    const counter = MySQLWorkflow.ref(actorId)
+
+    expect(activeDatabase.connectionActive()).toBe(false)
+    await activeDatabase.connection(async () => {
+      expect(activeDatabase.connectionActive()).toBe(true)
+    })
+    expect(activeDatabase.connectionActive()).toBe(false)
+    await expect(
+      activeDatabase.connection(async () => {
+        expect(activeDatabase.connectionActive()).toBe(true)
+        throw new Error("connection callback failed")
+      }),
+    ).rejects.toThrow("connection callback failed")
+    expect(activeDatabase.connectionActive()).toBe(false)
+
+    await expect(counter.send.increment()).resolves.toBeDefined()
+    expect(await messageIdsForActor(activeRuntime, MySQLWorkflow.actorType, actorId)).toHaveLength(
+      1,
+    )
+  }, 15_000)
+
+  it("allows sends from detached work created inside a MySQL connection after it returns", async () => {
+    const { database: activeDatabase, runtime: activeRuntime } = await installGuardRuntime()
+    database = activeDatabase
+    runtime = activeRuntime
+    const actorId = `detached-connection-send-${crypto.randomUUID()}`
+    const counter = MySQLWorkflow.ref(actorId)
+    let detachedSend: Promise<unknown> | undefined
+
+    await activeDatabase.connection(async () => {
+      detachedSend = new Promise((resolve, reject) => {
+        setTimeout(() => {
+          counter.send.increment().then(resolve, reject)
+        }, 0)
+      })
+    })
+
+    await expect(detachedSend).resolves.toBeDefined()
+    expect(await messageIdsForActor(activeRuntime, MySQLWorkflow.actorType, actorId)).toHaveLength(
+      1,
+    )
+  }, 15_000)
+
+  it("rejects async sends inside a MySQL transaction callback", async () => {
+    const { database: activeDatabase, runtime: activeRuntime } = await installGuardRuntime()
+    database = activeDatabase
+    runtime = activeRuntime
+    const actorId = `transaction-send-${crypto.randomUUID()}`
+    const counter = MySQLWorkflow.ref(actorId)
+
+    const error = await activeDatabase.transaction(async () => {
+      expect(activeDatabase.transactionActive()).toBe(true)
+      return rejectionWithinBound(counter.send.increment())
+    })
+
+    expect(activeDatabase.transactionActive()).toBe(false)
+    expect(error).toBeInstanceOf(SyncInsideTransaction)
+    expect(error).toMatchObject({
+      details: {
+        actorType: MySQLWorkflow.actorType,
+        actorId,
+        operation: "increment",
+      },
+    })
+    expect(await messageIdsForActor(activeRuntime, MySQLWorkflow.actorType, actorId)).toEqual([])
+  }, 15_000)
 })
 
 function dashboardContext() {
@@ -920,4 +1024,69 @@ async function captureSyncTimeout(operation: () => Promise<unknown>): Promise<Sy
     return error as SyncTimeout
   }
   throw new Error("expected invocation to time out")
+}
+
+const SEND_BOUND_MILLISECONDS = 500
+
+async function installGuardRuntime(): Promise<{
+  database: MySQLDatabase
+  runtime: SolidObjectsRuntime
+}> {
+  if (!connectionString) throw new Error("MySQL connection string is required")
+  const activeDatabase = mysql({ connectionString, maximumConnections: 5 })
+  const activeRuntime = configure({
+    database: activeDatabase,
+    tableNamePrefix: "mysql_test_",
+    authorizeMessage: () => true,
+    authorizeQuery: () => true,
+    authorizeDestroy: () => true,
+    logger: quietLogger,
+  })
+  activeRuntime.register(MySQLWorkflow)
+  await activeRuntime.install()
+  return { database: activeDatabase, runtime: activeRuntime }
+}
+
+async function rejectionWithinBound(pending: Promise<unknown>): Promise<unknown> {
+  try {
+    await settleWithinBound(pending)
+  } catch (raised) {
+    return raised
+  }
+  throw new Error("expected async send to reject")
+}
+
+async function settleWithinBound<Value>(pending: Promise<Value>): Promise<Value> {
+  let timer: ReturnType<typeof setTimeout> | undefined
+  try {
+    return await Promise.race([
+      pending,
+      new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(
+          () =>
+            reject(
+              new Error(
+                `async send did not settle within ${SEND_BOUND_MILLISECONDS}ms; it is waiting for the access slot held by the open database connection`,
+              ),
+            ),
+          SEND_BOUND_MILLISECONDS,
+        )
+      }),
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
+}
+
+async function messageIdsForActor(
+  activeRuntime: SolidObjectsRuntime,
+  actorType: string,
+  actorId: string,
+): Promise<unknown[]> {
+  return activeRuntime.settings.database.connection((connection) =>
+    connection.all(
+      `SELECT id FROM ${activeRuntime.repository.table("messages")} WHERE actor_type = ? AND actor_id = ?`,
+      [actorType, actorId],
+    ),
+  )
 }
