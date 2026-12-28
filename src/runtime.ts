@@ -1181,6 +1181,26 @@ export class SolidObjectsRuntime {
     return reconciliationPage(rows, limit)
   }
 
+  async pausedInstances(options: ReconciliationPageOptions = {}): Promise<ReconciliationPage> {
+    this.assertOutsideDatabaseScope({
+      actorType: "instances",
+      actorId: "",
+      operation: "paused",
+    })
+    await this.authorizeAdministration({
+      action: "paused",
+      resource: "instances",
+      authorizationContext: options.authorizationContext,
+    })
+    const limit = reconciliationLimit(options.limit)
+    const rows = await this.repository.pausedInstances({
+      limit,
+      ...(options.actorType === undefined ? {} : { actorType: options.actorType }),
+      ...(options.cursor === undefined ? {} : { cursor: options.cursor }),
+    })
+    return reconciliationPage(rows, limit)
+  }
+
   async inspectProcesses(options: AdministrationOptions = {}): Promise<readonly ProcessRecord[]> {
     this.assertOutsideDatabaseScope({
       actorType: "processes",

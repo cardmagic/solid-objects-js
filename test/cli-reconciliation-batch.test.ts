@@ -174,7 +174,7 @@ describe("solid-objects reconciliation batch reads", () => {
     await runtime.install()
 
     await expect(run(["reconciliation", "bogus"])).rejects.toThrow(
-      "reconciliation view must be active, quiet, orphaned, outcomes, or instances",
+      "reconciliation view must be active, paused, quiet, orphaned, outcomes, or instances",
     )
   })
 })

@@ -77,6 +77,10 @@ export class ReconciliationManager {
     return this.runtime.activeInstances(options)
   }
 
+  paused(options: ReconciliationPageOptions = {}): Promise<ReconciliationPage> {
+    return this.runtime.pausedInstances(options)
+  }
+
   withoutPendingWork(options: QuietReconciliationOptions): Promise<ReconciliationPage> {
     return this.runtime.instancesWithoutPendingWork(options)
   }

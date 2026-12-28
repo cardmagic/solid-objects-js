@@ -114,6 +114,11 @@ const readCases: readonly ReadCase[] = [
     details: () => ({ actorType: "instances", actorId: "", operation: "active" }),
   },
   {
+    name: "runtime.reconciliation.paused",
+    read: ({ runtime }) => runtime.reconciliation.paused(),
+    details: () => ({ actorType: "instances", actorId: "", operation: "paused" }),
+  },
+  {
     name: "runtime.reconciliation.withoutPendingWork",
     read: ({ runtime }) => runtime.reconciliation.withoutPendingWork({ quietForMilliseconds: 0 }),
     details: () => ({ actorType: "instances", actorId: "", operation: "withoutPendingWork" }),
@@ -289,6 +294,7 @@ describe("read guards inside a sqlite transaction callback", () => {
         () => activeRuntime.findBy({ requestId: message.requestId }),
         () => activeRuntime.reconciliation.outcomesFor({ messageIds: [message.id] }),
         () => activeRuntime.reconciliation.active(),
+        () => activeRuntime.reconciliation.paused(),
         () => activeRuntime.reconciliation.withoutPendingWork({ quietForMilliseconds: 0 }),
         () =>
           activeRuntime.reconciliation.statesFor({
@@ -338,7 +344,7 @@ describe("read guards inside a sqlite transaction callback", () => {
       }
     })
 
-    expect(caught).toHaveLength(22)
+    expect(caught).toHaveLength(23)
     for (const raised of caught) expect(raised).toBeInstanceOf(SyncInsideTransaction)
     expect(authorizationCalls).toBe(0)
   })
@@ -392,6 +398,10 @@ describe("reads outside a database callback", () => {
       items: expect.arrayContaining([
         expect.objectContaining({ actorType: Counter.actorType, actorId }),
       ]),
+      nextCursor: null,
+    })
+    await expect(activeRuntime.reconciliation.paused()).resolves.toMatchObject({
+      items: [],
       nextCursor: null,
     })
     await expect(
