@@ -1,6 +1,6 @@
 import type { DatabaseConnection } from "./database/types.js"
 import type { DeadLetterKind, RedriveFilters } from "./dead-letter-scopes.js"
-import { SyncInsideTransaction } from "./errors.js"
+import { SolidObjectsError, SyncInsideTransaction } from "./errors.js"
 import { randomUUID, sha256Hex } from "./platform/uuid.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import type { AdministrationOptions } from "./types.js"
@@ -379,10 +379,10 @@ function parseFilters(filters: string): RedriveFilters {
   return Object.freeze(JSON.parse(filters) as RedriveFilters)
 }
 
-export class UnknownRedrive extends Error {
+export class UnknownRedrive extends SolidObjectsError {
   override readonly name = "UnknownRedrive"
 }
 
-export class RedriveNotStarted extends Error {
+export class RedriveNotStarted extends SolidObjectsError {
   override readonly name = "RedriveNotStarted"
 }

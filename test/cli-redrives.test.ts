@@ -1,10 +1,10 @@
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Actor } from "../src/actor.js"
 import { runCli } from "../src/cli.js"
 import type { SolidObjectsConfiguration } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
-import { Unauthorized } from "../src/errors.js"
-import { UnknownRedrive } from "../src/index.js"
+import { SolidObjectsError, Unauthorized } from "../src/errors.js"
+import { RedriveNotStarted, UnknownRedrive } from "../src/index.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 
 class RedriveCliActor extends Actor {
@@ -128,17 +128,70 @@ describe("solid-objects redrives", () => {
     expect(events).toEqual([{ action: "redrive.cancel", subject_id: task.id }])
   })
 
-  it("rejects an unknown redrive id", async () => {
+  it("extends SolidObjectsError from the redrive error classes", () => {
+    expect(new UnknownRedrive("unknown redrive redrive_missing")).toBeInstanceOf(SolidObjectsError)
+    expect(new RedriveNotStarted("could not start a effect redrive")).toBeInstanceOf(
+      SolidObjectsError,
+    )
+    expect(new UnknownRedrive("unknown redrive redrive_missing")).toMatchObject({
+      name: "UnknownRedrive",
+      message: "unknown redrive redrive_missing",
+    })
+    expect(new RedriveNotStarted("could not start a effect redrive")).toMatchObject({
+      name: "RedriveNotStarted",
+      message: "could not start a effect redrive",
+    })
+  })
+
+  it("rejects an unknown redrive id with UnknownRedrive", async () => {
     runtime = configuredRuntime()
     await runtime.install()
 
-    await expect(
+    const cancelError = await rejectionOf(
       runCli(["cancel-redrive", "redrive_missing"], {
         loadRuntime: async () => runtime!,
         write: () => {},
         closeRuntime: false,
       }),
-    ).rejects.toBeInstanceOf(UnknownRedrive)
+    )
+    expect(cancelError).toBeInstanceOf(UnknownRedrive)
+    expect(cancelError).toBeInstanceOf(SolidObjectsError)
+    expect(cancelError).toMatchObject({
+      name: "UnknownRedrive",
+      message: "unknown redrive redrive_missing",
+    })
+
+    const lookupError = await rejectionOf(runtime.redrives.find("redrive_missing"))
+    expect(lookupError).toBeInstanceOf(UnknownRedrive)
+    expect(lookupError).toBeInstanceOf(SolidObjectsError)
+    expect(lookupError).toMatchObject({
+      name: "UnknownRedrive",
+      message: "unknown redrive redrive_missing",
+    })
+  })
+
+  it("rejects a redrive that cannot start with RedriveNotStarted", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const audit = vi
+      .spyOn(runtime, "writeAdministrationEvent")
+      .mockRejectedValueOnce(new Error("audit write failed"))
+
+    const error = await rejectionOf(
+      runtime.redrives.start({
+        kind: "effect",
+        filters: { actorType: null, failedAfter: null, limit: null },
+      }),
+    )
+    audit.mockRestore()
+
+    expect(error).toBeInstanceOf(RedriveNotStarted)
+    expect(error).toBeInstanceOf(SolidObjectsError)
+    expect(error).toMatchObject({
+      name: "RedriveNotStarted",
+      message: "could not start a effect redrive",
+    })
+    expect(await runtime.redrives.all()).toEqual([])
   })
 
   it("requires exactly one id and refuses unknown options or positionals", async () => {
@@ -234,6 +287,15 @@ function taskSummary(task: { id: string; status: string; moved: number; remainin
   remaining: number
 } {
   return { id: task.id, status: task.status, moved: task.moved, remaining: task.remaining }
+}
+
+async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (error) {
+    return error
+  }
+  return undefined
 }
 
 async function drainRedrives(currentRuntime: SolidObjectsRuntime): Promise<void> {

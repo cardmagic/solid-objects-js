@@ -4,7 +4,7 @@ import { runCli } from "../src/cli.js"
 import type { SolidObjectsConfiguration } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
 import { UnknownDeadRow } from "../src/dead-letter-scopes.js"
-import { Unauthorized } from "../src/errors.js"
+import { SolidObjectsError, Unauthorized } from "../src/errors.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 
 class RetryDeadRowActor extends Actor {
@@ -170,13 +170,37 @@ describe("solid-objects retry-dead-letter --kind", () => {
     )
   })
 
-  it("rejects an unknown effect id with UnknownDeadRow", async () => {
+  it("extends SolidObjectsError from UnknownDeadRow", () => {
+    expect(new UnknownDeadRow("unknown effect missing")).toBeInstanceOf(SolidObjectsError)
+    expect(new UnknownDeadRow("unknown effect missing")).toMatchObject({
+      name: "UnknownDeadRow",
+      message: "unknown effect missing",
+    })
+  })
+
+  it("rejects an unknown effect or broadcast id with UnknownDeadRow", async () => {
     runtime = configuredRuntime()
     await runtime.install()
 
-    await expect(run(["retry-dead-letter", "missing", "--kind", "effects"])).rejects.toThrow(
-      new UnknownDeadRow("unknown effect missing"),
+    const effectError = await rejectionOf(
+      run(["retry-dead-letter", "missing", "--kind", "effects"]),
     )
+    expect(effectError).toBeInstanceOf(UnknownDeadRow)
+    expect(effectError).toBeInstanceOf(SolidObjectsError)
+    expect(effectError).toMatchObject({
+      name: "UnknownDeadRow",
+      message: "unknown effect missing",
+    })
+
+    const broadcastError = await rejectionOf(
+      run(["retry-dead-letter", "missing", "--kind", "broadcasts"]),
+    )
+    expect(broadcastError).toBeInstanceOf(UnknownDeadRow)
+    expect(broadcastError).toBeInstanceOf(SolidObjectsError)
+    expect(broadcastError).toMatchObject({
+      name: "UnknownDeadRow",
+      message: "unknown broadcast missing",
+    })
   })
 
   it("rejects with Unauthorized and leaves dead rows untouched when retry is denied", async () => {
@@ -245,6 +269,15 @@ function run(argumentsValue: string[]): Promise<number> {
     write: () => {},
     closeRuntime: false,
   })
+}
+
+async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (error) {
+    return error
+  }
+  return undefined
 }
 
 async function cliJson<T>(
