@@ -105,6 +105,15 @@
   packaged skill (`node_modules/solid-objects/skills/solid-objects/SKILL.md`).
   The command does not load `solid-objects.config.js`, so it works before
   configuration exists.
+- The operator dashboard instance detail page now has a Destroy instance
+  action. Its form posts to `/instances/:id/destroy` with a required
+  confirmation checkbox; a confirmed submit calls `runtime.destroy()` with the
+  instance's actor identity and the operator's authorization context, then
+  redirects to the instances list. The route authorizes action `destroy` on
+  resource `instances` and `runtime.destroy()` still runs `authorizeDestroy`.
+  Read-only dashboards hide the form and reject the POST with 405, an
+  unconfirmed submit renders the detail page again with status 422 and an
+  error, and missing or invalid CSRF tokens answer 403.
 - Documentation only. New tested example: `examples/testing/effect-recovery.ts`
   shows how `requestEffectRecovery()` handles an effect left `processing` by a
   SIGKILLed effect worker: while the dead worker's heartbeat is fresh it

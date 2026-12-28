@@ -84,6 +84,7 @@ interface MatchedRoute {
 
 interface InternalDashboardRouteContext extends DashboardRouteContext {
   readonly view: DashboardView
+  readonly form: URLSearchParams
 }
 
 export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
@@ -161,8 +162,10 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       })
       if (!authorized) return textResponse("Forbidden", { status: 403 })
     }
-    if (request.method === "POST" && !(await validAuthenticityToken(request, requestContext))) {
-      return textResponse("Forbidden", { status: 403 })
+    let form: URLSearchParams | undefined
+    if (request.method === "POST") {
+      form = await validAuthenticityToken(request, requestContext)
+      if (!form) return textResponse("Forbidden", { status: 403 })
     }
 
     const pageResources =
@@ -175,6 +178,7 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
       params: matched.params,
       runtime: this.options.runtime,
       view: pageResources?.view as DashboardView,
+      form: form ?? new URLSearchParams(),
       path: (path: string) => this.path(path),
       render: (page: DashboardPage) => {
         if (!pageResources) throw new TypeError("this route cannot render an HTML page")
@@ -292,34 +296,10 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         path: "/instances/:id",
         policy: policy("show", "instances"),
         handle: async (context) => {
-          const { params, requestContext, view } = internalContext(context)
-          const detail = await this.store.instance(requiredParam(params, "id"))
-          if (!detail) return notFoundResponse()
-          const actorType = text(detail.instance.actor_type)
-          const actorId = text(detail.instance.actor_id)
-          let diagnostics: ActorDiagnostics | "unauthorized"
-          if (this.access === "public-read-only") {
-            diagnostics = "unauthorized"
-          } else {
-            try {
-              diagnostics = await this.options.runtime.diagnostics(
-                {
-                  actorType,
-                  actorId,
-                } as never,
-                {
-                  authorizationContext: requestContext.authorizationContext,
-                },
-              )
-            } catch (error) {
-              if (!(error instanceof Unauthorized)) throw error
-              diagnostics = "unauthorized"
-            }
-          }
-          return {
-            title: `${actorType} / ${actorId}`,
-            content: view.instance(detail, diagnostics),
-          }
+          const routeContext = internalContext(context)
+          return await this.instancePage(routeContext, {
+            id: requiredParam(routeContext.params, "id"),
+          })
         },
       }),
       route({
@@ -352,6 +332,33 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
             authorizationContext: requestContext.authorizationContext,
           })
           return redirectResponse(this.path(`/instances/${id}`))
+        },
+      }),
+      route({
+        method: "POST",
+        path: "/instances/:id/destroy",
+        policy: policy("destroy", "instances"),
+        handle: async (context) => {
+          const routeContext = internalContext(context)
+          const { form, params, requestContext } = routeContext
+          const id = requiredParam(params, "id")
+          const identity = await this.store.instanceIdentity(id)
+          if (!identity) return notFoundResponse()
+          if (form.get("confirm") !== "destroy") {
+            return await this.instancePage(routeContext, {
+              id,
+              error: "Confirm the destruction to destroy this instance",
+            })
+          }
+          // destroy reads only actorType and actorId from the reference.
+          await this.options.runtime.destroy(
+            {
+              actorType: identity.actorType,
+              actorId: identity.actorId,
+            } as never,
+            { authorizationContext: requestContext.authorizationContext },
+          )
+          return redirectResponse(this.path("/instances"))
         },
       }),
       route({
@@ -565,6 +572,44 @@ export class SolidObjectsDashboard implements SolidObjectsDashboardContract {
         handle: async () => this.doctorPage(),
       }),
     ]
+  }
+
+  private async instancePage(
+    context: InternalDashboardRouteContext,
+    options: { id: string; error?: string },
+  ): Promise<DashboardPage | Response> {
+    const { id, error } = options
+    const { requestContext, view } = context
+    const detail = await this.store.instance(id)
+    if (!detail) return notFoundResponse()
+    const actorType = text(detail.instance.actor_type)
+    const actorId = text(detail.instance.actor_id)
+    let diagnostics: ActorDiagnostics | "unauthorized"
+    if (this.access === "public-read-only") {
+      diagnostics = "unauthorized"
+    } else {
+      try {
+        diagnostics = await this.options.runtime.diagnostics(
+          {
+            actorType,
+            actorId,
+          } as never,
+          {
+            authorizationContext: requestContext.authorizationContext,
+          },
+        )
+      } catch (error) {
+        if (!(error instanceof Unauthorized)) throw error
+        diagnostics = "unauthorized"
+      }
+    }
+    const content = view.instance(
+      detail,
+      error === undefined ? { diagnostics } : { diagnostics, error },
+    )
+    return error === undefined
+      ? { title: `${actorType} / ${actorId}`, content }
+      : { title: `${actorType} / ${actorId}`, status: 422, content }
   }
 
   private remindersPage(
@@ -915,25 +960,26 @@ async function maskedAuthenticityToken(context: DashboardRequestContext): Promis
 async function validAuthenticityToken(
   request: Request,
   context: DashboardRequestContext,
-): Promise<boolean> {
+): Promise<URLSearchParams | undefined> {
   const contentLength = Number(request.headers.get("content-length") ?? 0)
-  if (contentLength > MAXIMUM_FORM_BYTES) return false
+  if (contentLength > MAXIMUM_FORM_BYTES) return undefined
   const body = await request.text()
-  if (Buffer.byteLength(body) > MAXIMUM_FORM_BYTES) return false
-  const submitted = new URLSearchParams(body).get("authenticity_token")
+  if (Buffer.byteLength(body) > MAXIMUM_FORM_BYTES) return undefined
+  const form = new URLSearchParams(body)
+  const submitted = form.get("authenticity_token")
   const raw = await context.session?.read(CSRF_SESSION_KEY)
-  if (!submitted || !raw || !validRawToken(raw)) return false
+  if (!submitted || !raw || !validRawToken(raw)) return undefined
   try {
     const encoded = Buffer.from(submitted, "base64url")
-    if (encoded.length !== TOKEN_BYTES * 2) return false
+    if (encoded.length !== TOKEN_BYTES * 2) return undefined
     const mask = encoded.subarray(0, TOKEN_BYTES)
     const masked = encoded.subarray(TOKEN_BYTES)
     const token = Buffer.alloc(TOKEN_BYTES)
     for (let index = 0; index < TOKEN_BYTES; index += 1)
       token[index] = mask[index]! ^ masked[index]!
-    return timingSafeEqual(token, Buffer.from(raw, "base64url"))
+    return timingSafeEqual(token, Buffer.from(raw, "base64url")) ? form : undefined
   } catch {
-    return false
+    return undefined
   }
 }
 

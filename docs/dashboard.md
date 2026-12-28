@@ -94,17 +94,17 @@ In the default and authorized read-only modes, every data route declares an
 `authorizeAdministration` action and resource. Authorization runs before the
 route reads a record, so a denied caller cannot probe identifiers.
 
-| Page or action                             | Action                     | Resource                      |
-| ------------------------------------------ | -------------------------- | ----------------------------- |
-| Dashboard, statistics, health              | `index`                    | `dashboard`                   |
-| Instance list/detail                       | `index` / `show`           | `instances`                   |
-| Instance pause/resume                      | `pause` / `resume`         | `instances`                   |
-| Mailbox/message detail                     | `index` / `show`           | `messages`                    |
-| Reminder, effect, broadcast, process lists | `index`                    | corresponding plural resource |
-| Reminder resume                            | `resume`                   | `reminders`                   |
-| Effect retry                               | `retry`                    | `effects`                     |
-| Broadcast retry                            | `retry`                    | `broadcasts`                  |
-| Dead-letter list/detail/retry              | `index` / `show` / `retry` | `dead_letters`                |
+| Page or action                             | Action                         | Resource                      |
+| ------------------------------------------ | ------------------------------ | ----------------------------- |
+| Dashboard, statistics, health              | `index`                        | `dashboard`                   |
+| Instance list/detail                       | `index` / `show`               | `instances`                   |
+| Instance pause/resume/destroy              | `pause` / `resume` / `destroy` | `instances`                   |
+| Mailbox/message detail                     | `index` / `show`               | `messages`                    |
+| Reminder, effect, broadcast, process lists | `index`                        | corresponding plural resource |
+| Reminder resume                            | `resume`                       | `reminders`                   |
+| Effect retry                               | `retry`                        | `effects`                     |
+| Broadcast retry                            | `retry`                        | `broadcasts`                  |
+| Dead-letter list/detail/retry              | `index` / `show` / `retry`     | `dead_letters`                |
 
 The policy receives the route ID as `resourceId` when one exists and receives
 the exact `authorizationContext` supplied by the host. The default policy
@@ -138,7 +138,15 @@ do not reload underneath an operator reading them.
 Instance detail shows committed state and recent related messages, reminders,
 effects, broadcasts, and dead letters. Pause prevents workers from claiming
 new turns for that identity; a turn already executing may still commit. Resume
-clears the brake and normal polling resumes delivery.
+clears the brake and normal polling resumes delivery. Destroy instance posts
+to `/instances/:id/destroy` with a confirmation checkbox. A confirmed submit
+calls `runtime.destroy()` with the instance's actor identity and the operator's
+authorization context, then redirects 303 to `/instances`. The route
+authorizes action `destroy` on resource `instances`, and `runtime.destroy()`
+still runs `authorizeDestroy`. An unconfirmed submit does not destroy: it
+renders the detail page again with status 422 and an error. Read-only
+dashboards hide the form and reject the POST with 405, and missing or invalid
+CSRF tokens answer 403.
 
 Dead-letter retry calls `runtime.deadLetters.retry()`. It keeps the durable
 idempotency and the actor-operation validation of that method. If the runtime

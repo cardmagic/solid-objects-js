@@ -128,8 +128,12 @@ export class DashboardView {
 
   instance(
     detail: DashboardInstanceDetail,
-    diagnostics?: ActorDiagnostics | "unauthorized",
+    options: {
+      diagnostics?: ActorDiagnostics | "unauthorized"
+      error?: string
+    } = {},
   ): string {
+    const { diagnostics, error } = options
     const instance = detail.instance
     const state = jsonValue(instance.state)
     const status = instanceStatus(instance)
@@ -138,8 +142,12 @@ export class DashboardView {
     const form = this.options.readOnly
       ? ""
       : `<form class="inline" method="post" action="${escapeHtml(this.path(`/instances/${text(instance.id)}/${action}`))}">${this.csrfInput()}<button class="${action === "pause" ? "button-danger" : ""}" type="submit">${actionLabel}</button></form>`
-    const detailHtml = `<section class="panel"><h3>${escapeHtml(actorLabel(instance))}</h3><div class="panel-body">${form}</div>${details({ Status: status, "State version": instance.state_version, Revision: instance.state_revision, Created: dateValue(instance.created_at_ms), Updated: dateValue(instance.updated_at_ms) })}<div class="panel-body">${jsonBlock(state)}</div></section>${this.diagnosticsPanel(diagnostics)}${this.tablePanel({ title: "Ready mailbox", records: detail.readyMessages, columns: messageColumns() })}${this.tablePanel({ title: "Claimed mailbox", records: detail.claimedMessages, columns: messageColumns() })}${this.tablePanel({ title: "Recent messages", records: detail.recentMessages, columns: messageColumns() })}${this.tablePanel({ title: "Reminders", records: detail.reminders, columns: reminderColumns() })}${this.tablePanel({ title: "Effects", records: detail.effects, columns: effectColumns() })}${this.tablePanel({ title: "Broadcasts", records: detail.broadcasts, columns: broadcastColumns() })}${this.tablePanel({ title: "Dead letters", records: detail.deadLetters, columns: deadLetterColumns() })}`
-    return this.render({ name: "instance", model: { detail }, defaultHtml: detailHtml })
+    const destroyForm = this.options.readOnly
+      ? ""
+      : `<form class="inline" method="post" action="${escapeHtml(this.path(`/instances/${text(instance.id)}/destroy`))}">${this.csrfInput()}<label><input type="checkbox" name="confirm" value="destroy" required> Confirm destruction</label><button class="button-danger" type="submit">Destroy instance</button></form>`
+    const actions = [form, destroyForm].filter((html) => html !== "").join(" ")
+    const detailHtml = `${error ? `<div class="flash-error" role="alert">${escapeHtml(error)}</div>` : ""}<section class="panel"><h3>${escapeHtml(actorLabel(instance))}</h3><div class="panel-body">${actions}</div>${details({ Status: status, "State version": instance.state_version, Revision: instance.state_revision, Created: dateValue(instance.created_at_ms), Updated: dateValue(instance.updated_at_ms) })}<div class="panel-body">${jsonBlock(state)}</div></section>${this.diagnosticsPanel(diagnostics)}${this.tablePanel({ title: "Ready mailbox", records: detail.readyMessages, columns: messageColumns() })}${this.tablePanel({ title: "Claimed mailbox", records: detail.claimedMessages, columns: messageColumns() })}${this.tablePanel({ title: "Recent messages", records: detail.recentMessages, columns: messageColumns() })}${this.tablePanel({ title: "Reminders", records: detail.reminders, columns: reminderColumns() })}${this.tablePanel({ title: "Effects", records: detail.effects, columns: effectColumns() })}${this.tablePanel({ title: "Broadcasts", records: detail.broadcasts, columns: broadcastColumns() })}${this.tablePanel({ title: "Dead letters", records: detail.deadLetters, columns: deadLetterColumns() })}`
+    return this.render({ name: "instance", model: { detail, error }, defaultHtml: detailHtml })
   }
 
   private diagnosticsPanel(diagnostics: ActorDiagnostics | "unauthorized" | undefined): string {
