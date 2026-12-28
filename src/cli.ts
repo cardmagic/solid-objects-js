@@ -6,6 +6,7 @@ import { initializeAgentsFile } from "./init.js"
 import type { QuietReconciliationOptions } from "./reconciliation.js"
 import { SolidObjectsRuntime } from "./runtime.js"
 import type { RetentionTarget } from "./retention.js"
+import { VERSION } from "./version.js"
 
 export interface CliRunOptions {
   signal?: AbortSignal
@@ -46,6 +47,11 @@ export async function runCli(
   const [command, ...commandArguments] = argumentsValue
   if (!command || command === "help" || command === "--help" || command === "-h") {
     options.write?.(help()) ?? process.stdout.write(help())
+    return 0
+  }
+  if (command === "--version" || command === "-v") {
+    const write = options.write ?? ((value: string) => process.stdout.write(value))
+    write(`${VERSION}\n`)
     return 0
   }
   if (!COMMANDS.has(command)) throw new TypeError(`unknown command ${JSON.stringify(command)}`)
@@ -598,6 +604,7 @@ Commands:
   prune messages|instances|processes [--execute]
 
 Options:
+  --version, -v      Print the installed solid-objects version
   --config, -c PATH  Application module (default: solid-objects.config.js)
   --option=value     Option form for a value that starts with -
   --                 Treat all following arguments as positional
