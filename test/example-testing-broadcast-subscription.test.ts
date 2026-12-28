@@ -56,7 +56,8 @@ const expectedSummary = {
   countAfterUnsubscribe: 3,
   unauthorizedError: {
     name: "Unauthorized",
-    message: "actor subscription is not authorized",
+    message:
+      "actor subscription is not authorized: authorizeSubscription returned false; authorization denies by default, so set authorizeSubscription in configure()",
   },
   unauthorizedEnvelopes: 0,
   temporaryStateRemoved: true,

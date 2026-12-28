@@ -967,7 +967,7 @@ export class SolidObjectsRuntime {
       operation: "subscribe",
     })
     const authorized = await this.settings.authorizeSubscription(options)
-    if (!authorized) throw new Unauthorized("actor subscription is not authorized")
+    if (!authorized) throw this.unauthorizedDenial("subscription")
     options.onAuthorized?.()
     const registered = this.fetchActor(options.actorType)
     const instance = await this.repository.findInstanceByIdentity(
@@ -1051,7 +1051,7 @@ export class SolidObjectsRuntime {
       actorId: reference.actorId,
       authorizationContext: options.authorizationContext,
     })
-    if (!authorized) throw new Unauthorized("actor destruction is not authorized")
+    if (!authorized) throw this.unauthorizedDenial("destruction")
     const destroyed = await this.repository.destroy(reference.actorType, reference.actorId)
     if (destroyed) {
       this.emitInstrumentation("actor.destroyed", {
@@ -2656,7 +2656,12 @@ export class SolidObjectsRuntime {
 
   private fetchActor(actorType: string): RegisteredActor {
     const actor = this.registry.get(actorType)
-    if (!actor) throw new UnknownActorType(`unknown actor type ${actorType}`)
+    if (!actor) {
+      throw new UnknownActorType(
+        `unknown actor type ${actorType}: this process has not registered the actor class; ` +
+          `call runtime.register(<ActorClass>) before using it`,
+      )
+    }
     return actor
   }
 
@@ -2737,6 +2742,22 @@ export class SolidObjectsRuntime {
     this.settings.logger.error({ event: "solid_objects.wake_up.selection_failed", errorName })
   }
 
+  private unauthorizedDenial(
+    kind: "message" | "query" | "subscription" | "destruction" | "administration",
+  ): Unauthorized {
+    const callback = {
+      message: "authorizeMessage",
+      query: "authorizeQuery",
+      subscription: "authorizeSubscription",
+      destruction: "authorizeDestroy",
+      administration: "authorizeAdministration",
+    }[kind]
+    return new Unauthorized(
+      `actor ${kind} is not authorized: ${callback} returned false; ` +
+        `authorization denies by default, so set ${callback} in configure()`,
+    )
+  }
+
   private async authorize(options: {
     kind: "message" | "query"
     reference: ActorReferenceCore<Actor>
@@ -2753,7 +2774,7 @@ export class SolidObjectsRuntime {
       arguments: argumentsValue,
       authorizationContext,
     })
-    if (!authorized) throw new Unauthorized(`actor ${kind} is not authorized`)
+    if (!authorized) throw this.unauthorizedDenial(kind)
   }
 
   async authorizeAdministration(options: {
@@ -2763,7 +2784,7 @@ export class SolidObjectsRuntime {
     authorizationContext: unknown
   }): Promise<void> {
     const authorized = await this.settings.authorizeAdministration(options)
-    if (!authorized) throw new Unauthorized("actor administration is not authorized")
+    if (!authorized) throw this.unauthorizedDenial("administration")
   }
 
   private async authorizeMessageReference(

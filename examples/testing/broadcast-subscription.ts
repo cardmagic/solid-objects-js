@@ -203,12 +203,16 @@ export async function proveBroadcastSubscription(): Promise<BroadcastSubscriptio
       })
     } catch (error) {
       assert.ok(error instanceof Unauthorized)
+      assert.ok(error.message.startsWith("actor subscription is not authorized"))
+      assert.match(error.message, /authorizeSubscription/)
+      assert.match(error.message, /authorization denies by default/)
       unauthorizedError = { name: error.name, message: error.message }
     }
     assert.ok(unauthorizedError, "expected the private subscription to be rejected")
     assert.deepEqual(unauthorizedError, {
       name: "Unauthorized",
-      message: "actor subscription is not authorized",
+      message:
+        "actor subscription is not authorized: authorizeSubscription returned false; authorization denies by default, so set authorizeSubscription in configure()",
     })
     assert.equal(unauthorizedEnvelopes.length, 0)
 

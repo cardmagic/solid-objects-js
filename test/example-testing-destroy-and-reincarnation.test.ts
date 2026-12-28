@@ -58,7 +58,11 @@ const expectedSummary = {
     },
   },
   deniedDestroy: {
-    error: { name: "Unauthorized", message: "actor destruction is not authorized" },
+    error: {
+      name: "Unauthorized",
+      message:
+        "actor destruction is not authorized: authorizeDestroy returned false; authorization denies by default, so set authorizeDestroy in configure()",
+    },
     itemsBefore: ["kept"],
     itemsAfter: ["kept"],
     revisionBefore: "1",
