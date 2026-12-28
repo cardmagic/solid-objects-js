@@ -1,5 +1,5 @@
 import type { DatabaseConnection } from "./database/types.js"
-import { SyncInsideTransaction } from "./errors.js"
+import { SolidObjectsError, SyncInsideTransaction } from "./errors.js"
 import type { RedriveTask } from "./redrive.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import { normalizeJson } from "./serialization.js"
@@ -276,6 +276,6 @@ export function emptyFilters(): RedriveFilters {
   return Object.freeze({ actorType: null, failedAfter: null, limit: null })
 }
 
-export class UnknownDeadRow extends Error {
+export class UnknownDeadRow extends SolidObjectsError {
   override readonly name = "UnknownDeadRow"
 }
