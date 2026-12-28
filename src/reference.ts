@@ -323,25 +323,53 @@ export function createActorReference<ActorType extends Actor>(options: {
   return createReferenceProxy(reference, {})
 }
 
+export interface StagedOperationTarget {
+  readonly actorType: string
+  readonly operations: ReadonlySet<string>
+  readonly queries: ReadonlySet<string>
+}
+
 export function createStagedOperations<ActorType extends Actor>(
-  operations: ReadonlySet<string>,
+  target: StagedOperationTarget,
   dispatch: (operation: string, argumentsValue: JsonObject) => void,
 ): StagedOperations<ActorType> {
-  return createStagedOperationMap(operations, dispatch) as unknown as StagedOperations<ActorType>
+  return createStagedOperationProxy(target, {
+    dispatch,
+    unknownMessage: (property) =>
+      target.queries.has(property)
+        ? cannotSendQueryMessage(target, { property, sender: "sendTo(reference)" })
+        : unknownOperationMessage(target, property),
+  }) as unknown as StagedOperations<ActorType>
 }
 
 export function createStagedOperationMap<Result>(
-  operations: ReadonlySet<string>,
+  target: StagedOperationTarget,
   dispatch: (operation: string, argumentsValue: JsonObject) => Result,
+): { [operation: string]: (argumentsValue?: Record<string, unknown>) => Result } {
+  return createStagedOperationProxy(target, {
+    dispatch,
+    unknownMessage: (property) => unknownOperationMessage(target, property),
+  })
+}
+
+interface StagedOperationHandlers<Result> {
+  dispatch: (operation: string, argumentsValue: JsonObject) => Result
+  unknownMessage: (property: string) => string
+}
+
+function createStagedOperationProxy<Result>(
+  target: StagedOperationTarget,
+  handlers: StagedOperationHandlers<Result>,
 ): { [operation: string]: (argumentsValue?: Record<string, unknown>) => Result } {
   return new Proxy(
     {},
     {
-      get(_target, property) {
+      get(_proxyTarget, property) {
         if (typeof property !== "string") return undefined
-        assertOperation(operations, property)
+        if (!target.operations.has(property))
+          throw new UnknownOperation(handlers.unknownMessage(property))
         return (...argumentsValue: unknown[]) =>
-          dispatch(property, operationArguments(argumentsValue))
+          handlers.dispatch(property, operationArguments(argumentsValue))
       },
     },
   ) as { [operation: string]: (argumentsValue?: Record<string, unknown>) => Result }
@@ -418,17 +446,22 @@ function assertObserver(onEvent: unknown): void {
   }
 }
 
-function assertOperation(operations: ReadonlySet<string>, operation: string): void {
-  if (!operations.has(operation)) {
-    throw new UnknownOperation(`unknown operation ${JSON.stringify(operation)}`)
-  }
+function cannotSendQueryMessage(
+  target: StagedOperationTarget,
+  options: { property: string; sender: "reference.send" | "sendTo(reference)" },
+): string {
+  return `cannot send query ${JSON.stringify(options.property)} on ${target.actorType}; queries are read directly, so use reference.${options.property} instead of ${options.sender}.${options.property}; available operations: ${sortedNames(target.operations)}`
+}
+
+function unknownOperationMessage(target: StagedOperationTarget, property: string): string {
+  return `unknown operation ${JSON.stringify(property)} on ${target.actorType}; available operations: ${sortedNames(target.operations)}; available queries: ${sortedNames(target.queries)}`
 }
 
 function cannotSendQueryCall<ActorType extends Actor>(
   reference: ActorReferenceCore<ActorType>,
   property: string,
 ): () => never {
-  const message = `cannot send query ${JSON.stringify(property)} on ${reference.actorType}; queries are read directly, so use reference.${property} instead of reference.send.${property}; available operations: ${sortedNames(reference.operations)}`
+  const message = cannotSendQueryMessage(reference, { property, sender: "reference.send" })
   return () => {
     throw new UnknownOperation(message)
   }
@@ -438,7 +471,7 @@ function unknownOperationCall<ActorType extends Actor>(
   reference: ActorReferenceCore<ActorType>,
   property: string,
 ): () => never {
-  const message = `unknown operation ${JSON.stringify(property)} on ${reference.actorType}; available operations: ${sortedNames(reference.operations)}; available queries: ${sortedNames(reference.queries)}`
+  const message = unknownOperationMessage(reference, property)
   return () => {
     throw new UnknownOperation(message)
   }

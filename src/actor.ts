@@ -16,6 +16,7 @@ import {
   type ScheduledOperations,
   type StagedOperationMap,
   type ScheduledOperationsFor,
+  type StagedOperationTarget,
   type TransmittedOperationsFor,
   type StagedOperations,
 } from "./reference.js"
@@ -282,6 +283,7 @@ export abstract class Actor {
   }
   readonly #openScheduleCalls = new Set<ScheduleCall>()
   #operations: ReadonlySet<string> = new Set()
+  #queries: ReadonlySet<string> = new Set()
 
   constructor(actorId = "") {
     this.#actorId = actorId
@@ -385,7 +387,7 @@ export abstract class Actor {
     this: Actor & Pick<this, Keys> & (Partial<ActorType> | NoInfer<this>),
   ): TransmittedOperationsFor<InferredActor<Keys, ActorType>>
   transmit(): StagedOperationMap {
-    return createStagedOperationMap(this.#operations, (operation, argumentsValue) => {
+    return createStagedOperationMap(this.#stagedOperationTarget(), (operation, argumentsValue) => {
       this.#intents.effects.push({
         name: TRANSMIT_EFFECT,
         arguments: jsonObject({ operation, arguments: argumentsValue }),
@@ -427,7 +429,7 @@ export abstract class Actor {
     const call: ScheduleCall = { atMilliseconds, key }
     this.#openScheduleCalls.add(call)
 
-    return createStagedOperationMap(this.#operations, (operation, argumentsValue) => {
+    return createStagedOperationMap(this.#stagedOperationTarget(), (operation, argumentsValue) => {
       this.#openScheduleCalls.delete(call)
       const name = reminderName(operation, key)
       this.#intents.reminders.push({
@@ -500,6 +502,29 @@ export abstract class Actor {
     throw new UnknownOperation(`unknown operation ${JSON.stringify(operation)}`)
   }
 
+  #stagedOperationTarget(): StagedOperationTarget {
+    return {
+      actorType: (this.constructor as typeof Actor).actorType,
+      operations: this.#operations,
+      queries: this.#queries,
+    }
+  }
+
+  #queryNames(): ReadonlySet<string> {
+    const queries = new Set(Object.keys(this))
+    let prototype: object | null = Object.getPrototypeOf(this) as object | null
+    while (prototype && prototype !== Actor.prototype) {
+      for (const name of Object.getOwnPropertyNames(prototype)) {
+        if (name === "constructor") continue
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, name)
+        if (descriptor && typeof descriptor.get === "function") queries.add(name)
+      }
+      prototype = Object.getPrototypeOf(prototype) as object | null
+    }
+    for (const name of actorBaseMemberNames) queries.delete(name)
+    return queries
+  }
+
   sendTo<TargetActor extends Actor>(
     reference: ActorReference<TargetActor>,
     options: OutboundMessageOptions = {},
@@ -516,7 +541,7 @@ export abstract class Actor {
       throw new TypeError("message availability time must be valid")
     }
 
-    return createStagedOperations(reference.operations, (operation, argumentsValue) => {
+    return createStagedOperations(reference, (operation, argumentsValue) => {
       this.#intents.outboundMessages.push({
         actorType: reference.actorType,
         actorId: reference.actorId,
@@ -531,6 +556,7 @@ export abstract class Actor {
   /** @internal */
   prepare(operations: ReadonlySet<string>, readReminders?: ReminderReader): void {
     this.#operations = operations
+    this.#queries = this.#queryNames()
     this.#readReminders = readReminders
   }
 
@@ -606,6 +632,8 @@ export abstract class Actor {
     })
   }
 }
+
+const actorBaseMemberNames = new Set(Object.getOwnPropertyNames(Actor.prototype))
 
 function isObservableBroadcast(value: object): value is ObservableBroadcast<JsonValue> {
   return observableBroadcastMode in value
