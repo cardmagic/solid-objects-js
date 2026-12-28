@@ -27,6 +27,7 @@ const COMMANDS = new Set([
   "cleanup",
   "pause-instance",
   "resume-instance",
+  "destroy-instance",
   "dead-letters",
   "retry-dead-letter",
   "reminders",
@@ -171,6 +172,33 @@ export async function runCli(
               authorizationContext: administrationContext,
             })
       writeJson(write, result)
+      return 0
+    }
+    if (command === "destroy-instance") {
+      assertOptions(parsed, { command, flags: ["execute"] })
+      const [actorType, actorId, ...extra] = parsed.positionals
+      if (!actorType || !actorId || extra.length > 0) {
+        throw new TypeError("destroy-instance requires exactly two arguments")
+      }
+      if (!parsed.flags.has("execute")) {
+        const instances = await runtime.reconciliation.instancesFor({
+          actorType,
+          actorIds: [actorId],
+          authorizationContext: administrationContext,
+        })
+        writeJson(write, {
+          actorType,
+          actorId,
+          mode: "preview",
+          exists: Object.hasOwn(instances, actorId),
+        })
+        return 0
+      }
+      // destroy reads only actorType and actorId from the reference.
+      const destroyed = await runtime.destroy({ actorType, actorId } as never, {
+        authorizationContext: administrationContext,
+      })
+      writeJson(write, { actorType, actorId, mode: "execute", destroyed })
       return 0
     }
     if (command === "dead-letters") {
@@ -612,6 +640,7 @@ Commands:
   cleanup
   pause-instance ACTOR_TYPE ACTOR_ID
   resume-instance ACTOR_TYPE ACTOR_ID
+  destroy-instance ACTOR_TYPE ACTOR_ID [--execute]
   dead-letters [--actor-type TYPE] [--actor-id ID]
   dead-letters --kind effects|broadcasts [--actor-type TYPE] [--actor-id ID]
   retry-dead-letter ID [--kind effects|broadcasts]
