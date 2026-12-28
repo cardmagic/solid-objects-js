@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it } from "vitest"
 import { sqlite } from "../src/database/sqlite.js"
 import { runCli } from "../src/cli.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
+import { VERSION } from "../src/version.js"
 
 let runtime: SolidObjectsRuntime | undefined
 
@@ -82,6 +83,65 @@ describe("command line interface", () => {
     })
 
     expect(JSON.parse(output.join(""))).toEqual({ target: "messages", mode: "preview", count: 0 })
+  })
+
+  it("prints the package version for --version without loading the config", async () => {
+    const output: string[] = []
+
+    const exitCode = await runCli(["--version"], {
+      loadRuntime: async () => {
+        throw new Error("--version must not load solid-objects.config.js")
+      },
+      write: (value) => output.push(value),
+    })
+
+    expect(exitCode).toBe(0)
+    expect(output.join("")).toBe(`${VERSION}\n`)
+  })
+
+  it("prints the package version for -v without loading the config", async () => {
+    const output: string[] = []
+
+    const exitCode = await runCli(["-v"], {
+      loadRuntime: async () => {
+        throw new Error("-v must not load solid-objects.config.js")
+      },
+      write: (value) => output.push(value),
+    })
+
+    expect(exitCode).toBe(0)
+    expect(output.join("")).toBe(`${VERSION}\n`)
+  })
+
+  it("lists the version flag in --help", async () => {
+    const output: string[] = []
+
+    expect(await runCli(["--help"], { write: (value) => output.push(value) })).toBe(0)
+    expect(output.join("").split("\n")).toContain(
+      "  --version, -v      Print the installed solid-objects version",
+    )
+  })
+
+  it("keeps the bare version word as an unknown command", async () => {
+    await expect(
+      runCli(["version"], {
+        loadRuntime: async () => {
+          throw new Error("version must not load solid-objects.config.js")
+        },
+        write: () => {},
+      }),
+    ).rejects.toThrow('unknown command "version"')
+  })
+
+  it("keeps --version after another command as that command's option error", async () => {
+    await expect(
+      runCli(["status", "--version"], {
+        loadRuntime: async () => {
+          throw new Error("status must not load solid-objects.config.js for invalid options")
+        },
+        write: () => {},
+      }),
+    ).rejects.toThrow("--version requires a value")
   })
 
   it("rejects unknown commands before loading application code", async () => {
