@@ -75,6 +75,28 @@
   callback returns a promise, before `invoke` reaches the check (see [browser
   async context](docs/api.md)), so never await a direct call inside a
   connection callback there.
+- **Breaking:** These public writes and administration mutations now reject
+  with `SyncInsideTransaction` inside a
+  `runtime.settings.database.transaction(...)` or
+  `runtime.settings.database.connection(...)` callback, before asking
+  authorization or touching the database: `reference.destroy()`,
+  `runtime.destroy()`, `runtime.administration.pause()` and `resume()`,
+  `runtime.deadLetters.retry()`, `runtime.deadLetters.effects.retry()`,
+  `runtime.deadLetters.broadcasts.retry()`,
+  `runtime.deadLetters.effects.redrive()`,
+  `runtime.deadLetters.broadcasts.redrive()`, `runtime.redrives.start()`,
+  `runtime.redrives.cancel()`, `runtime.redrives.advance()`,
+  `runtime.reminders.resume()`, `runtime.retention.prune()`,
+  `runtime.processes.cleanup()`, `runtime.cleanupProcesses()`,
+  `runtime.install()`, `runtime.enqueueInternalMessage()`, and
+  `runtime.testing.reset()`. On SQLite and sqlite-wasm
+  these calls used to wait for the database access slot the callback held, so
+  awaiting them inside the callback hung. On PostgreSQL and MySQL they used to
+  run on a second pooled connection outside the caller's transaction. Call
+  them after the callback returns. Browser hosts have the same limits as the
+  reads above: the guard does not apply inside a `database.transaction()`
+  callback and applies inside a `database.connection()` callback only before
+  the first `await`.
 - New `solid-objects init` command adds a `## Solid Objects` pointer section
   to `AGENTS.md` in the current directory. It creates the file when it is
   missing, appends the section to existing content without changing that

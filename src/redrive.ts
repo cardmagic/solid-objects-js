@@ -43,6 +43,7 @@ export class RedriveManager {
     filters: RedriveFilters
     authorizationContext?: AdministrationOptions["authorizationContext"]
   }): Promise<RedriveTask> {
+    this.assertOutsideDatabaseScope("start")
     await this.runtime.deadLetters.scope(input.kind).authorize({
       action: "redrive",
       options: { authorizationContext: input.authorizationContext },
@@ -80,6 +81,7 @@ export class RedriveManager {
   }
 
   async cancel(id: string, options: AdministrationOptions = {}): Promise<RedriveTask> {
+    this.assertOutsideDatabaseScope("cancel", id)
     await this.authorize({ action: "cancel", options, resourceId: id })
     const row = await this.require(id)
     if (row.status !== "running") return await this.task(row)
@@ -91,6 +93,7 @@ export class RedriveManager {
   }
 
   async advance(): Promise<boolean> {
+    this.assertOutsideDatabaseScope("advance")
     const outcome = await this.runtime.settings.database.transaction(async (connection) => {
       const row = await this.claim(connection)
       if (!row) return { moved: 0, kind: undefined }
@@ -267,13 +270,13 @@ export class RedriveManager {
     return this.runtime.repository.table("redrives")
   }
 
-  private assertOutsideDatabaseScope(): void {
+  private assertOutsideDatabaseScope(operation = "inspect", actorId = ""): void {
     const database = this.runtime.settings.database
     if (database.transactionActive?.() || database.connectionActive?.()) {
       throw new SyncInsideTransaction({
         actorType: "redrives",
-        actorId: "",
-        operation: "inspect",
+        actorId,
+        operation,
       })
     }
   }
