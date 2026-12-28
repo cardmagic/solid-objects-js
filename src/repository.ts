@@ -9,6 +9,7 @@ import {
   UnknownDeadLetter,
   UnknownReminder,
 } from "./errors.js"
+import { UnknownInstance } from "./unknown-instance.js"
 import type { ActorIntents } from "./actor.js"
 import type { RuntimeSettings } from "./configuration.js"
 import type { Database, DatabaseConnection } from "./database/types.js"
@@ -1399,7 +1400,9 @@ export class Repository {
           actorType: options.actorType,
           actorId: options.actorId,
         })
-        if (!instance) throw new Error(`unknown instance ${options.actorType} ${options.actorId}`)
+        if (!instance) {
+          throw new UnknownInstance(`unknown instance ${options.actorType} ${options.actorId}`)
+        }
         if (Number(instance.paused) === paused) return { instance, changed: false }
         const updated = await connection.run(
           `UPDATE ${this.table("instances")}
@@ -1412,7 +1415,9 @@ export class Repository {
           actorType: options.actorType,
           actorId: options.actorId,
         })
-        if (!current) throw new Error(`unknown instance ${options.actorType} ${options.actorId}`)
+        if (!current) {
+          throw new UnknownInstance(`unknown instance ${options.actorType} ${options.actorId}`)
+        }
         if (updated.changes !== 1) return { instance: current, changed: false }
         await options.audit?.(connection, current)
         return { instance: current, changed: true }

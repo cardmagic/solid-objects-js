@@ -63,6 +63,7 @@ import {
   UnknownOperation,
   UnknownPayloadBroadcast,
 } from "./errors.js"
+import { UnknownInstance } from "./unknown-instance.js"
 import {
   ActorReferenceCore,
   createActorReference,
@@ -1572,7 +1573,9 @@ export class SolidObjectsRuntime {
       options.actorType,
       options.actorId,
     )
-    if (!instance) throw new Error(`unknown instance ${options.actorType} ${options.actorId}`)
+    if (!instance) {
+      throw new UnknownInstance(`unknown instance ${options.actorType} ${options.actorId}`)
+    }
     // Resolve the identity only when the instance changes, and before the transaction opens:
     // the identity callback may query the database and would otherwise wait behind the
     // transaction's access lock. If the instance changes between this read and the transaction,
