@@ -379,12 +379,17 @@ export async function runCli(
         ...(cursor === undefined ? {} : { cursor }),
         ...(limit === undefined ? {} : { limit: Number(limit) }),
       }
-      if (view === "active") {
+      if (view === "active" || view === "paused") {
         assertOptions(parsed, { command, options: ["actor-type", "cursor", "limit"] })
         if (viewArguments.length > 0) {
-          throw new TypeError("reconciliation active does not accept positional arguments")
+          throw new TypeError(`reconciliation ${view} does not accept positional arguments`)
         }
-        writeJson(write, await runtime.reconciliation.active(pageOptions))
+        writeJson(
+          write,
+          await (view === "active"
+            ? runtime.reconciliation.active(pageOptions)
+            : runtime.reconciliation.paused(pageOptions)),
+        )
         return 0
       }
       assertOptions(parsed, {
@@ -537,9 +542,10 @@ function retentionTarget(value: string): RetentionTarget {
 
 function reconciliationView(
   value: string | undefined,
-): "active" | "quiet" | "orphaned" | "outcomes" | "instances" {
+): "active" | "paused" | "quiet" | "orphaned" | "outcomes" | "instances" {
   if (
     value === "active" ||
+    value === "paused" ||
     value === "quiet" ||
     value === "orphaned" ||
     value === "outcomes" ||
@@ -547,7 +553,9 @@ function reconciliationView(
   ) {
     return value
   }
-  throw new TypeError("reconciliation view must be active, quiet, orphaned, outcomes, or instances")
+  throw new TypeError(
+    "reconciliation view must be active, paused, quiet, orphaned, outcomes, or instances",
+  )
 }
 
 function reminderStatus(value: string): "scheduled" | "paused" | "completed" {
@@ -614,6 +622,7 @@ Commands:
   cancel-redrive ID
   audit-events [--action ACTION] [--kind KIND] [--subject-id ID] [--limit N]
   reconciliation active [--actor-type TYPE] [--cursor CURSOR] [--limit N]
+  reconciliation paused [--actor-type TYPE] [--cursor CURSOR] [--limit N]
   reconciliation quiet --quiet-for-ms MS [--actor-type TYPE] [--cursor CURSOR] [--limit N]
   reconciliation orphaned ACTOR_TYPE [OWNER_ID ...] [--cursor CURSOR] [--limit N]
   reconciliation outcomes MESSAGE_ID [MESSAGE_ID ...]

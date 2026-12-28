@@ -69,6 +69,45 @@ describe("solid-objects reconciliation", () => {
     ])
   })
 
+  it("prints the paused page with the CLI authorization context", async () => {
+    const authorizations: unknown[] = []
+    runtime = configuredRuntime({
+      authorizeAdministration: (input) => {
+        authorizations.push({
+          action: input.action,
+          resource: input.resource,
+          authorizationContext: input.authorizationContext,
+        })
+        return true
+      },
+    })
+    await runtime.install()
+    await seed()
+    await runtime.administration.pause({
+      actorType: "Counter",
+      actorId: "b",
+      authorizationContext: { source: "cli" },
+    })
+    const expected = await runtime.reconciliation.paused({
+      authorizationContext: { source: "cli" },
+    })
+    authorizations.splice(0)
+
+    const { exitCode, text } = await run(["reconciliation", "paused"])
+
+    expect(exitCode).toBe(0)
+    expect(JSON.parse(text)).toEqual(JSON.parse(JSON.stringify(expected)))
+    expect(actorIds(JSON.parse(text))).toEqual(["b"])
+    expect(JSON.parse(text).items[0]).toMatchObject({ actorId: "b", status: "paused" })
+    expect(authorizations).toEqual([
+      {
+        action: "paused",
+        resource: "instances",
+        authorizationContext: { source: "cli" },
+      },
+    ])
+  })
+
   it("prints quiet instances without pending work", async () => {
     runtime = configuredRuntime()
     await runtime.install()
@@ -142,6 +181,64 @@ describe("solid-objects reconciliation", () => {
     ])
     expect(JSON.parse(quiet.text)).toEqual(JSON.parse(JSON.stringify(expectedQuiet)))
     expect(actorIds(JSON.parse(quiet.text))).toEqual(["a", "c"])
+  })
+
+  it("honors --actor-type, --limit, and --cursor for paused instances", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await seed()
+    await OtherActor.ref("other").add()
+    for (const [actorType, actorId] of [
+      ["Counter", "a"],
+      ["Counter", "b"],
+      ["Counter", "c"],
+      ["Other", "other"],
+    ] as const) {
+      await runtime.administration.pause({
+        actorType,
+        actorId,
+        authorizationContext: { source: "cli" },
+      })
+    }
+
+    const expectedAll = await runtime.reconciliation.paused({
+      authorizationContext: { source: "cli" },
+    })
+    const all = await run(["reconciliation", "paused"])
+
+    expect(all.exitCode).toBe(0)
+    expect(JSON.parse(all.text)).toEqual(JSON.parse(JSON.stringify(expectedAll)))
+    expect(actorIds(JSON.parse(all.text))).toEqual(["a", "b", "c", "other"])
+
+    const expectedFirst = await runtime.reconciliation.paused({
+      authorizationContext: { source: "cli" },
+      actorType: "Counter",
+      limit: 1,
+    })
+    const first = await run(["reconciliation", "paused", "--actor-type", "Counter", "--limit", "1"])
+
+    expect(JSON.parse(first.text)).toEqual(JSON.parse(JSON.stringify(expectedFirst)))
+    const firstPage = JSON.parse(first.text)
+    expect(firstPage.items).toHaveLength(1)
+    expect(firstPage.items[0].actorType).toBe("Counter")
+    expect(firstPage.nextCursor).toEqual(expect.any(String))
+
+    const second = await run([
+      "reconciliation",
+      "paused",
+      "--actor-type",
+      "Counter",
+      "--limit",
+      "1",
+      "--cursor",
+      firstPage.nextCursor,
+    ])
+
+    expect(second.exitCode).toBe(0)
+    const secondPage = JSON.parse(second.text)
+    expect(secondPage.items).toHaveLength(1)
+    expect(secondPage.items[0].actorType).toBe("Counter")
+    expect(secondPage.items[0].id).not.toBe(firstPage.items[0].id)
   })
 
   it("honors --limit and --cursor", async () => {
@@ -276,10 +373,10 @@ describe("solid-objects reconciliation", () => {
 
     await expect(run(["reconciliation", "bogus"])).rejects.toThrow(TypeError)
     await expect(run(["reconciliation", "bogus"])).rejects.toThrow(
-      "reconciliation view must be active, quiet, orphaned, outcomes, or instances",
+      "reconciliation view must be active, paused, quiet, orphaned, outcomes, or instances",
     )
     await expect(run(["reconciliation"])).rejects.toThrow(
-      "reconciliation view must be active, quiet, orphaned, outcomes, or instances",
+      "reconciliation view must be active, paused, quiet, orphaned, outcomes, or instances",
     )
   })
 
@@ -293,6 +390,9 @@ describe("solid-objects reconciliation", () => {
     )
     await expect(run(["reconciliation", "active", "extra"])).rejects.toThrow(
       "reconciliation active does not accept positional arguments",
+    )
+    await expect(run(["reconciliation", "paused", "extra"])).rejects.toThrow(
+      "reconciliation paused does not accept positional arguments",
     )
     await expect(run(["reconciliation", "quiet", "--quiet-for-ms", "0", "extra"])).rejects.toThrow(
       "reconciliation quiet does not accept positional arguments",
@@ -319,6 +419,7 @@ describe("solid-objects reconciliation", () => {
 
     for (const args of [
       ["reconciliation", "active"],
+      ["reconciliation", "paused"],
       ["reconciliation", "quiet", "--quiet-for-ms", "0"],
       ["reconciliation", "orphaned", "Counter"],
     ]) {
@@ -332,6 +433,9 @@ describe("solid-objects reconciliation", () => {
     expect(exitCode).toBe(0)
     expect(text).toContain(
       "  reconciliation active [--actor-type TYPE] [--cursor CURSOR] [--limit N]",
+    )
+    expect(text).toContain(
+      "  reconciliation paused [--actor-type TYPE] [--cursor CURSOR] [--limit N]",
     )
     expect(text).toContain(
       "  reconciliation quiet --quiet-for-ms MS [--actor-type TYPE] [--cursor CURSOR] [--limit N]",

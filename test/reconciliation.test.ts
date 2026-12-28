@@ -30,6 +30,16 @@ class ReconciledActor extends Actor {
   check(): void {}
 }
 
+class OtherReconciledActor extends Actor {
+  static override readonly actorType = "OtherReconciledActor"
+
+  status = "new"
+
+  setStatus({ status }: { status: string }): void {
+    this.status = status
+  }
+}
+
 let runtime: SolidObjectsRuntime | undefined
 
 afterEach(async () => {
@@ -44,6 +54,7 @@ describe("reconciliation reads", () => {
     await runtime.install()
 
     await expect(runtime.reconciliation.active()).rejects.toBeInstanceOf(Unauthorized)
+    await expect(runtime.reconciliation.paused()).rejects.toBeInstanceOf(Unauthorized)
     await expect(
       runtime.reconciliation.statesFor({ actorType: ReconciledActor.actorType, actorIds: ["one"] }),
     ).rejects.toBeInstanceOf(Unauthorized)
@@ -185,6 +196,60 @@ describe("reconciliation reads", () => {
     expect(second.items).toHaveLength(1)
     expect(second.nextCursor).toBeNull()
     expect(new Set([...first.items, ...second.items].map(({ id }) => id)).size).toBe(3)
+  })
+
+  it("lists paused instances with filtering, paging, and authorization", async () => {
+    const authorizations: unknown[] = []
+    runtime = configuredRuntime({
+      authorizeAdministration: (input) => {
+        authorizations.push(input)
+        return true
+      },
+    })
+    await runtime.install()
+    await ReconciledActor.ref("active").setStatus({ status: "active" })
+    for (const actorId of ["one", "two", "three"]) {
+      await ReconciledActor.ref(actorId).setStatus({ status: "paused" })
+      await runtime.administration.pause({
+        actorType: ReconciledActor.actorType,
+        actorId,
+        authorizationContext: "operator",
+      })
+    }
+    await OtherReconciledActor.ref("other").setStatus({ status: "paused" })
+    await runtime.administration.pause({
+      actorType: OtherReconciledActor.actorType,
+      actorId: "other",
+      authorizationContext: "operator",
+    })
+    authorizations.length = 0
+
+    const all = await runtime.reconciliation.paused({ authorizationContext: "operator" })
+    expect(all.items.map(({ actorId }) => actorId).sort()).toEqual(["one", "other", "three", "two"])
+    expect(all.items.every(({ status }) => status === "paused")).toBe(true)
+    expect(authorizations).toEqual([
+      { action: "paused", resource: "instances", authorizationContext: "operator" },
+    ])
+
+    const filtered = await runtime.reconciliation.paused({
+      actorType: ReconciledActor.actorType,
+      limit: 2,
+    })
+    expect(filtered.items).toHaveLength(2)
+    expect(filtered.items.every(({ actorType }) => actorType === ReconciledActor.actorType)).toBe(
+      true,
+    )
+    const cursor = filtered.nextCursor
+    if (!cursor) throw new Error("expected another reconciliation page")
+    const second = await runtime.reconciliation.paused({
+      actorType: ReconciledActor.actorType,
+      cursor,
+      limit: 2,
+    })
+
+    expect(second.items).toHaveLength(1)
+    expect(second.nextCursor).toBeNull()
+    expect(new Set([...filtered.items, ...second.items].map(({ id }) => id)).size).toBe(3)
   })
 })
 

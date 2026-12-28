@@ -1431,7 +1431,26 @@ export class Repository {
     cursor?: string
     limit: number
   }): Promise<InstanceRow[]> {
-    const conditions = ["paused = 0"]
+    return this.instancesByPausedState(0, options)
+  }
+
+  async pausedInstances(options: {
+    actorType?: string
+    cursor?: string
+    limit: number
+  }): Promise<InstanceRow[]> {
+    return this.instancesByPausedState(1, options)
+  }
+
+  private async instancesByPausedState(
+    paused: 0 | 1,
+    options: {
+      actorType?: string
+      cursor?: string
+      limit: number
+    },
+  ): Promise<InstanceRow[]> {
+    const conditions = [`paused = ${paused}`]
     const parameters: unknown[] = []
     if (options.actorType !== undefined) {
       conditions.push("actor_type = ?")
