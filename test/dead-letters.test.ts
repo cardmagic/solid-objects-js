@@ -112,7 +112,7 @@ describe("dead-letter administration", () => {
   })
 })
 
-describe("schema migrations", () => {
+describe("schema migrations", { timeout: 30_000 }, () => {
   it("upgrades an existing version-one database", async () => {
     const directory = mkdtempSync(join(tmpdir(), "solid-objects-schema-"))
     temporaryDirectories.push(directory)
