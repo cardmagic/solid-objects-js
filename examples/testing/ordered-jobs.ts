@@ -4,29 +4,40 @@ import { mkdtemp, rm } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
-import { Actor, Rejected, configure, type MessageStatus, type Outcome } from "solid-objects"
+import { Actor, configure, type MessageStatus, type Outcome } from "solid-objects"
 import { sqlite } from "solid-objects/database/sqlite"
 
 export class Account extends Actor {
   static override readonly actorType = "Account"
 
   balance = 0
+  applied: string[] = []
 
   deposit({ amount }: { amount: number }): number {
     this.balance += amount
+    this.applied.push(`deposit ${amount}`)
     return this.balance
   }
 
   withdraw({ amount }: { amount: number }): number {
     if (amount > this.balance) {
-      this.reject("insufficient_funds", {
-        message: "Insufficient funds",
-        details: { requested: amount, balance: this.balance },
-      })
+      throw new Error("insufficient funds")
     }
     this.balance -= amount
+    this.applied.push(`withdraw ${amount}`)
     return this.balance
   }
+}
+
+export interface AccountSnapshotView {
+  balance: number
+  applied: string[]
+}
+
+export interface DeadOutcome {
+  status: MessageStatus
+  attempts: number
+  error: { name: string; message: string }
 }
 
 export interface CompletedOutcome {
@@ -35,21 +46,14 @@ export interface CompletedOutcome {
   result: number
 }
 
-export interface RejectedOutcome {
-  status: MessageStatus
-  attempts: number
-  rejection: { code: string; message: string; details: Readonly<Record<string, unknown>> }
-}
-
 export interface OrderedJobsSummary {
   withdrawThenDeposit: {
     statusesBeforeDrain: MessageStatus[]
     drainCount: number
-    withdraw: RejectedOutcome
-    withdrawResultError: { name: string; code: string; message: string }
+    withdraw: DeadOutcome
     deposit: CompletedOutcome
     statusesAfterDrain: MessageStatus[]
-    balanceAfterDrain: number
+    snapshot: AccountSnapshotView
   }
   depositThenWithdraw: {
     statusesBeforeDrain: MessageStatus[]
@@ -57,23 +61,20 @@ export interface OrderedJobsSummary {
     deposit: CompletedOutcome
     withdraw: CompletedOutcome
     statusesAfterDrain: MessageStatus[]
-    balanceAfterDrain: number
+    snapshot: AccountSnapshotView
   }
   temporaryStateRemoved: boolean
 }
 
-function rejectedOutcome(outcome: Outcome<unknown>): RejectedOutcome {
-  assert.equal(outcome.error, undefined)
+function deadOutcome(outcome: Outcome<unknown>): DeadOutcome {
   assert.equal(outcome.result, undefined)
-  assert.ok(outcome.rejection)
+  assert.equal(outcome.rejection, undefined)
+  assert.equal(outcome.status, "dead")
+  assert.ok(outcome.error)
   return {
     status: outcome.status,
     attempts: outcome.attempts,
-    rejection: {
-      code: outcome.rejection.code,
-      message: outcome.rejection.message,
-      details: outcome.rejection.details,
-    },
+    error: { name: outcome.error.name, message: outcome.error.message },
   }
 }
 
@@ -85,26 +86,22 @@ function completedOutcome(outcome: Outcome<unknown>): CompletedOutcome {
   return { status: outcome.status, attempts: outcome.attempts, result: outcome.result }
 }
 
-async function rejectionFrom(action: () => Promise<unknown>): Promise<{
-  name: string
-  code: string
-  message: string
-}> {
-  try {
-    await action()
-  } catch (error) {
-    assert.ok(error instanceof Rejected)
-    return { name: error.name, code: error.code, message: error.message }
-  }
-  assert.fail("expected action to throw Rejected")
+function snapshotView(snapshot: {
+  readonly balance: number
+  readonly applied: readonly string[]
+}): AccountSnapshotView {
+  return { balance: snapshot.balance, applied: [...snapshot.applied] }
 }
 
 export async function proveOrderedJobs(): Promise<OrderedJobsSummary> {
   const directory = await mkdtemp(join(tmpdir(), "solid-objects-ordered-jobs-"))
   const runtime = configure({
     database: sqlite({ path: join(directory, "state.sqlite3") }),
-    // Local demo only: these callbacks allow every call, so replace them before
-    // the app accepts actor IDs from a caller.
+    maxAttempts: 3,
+    // Zero retry delay: drain() runs each retry immediately, proving retries without sleeps.
+    retryDelayMilliseconds: () => 0,
+    // Local demo only: these callbacks allow every call, so replace them before the app
+    // accepts actor IDs from a caller.
     authorizeMessage: () => true,
     authorizeQuery: () => true,
     authorizeAdministration: () => true,
@@ -114,67 +111,73 @@ export async function proveOrderedJobs(): Promise<OrderedJobsSummary> {
   try {
     await runtime.install()
 
-    // 1. Withdraw before deposit: the withdraw runs first against a zero balance
-    // and is rejected; the later deposit still runs and commits its balance.
-    const withdrawFirst = Account.ref("withdraw-first")
-    const firstWithdraw = await withdrawFirst.send.withdraw({ amount: 40 })
-    const firstDeposit = await withdrawFirst.send.deposit({ amount: 100 })
-    const firstStatusesBeforeDrain = [await firstWithdraw.status(), await firstDeposit.status()]
+    // 1. Withdraw before deposit: the withdraw runs first against a zero balance,
+    // fails every attempt, and ends dead. The later deposit still runs and commits.
+    const withdrawFirst = Account.ref("cust-1")
+    const withdrawBeforeDeposit = await withdrawFirst.send.withdraw({ amount: 80 })
+    const depositAfterWithdraw = await withdrawFirst.send.deposit({ amount: 100 })
+    const firstStatusesBeforeDrain = [
+      await withdrawBeforeDeposit.status(),
+      await depositAfterWithdraw.status(),
+    ]
     assert.deepEqual(firstStatusesBeforeDrain, ["ready", "ready"])
+    // The failed withdraw is retried twice, so this drain runs 3 withdraw attempts
+    // plus the deposit: 4 drained messages.
     const firstDrainCount = await runtime.testing.drain({ roles: ["actors"] })
-    assert.equal(firstDrainCount, 2)
+    assert.equal(firstDrainCount, 4)
 
-    const firstWithdrawOutcome = rejectedOutcome(await firstWithdraw.outcome())
+    const firstWithdrawOutcome = deadOutcome(await withdrawBeforeDeposit.outcome())
     assert.deepEqual(firstWithdrawOutcome, {
-      status: "rejected",
-      attempts: 1,
-      rejection: {
-        code: "insufficient_funds",
-        message: "Insufficient funds",
-        details: { requested: 40, balance: 0 },
-      },
+      status: "dead",
+      attempts: 3,
+      error: { name: "Error", message: "insufficient funds" },
     })
-    const firstWithdrawResultError = await rejectionFrom(() => firstWithdraw.result())
-    assert.deepEqual(firstWithdrawResultError, {
-      name: "Rejected",
-      code: "insufficient_funds",
-      message: "Insufficient funds",
-    })
-    const firstDepositOutcome = completedOutcome(await firstDeposit.outcome())
+    const firstDepositOutcome = completedOutcome(await depositAfterWithdraw.outcome())
     assert.deepEqual(firstDepositOutcome, { status: "completed", attempts: 1, result: 100 })
-    const firstStatusesAfterDrain = [await firstWithdraw.status(), await firstDeposit.status()]
-    assert.deepEqual(firstStatusesAfterDrain, ["rejected", "completed"])
-    const firstBalanceAfterDrain = await withdrawFirst.balance
-    assert.equal(firstBalanceAfterDrain, 100)
+    const firstStatusesAfterDrain = [
+      await withdrawBeforeDeposit.status(),
+      await depositAfterWithdraw.status(),
+    ]
+    assert.deepEqual(firstStatusesAfterDrain, ["dead", "completed"])
+    const firstSnapshot = snapshotView(await withdrawFirst.snapshot())
+    assert.deepEqual(firstSnapshot, { balance: 100, applied: ["deposit 100"] })
 
     // 2. Deposit before withdraw: the same commands in the opposite enqueue order
     // both complete because the deposit runs first and funds the withdraw.
-    const depositFirst = Account.ref("deposit-first")
-    const secondDeposit = await depositFirst.send.deposit({ amount: 100 })
-    const secondWithdraw = await depositFirst.send.withdraw({ amount: 40 })
-    const secondStatusesBeforeDrain = [await secondDeposit.status(), await secondWithdraw.status()]
+    const depositFirst = Account.ref("cust-2")
+    const depositBeforeWithdraw = await depositFirst.send.deposit({ amount: 100 })
+    const withdrawAfterDeposit = await depositFirst.send.withdraw({ amount: 80 })
+    const secondStatusesBeforeDrain = [
+      await depositBeforeWithdraw.status(),
+      await withdrawAfterDeposit.status(),
+    ]
     assert.deepEqual(secondStatusesBeforeDrain, ["ready", "ready"])
     const secondDrainCount = await runtime.testing.drain({ roles: ["actors"] })
     assert.equal(secondDrainCount, 2)
 
-    const secondDepositOutcome = completedOutcome(await secondDeposit.outcome())
+    const secondDepositOutcome = completedOutcome(await depositBeforeWithdraw.outcome())
     assert.deepEqual(secondDepositOutcome, { status: "completed", attempts: 1, result: 100 })
-    const secondWithdrawOutcome = completedOutcome(await secondWithdraw.outcome())
-    assert.deepEqual(secondWithdrawOutcome, { status: "completed", attempts: 1, result: 60 })
-    const secondStatusesAfterDrain = [await secondDeposit.status(), await secondWithdraw.status()]
+    const secondWithdrawOutcome = completedOutcome(await withdrawAfterDeposit.outcome())
+    assert.deepEqual(secondWithdrawOutcome, { status: "completed", attempts: 1, result: 20 })
+    const secondStatusesAfterDrain = [
+      await depositBeforeWithdraw.status(),
+      await withdrawAfterDeposit.status(),
+    ]
     assert.deepEqual(secondStatusesAfterDrain, ["completed", "completed"])
-    const secondBalanceAfterDrain = await depositFirst.balance
-    assert.equal(secondBalanceAfterDrain, 60)
+    const secondSnapshot = snapshotView(await depositFirst.snapshot())
+    assert.deepEqual(secondSnapshot, {
+      balance: 20,
+      applied: ["deposit 100", "withdraw 80"],
+    })
 
     summary = {
       withdrawThenDeposit: {
         statusesBeforeDrain: firstStatusesBeforeDrain,
         drainCount: firstDrainCount,
         withdraw: firstWithdrawOutcome,
-        withdrawResultError: firstWithdrawResultError,
         deposit: firstDepositOutcome,
         statusesAfterDrain: firstStatusesAfterDrain,
-        balanceAfterDrain: firstBalanceAfterDrain,
+        snapshot: firstSnapshot,
       },
       depositThenWithdraw: {
         statusesBeforeDrain: secondStatusesBeforeDrain,
@@ -182,7 +185,7 @@ export async function proveOrderedJobs(): Promise<OrderedJobsSummary> {
         deposit: secondDepositOutcome,
         withdraw: secondWithdrawOutcome,
         statusesAfterDrain: secondStatusesAfterDrain,
-        balanceAfterDrain: secondBalanceAfterDrain,
+        snapshot: secondSnapshot,
       },
     }
   } finally {

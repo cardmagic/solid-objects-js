@@ -116,11 +116,11 @@
   and no new public API.
 - Documentation only. New tested example: `examples/testing/ordered-jobs.ts`
   shows that async commands sent to one actor apply in enqueue order: a
-  withdraw sent before a deposit runs against the zero balance and is rejected
-  while the later deposit still completes, and the same withdraw sent after a
-  deposit completes. Run the file with Node.js 24.4 or newer to print the JSON
-  summary; `proveOrderedJobs()` can also be imported by a test. No runtime
-  change and no new public API.
+  withdraw sent before a deposit runs against the zero balance and ends `dead`
+  with `insufficient funds` while the later deposit still completes, and the
+  same withdraw sent after a deposit completes. Run the file with Node.js 24.4
+  or newer to print the JSON summary; `proveOrderedJobs()` can also be
+  imported by a test. No runtime change and no new public API.
 
 ## 1.3.0 - 2026-12-26
 

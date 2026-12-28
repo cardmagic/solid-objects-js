@@ -20,32 +20,23 @@ interface OrderedJobsModule {
 const expectedSummary = {
   withdrawThenDeposit: {
     statusesBeforeDrain: ["ready", "ready"],
-    drainCount: 2,
+    drainCount: 4,
     withdraw: {
-      status: "rejected",
-      attempts: 1,
-      rejection: {
-        code: "insufficient_funds",
-        message: "Insufficient funds",
-        details: { requested: 40, balance: 0 },
-      },
-    },
-    withdrawResultError: {
-      name: "Rejected",
-      code: "insufficient_funds",
-      message: "Insufficient funds",
+      status: "dead",
+      attempts: 3,
+      error: { name: "Error", message: "insufficient funds" },
     },
     deposit: { status: "completed", attempts: 1, result: 100 },
-    statusesAfterDrain: ["rejected", "completed"],
-    balanceAfterDrain: 100,
+    statusesAfterDrain: ["dead", "completed"],
+    snapshot: { balance: 100, applied: ["deposit 100"] },
   },
   depositThenWithdraw: {
     statusesBeforeDrain: ["ready", "ready"],
     drainCount: 2,
     deposit: { status: "completed", attempts: 1, result: 100 },
-    withdraw: { status: "completed", attempts: 1, result: 60 },
+    withdraw: { status: "completed", attempts: 1, result: 20 },
     statusesAfterDrain: ["completed", "completed"],
-    balanceAfterDrain: 60,
+    snapshot: { balance: 20, applied: ["deposit 100", "withdraw 80"] },
   },
   temporaryStateRemoved: true,
 }
