@@ -151,7 +151,10 @@ export function hydrateActor<ActorType extends Actor>(options: {
 }): ActorType {
   const { definition, actorId, state } = options
   const actor = new definition.actorClass(actorId)
-  actor.prepare(new Set(definition.operations), options.readReminders)
+  actor.prepare(new Set(definition.operations), {
+    readReminders: options.readReminders,
+    queries: new Set(definition.queries),
+  })
   const target = actor as unknown as Record<string, unknown>
   for (const key of definition.stateKeys) target[key] = deepCopy(state[key])
   return actor
