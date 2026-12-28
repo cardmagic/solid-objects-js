@@ -403,9 +403,10 @@ function createMessageSender<ActorType extends Actor>(
             options,
           })
       }
-      if (property === "then" || Reflect.has(target, property)) {
-        return Reflect.get(target, property)
-      }
+      if (property === "then") return Reflect.get(target, property)
+      if (property === "with") return Reflect.get(target, property).bind(target)
+      if (reference.queries.has(property)) return cannotSendQueryCall(reference, property)
+      if (Reflect.has(target, property)) return Reflect.get(target, property)
       return unknownOperationCall(reference, property)
     },
   }) as ActorMessageSender<ActorType>
@@ -420,6 +421,16 @@ function assertObserver(onEvent: unknown): void {
 function assertOperation(operations: ReadonlySet<string>, operation: string): void {
   if (!operations.has(operation)) {
     throw new UnknownOperation(`unknown operation ${JSON.stringify(operation)}`)
+  }
+}
+
+function cannotSendQueryCall<ActorType extends Actor>(
+  reference: ActorReferenceCore<ActorType>,
+  property: string,
+): () => never {
+  const message = `cannot send query ${JSON.stringify(property)} on ${reference.actorType}; queries are read directly, so use reference.${property} instead of reference.send.${property}; available operations: ${sortedNames(reference.operations)}`
+  return () => {
+    throw new UnknownOperation(message)
   }
 }
 

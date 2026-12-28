@@ -34,6 +34,14 @@ class Blank extends Actor {
   static override readonly actorType = "Blank"
 }
 
+class Colliding extends Actor {
+  static override readonly actorType = "Colliding"
+
+  reference = 0
+
+  ping(): void {}
+}
+
 type UnknownCall = () => unknown
 
 let runtime: SolidObjectsRuntime | undefined
@@ -68,6 +76,45 @@ describe("unknown operation on actor references", () => {
       const error = await unknownOperationFrom(() => unknownMember(target, "incremnt")())
       expect(error.message).toBe(expectedMessage)
     }
+  })
+
+  it("says a declared query must be read directly when it is sent", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const counter = runtime.ref(Counter, "send-query")
+    const expectedMessage =
+      'cannot send query "count" on Counter; queries are read directly, so use reference.count instead of reference.send.count; available operations: increment'
+    const targets = [counter.send, counter.send.with({ idempotencyKey: "query" })]
+
+    for (const target of targets) {
+      const error = await unknownOperationFrom(() => unknownMember(target, "count")())
+      expect(error.message).toBe(expectedMessage)
+    }
+
+    expect(await counter.count).toBe(0)
+    expect(await counter.findBy({ idempotencyKey: "query" })).toBeUndefined()
+  })
+
+  it("gives a declared query the direct-read message even when the sender has a member with that name", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    const colliding = runtime.ref(Colliding, "colliding")
+
+    const expectedMessage =
+      'cannot send query "reference" on Colliding; queries are read directly, so use reference.reference instead of reference.send.reference; available operations: ping'
+    const sendWith = colliding.send.with({ idempotencyKey: "colliding" })
+    const targets = [colliding.send, sendWith]
+
+    for (const target of targets) {
+      const error = await unknownOperationFrom(() => unknownMember(target, "reference")())
+      expect(error.message).toBe(expectedMessage)
+    }
+
+    expect(await colliding.reference).toBe(0)
+    expect(typeof colliding.send.with).toBe("function")
+    expect((colliding.send as unknown as Record<string, unknown>).then).toBeUndefined()
+    await expect(sendWith.ping()).resolves.toBeDefined()
+    expect(await colliding.findBy({ idempotencyKey: "colliding" })).toBeDefined()
   })
 
   it("does not throw when an unknown property is only read", async () => {
