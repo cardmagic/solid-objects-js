@@ -371,7 +371,10 @@ function createReferenceProxy<ActorType extends Actor>(
           options,
         })
       }
-      return Reflect.get(target, property)
+      if (property === "then" || Reflect.has(target, property)) {
+        return Reflect.get(target, property)
+      }
+      return unknownOperationCall(target, property)
     },
   }) as ActorReference<ActorType>
 }
@@ -391,14 +394,19 @@ function createMessageSender<ActorType extends Actor>(
   return new Proxy(sender, {
     get(target, property) {
       if (typeof property !== "string") return Reflect.get(target, property)
-      if (!reference.operations.has(property)) return Reflect.get(target, property)
-      return (...argumentsValue: unknown[]) =>
-        reference.runtime.sendMessage({
-          reference,
-          operation: property,
-          argumentsValue: operationArguments(argumentsValue),
-          options,
-        })
+      if (reference.operations.has(property)) {
+        return (...argumentsValue: unknown[]) =>
+          reference.runtime.sendMessage({
+            reference,
+            operation: property,
+            argumentsValue: operationArguments(argumentsValue),
+            options,
+          })
+      }
+      if (property === "then" || Reflect.has(target, property)) {
+        return Reflect.get(target, property)
+      }
+      return unknownOperationCall(reference, property)
     },
   }) as ActorMessageSender<ActorType>
 }
@@ -413,6 +421,20 @@ function assertOperation(operations: ReadonlySet<string>, operation: string): vo
   if (!operations.has(operation)) {
     throw new UnknownOperation(`unknown operation ${JSON.stringify(operation)}`)
   }
+}
+
+function unknownOperationCall<ActorType extends Actor>(
+  reference: ActorReferenceCore<ActorType>,
+  property: string,
+): () => never {
+  const message = `unknown operation ${JSON.stringify(property)} on ${reference.actorType}; available operations: ${sortedNames(reference.operations)}; available queries: ${sortedNames(reference.queries)}`
+  return () => {
+    throw new UnknownOperation(message)
+  }
+}
+
+function sortedNames(names: ReadonlySet<string>): string {
+  return [...names].sort().join(", ") || "none"
 }
 
 function operationArguments(argumentsValue: readonly unknown[]): JsonObject {
