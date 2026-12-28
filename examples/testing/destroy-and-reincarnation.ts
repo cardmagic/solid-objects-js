@@ -249,9 +249,13 @@ export async function proveDestroyAndReincarnation(): Promise<DestroyAndReincarn
     allowDestroy = false
     const deniedError = await rejection(() => denied.destroy())
     assert.ok(deniedError instanceof Unauthorized)
+    assert.ok(deniedError.message.startsWith("actor destruction is not authorized"))
+    assert.match(deniedError.message, /authorizeDestroy/)
+    assert.match(deniedError.message, /authorization denies by default/)
     assert.deepEqual(errorSummary(deniedError), {
       name: "Unauthorized",
-      message: "actor destruction is not authorized",
+      message:
+        "actor destruction is not authorized: authorizeDestroy returned false; authorization denies by default, so set authorizeDestroy in configure()",
     })
     allowDestroy = true
     const deniedAfter = await runtime.snapshotWithIncarnation(denied)
