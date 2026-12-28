@@ -130,6 +130,15 @@
   same withdraw sent after a deposit completes. Run the file with Node.js 24.4
   or newer to print the JSON summary; `proveOrderedJobs()` can also be
   imported by a test. No runtime change and no new public API.
+- Documentation only. New tested example: `examples/testing/oversell-prevention.ts`
+  shows that concurrent buys of one `Inventory` actor never oversell: five
+  single-unit buys against stock of three succeed three times and reject the
+  rest with `insufficient_stock`, a buy larger than stock rejects and leaves the
+  snapshot unchanged, restocking allows a fitting multi-quantity buy while an
+  oversized one rejects, and the same guarantee holds for async `send.buy`
+  messages. Run the file with Node.js 24.4 or newer to print the JSON summary;
+  `proveOversellPrevention()` can also be imported by a test. No runtime change
+  and no new public API.
 
 ## 1.3.0 - 2026-12-26
 
