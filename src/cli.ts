@@ -1,5 +1,5 @@
 import "./platform/node.js"
-import { existsSync } from "node:fs"
+import { statSync } from "node:fs"
 import { resolve } from "node:path"
 import { pathToFileURL } from "node:url"
 import { initializeAgentsFile } from "./init.js"
@@ -454,7 +454,7 @@ function parseArguments(argumentsValue: readonly string[]): ParsedArguments {
 
 async function loadRuntimeModule(path: string): Promise<SolidObjectsRuntime> {
   const resolvedPath = resolve(path)
-  if (!existsSync(resolvedPath)) {
+  if (!configurationFileExists(resolvedPath)) {
     throw new Error(
       `configuration file ${resolvedPath} does not exist; ` +
         `run solid-objects init or create solid-objects.config.js that exports a SolidObjectsRuntime as default or runtime, ` +
@@ -468,6 +468,16 @@ async function loadRuntimeModule(path: string): Promise<SolidObjectsRuntime> {
     throw new TypeError(`${path} must export a SolidObjectsRuntime as default or runtime`)
   }
   return runtime
+}
+
+function configurationFileExists(path: string): boolean {
+  try {
+    statSync(path)
+    return true
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return false
+    throw error
+  }
 }
 
 function stringOption(argumentsValue: ParsedArguments, name: string): string | undefined {

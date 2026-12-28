@@ -1,11 +1,11 @@
-import { mkdtemp, rm, writeFile } from "node:fs/promises"
+import { chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { afterEach, describe, expect, it } from "vitest"
+import { afterEach, describe, expect, it, vi } from "vitest"
 import { Actor } from "../src/actor.js"
 import { runCli } from "../src/cli.js"
 import { sqlite } from "../src/database/sqlite.js"
-import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
+import { configure, SolidObjectsRuntime } from "../src/runtime.js"
 
 class Counter extends Actor {
   static override readonly actorType = "Counter"
@@ -118,4 +118,57 @@ describe("first-run failure guidance", () => {
       await rm(directory, { recursive: true, force: true })
     }
   })
+
+  it("recovers from the missing configuration error by running the suggested init command", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "solid-objects-cli-config-"))
+    const originalCwd = process.cwd()
+    let loadedRuntime: SolidObjectsRuntime | undefined
+    try {
+      process.chdir(directory)
+      await expect(runCli(["doctor"], { write: () => {} })).rejects.toThrow(
+        /solid-objects\.config\.js does not exist; run solid-objects init/,
+      )
+
+      const output: string[] = []
+      expect(await runCli(["init"], { cwd: directory, write: (value) => output.push(value) })).toBe(
+        0,
+      )
+      expect(output.join("")).toContain("Created solid-objects.config.js")
+
+      const configuration = (await vi.importActual(
+        join(directory, "solid-objects.config.js"),
+      )) as Record<string, unknown>
+      expect(configuration.default ?? configuration.runtime).toBeInstanceOf(SolidObjectsRuntime)
+      loadedRuntime = (configuration.default ?? configuration.runtime) as SolidObjectsRuntime
+      await loadedRuntime.install()
+    } finally {
+      await loadedRuntime?.close()
+      process.chdir(originalCwd)
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  it.skipIf(process.getuid?.() === 0)(
+    "does not report an inaccessible configuration path as missing",
+    async () => {
+      const directory = await mkdtemp(join(tmpdir(), "solid-objects-cli-config-"))
+      const blocked = join(directory, "blocked")
+      try {
+        await mkdir(blocked)
+        await chmod(blocked, 0o000)
+        const configPath = join(blocked, "solid-objects.config.js")
+
+        const error = await runCli(["doctor", "--config", configPath], { write: () => {} }).catch(
+          (caught: unknown) => caught,
+        )
+
+        expect(error).toBeInstanceOf(Error)
+        expect((error as Error).message).not.toContain("does not exist")
+        expect((error as Error).message).toContain("EACCES")
+      } finally {
+        await chmod(blocked, 0o755)
+        await rm(directory, { recursive: true, force: true })
+      }
+    },
+  )
 })
