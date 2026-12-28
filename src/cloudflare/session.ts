@@ -62,8 +62,9 @@ export function createDurableObjectsSessionHost<Environment>(options: {
           sessionId: request.headers.get("X-Solid-Session-Id") ?? "",
           expiresAt: Number(request.headers.get("X-Solid-Session-Expiry")),
         })
-      } catch {
-        return new Response("Unauthorized", { status: 401 })
+      } catch (error) {
+        const message = error instanceof Unauthorized ? error.message : "Unauthorized"
+        return new Response(message, { status: 401 })
       }
     }
 
@@ -85,7 +86,9 @@ export function createDurableObjectsSessionHost<Environment>(options: {
         environment: this.env,
       })
       if (authorization === null || input.expiresAt <= Date.now())
-        throw new Unauthorized("session is not authorized")
+        throw new Unauthorized(
+          "session is not authorized: resolveAuthorizationContext returned null or the session expiry has passed",
+        )
       await this.#atomic(() => {
         if (this.#session()) throw new Unauthorized("session connection already exists")
         this.ctx.storage.kv.put("session", { ...input, closed: false })

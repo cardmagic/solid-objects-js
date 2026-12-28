@@ -95,7 +95,7 @@ export class ActorEngine {
     if (input.method === "administration") return this.administer(input)
     if (input.method === "destroy") {
       if (!(await this.settings.authorizeDestroy(input)))
-        throw new Unauthorized("actor destruction is not authorized")
+        throw unauthorizedDenial("destruction", "authorizeDestroy")
       this.bind(input)
       return this.store.atomic(() => this.destroy())
     }
@@ -122,12 +122,12 @@ export class ActorEngine {
           arguments: {},
         }))
       )
-        throw new Unauthorized("actor snapshot is not authorized")
+        throw unauthorizedDenial("snapshot", "authorizeQuery")
       this.bind(input)
       return this.snapshot(input)
     }
     if (!(await this.settings.authorizeSubscription(input)))
-      throw new Unauthorized("actor subscription is not authorized")
+      throw unauthorizedDenial("subscription", "authorizeSubscription")
     this.bind(input)
     const payloadNames = stringList(input.payload.payloads ?? [])
     const definition = this.definition(input.actorType)
@@ -192,7 +192,10 @@ export class ActorEngine {
 
   private definition(type: string): ValidatedActorDefinition {
     const definition = this.definitions.get(type)
-    if (!definition) throw new UnknownActorType(`unknown actor type ${type}`)
+    if (!definition)
+      throw new UnknownActorType(
+        `unknown actor type ${type}: this Durable Object host has not registered the actor class; add the actor class to the actors array passed to createDurableObjectsHost({ actors: [...] }) before using it`,
+      )
     return definition
   }
 
@@ -319,9 +322,10 @@ export class ActorEngine {
   ): Promise<void> {
     const query =
       this.definitions.get(input.actorType)?.queries.includes(message.operation) ?? false
+    const callback = query ? "authorizeQuery" : "authorizeMessage"
     const policy = query ? this.settings.authorizeQuery : this.settings.authorizeMessage
     if (!(await policy({ ...input, operation: message.operation, arguments: message.arguments })))
-      throw new Unauthorized("actor operation is not authorized")
+      throw unauthorizedDenial("operation", callback)
   }
 
   private async readMessage(input: HostRequest): Promise<JsonValue> {
@@ -1130,7 +1134,7 @@ export class ActorEngine {
         authorizationContext: input.authorizationContext,
       }))
     )
-      throw new Unauthorized("actor administration is not authorized")
+      throw unauthorizedDenial("administration", "authorizeAdministration")
     this.bind(input)
     if (action === "diagnostics") return this.diagnostics(input)
     if (action === "deadLetters")
@@ -1270,6 +1274,12 @@ export class ActorEngine {
       })
     } catch {}
   }
+}
+
+function unauthorizedDenial(kind: string, callback: string): Unauthorized {
+  return new Unauthorized(
+    `actor ${kind} is not authorized: ${callback} returned false; authorization denies by default, so set ${callback} in configure()`,
+  )
 }
 
 function errorName<ErrorValue>(error: ErrorValue): string {
