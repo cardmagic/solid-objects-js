@@ -230,6 +230,7 @@ export {
   UnknownReminder,
   UnsupportedDatabase,
 } from "./errors.js"
+export { UnknownInstance } from "./unknown-instance.js"
 export * from "./effect-recovery.js"
 
 export type { MetricSample, EventObserver } from "./telemetry.js"

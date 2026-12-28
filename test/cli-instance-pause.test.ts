@@ -3,7 +3,8 @@ import { Actor } from "../src/actor.js"
 import { runCli } from "../src/cli.js"
 import type { SolidObjectsConfiguration } from "../src/configuration.js"
 import { sqlite } from "../src/database/sqlite.js"
-import { Unauthorized } from "../src/errors.js"
+import { SolidObjectsError, Unauthorized } from "../src/errors.js"
+import { UnknownInstance } from "../src/index.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 
 class CliPauseActor extends Actor {
@@ -114,16 +115,19 @@ describe("solid-objects pause-instance and resume-instance", () => {
     expect(await auditRows()).toHaveLength(0)
   })
 
-  it("fails with the runtime error for an unknown instance", async () => {
+  it("fails with UnknownInstance for an unknown instance", async () => {
     runtime = configuredRuntime()
     await runtime.install()
 
-    await expect(cliRaw(["pause-instance", "MissingActor", "missing-1"])).rejects.toThrow(
-      "unknown instance MissingActor missing-1",
-    )
-    await expect(cliRaw(["resume-instance", "MissingActor", "missing-1"])).rejects.toThrow(
-      "unknown instance MissingActor missing-1",
-    )
+    for (const command of ["pause-instance", "resume-instance"]) {
+      const error = await rejectionOf(cliRaw([command, "MissingActor", "missing-1"]))
+      expect(error).toBeInstanceOf(UnknownInstance)
+      expect(error).toBeInstanceOf(SolidObjectsError)
+      expect(error).toMatchObject({
+        name: "UnknownInstance",
+        message: "unknown instance MissingActor missing-1",
+      })
+    }
     expect(await auditRows()).toHaveLength(0)
   })
 
@@ -164,6 +168,15 @@ async function cliRaw(argumentsValue: string[]): Promise<number> {
     write: () => {},
     closeRuntime: false,
   })
+}
+
+async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (error) {
+    return error
+  }
+  return undefined
 }
 
 async function cliJson<T>(argumentsValue: string[]): Promise<T> {

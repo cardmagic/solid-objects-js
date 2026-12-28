@@ -3,7 +3,8 @@ import { Actor } from "../src/actor.js"
 import type { SolidObjectsConfiguration } from "../src/configuration.js"
 import type { DatabaseConnection } from "../src/database/types.js"
 import { sqlite } from "../src/database/sqlite.js"
-import { Unauthorized } from "../src/errors.js"
+import { SolidObjectsError, Unauthorized } from "../src/errors.js"
+import { UnknownInstance } from "../src/index.js"
 import type { InstanceRow } from "../src/records.js"
 import { configure, type SolidObjectsRuntime } from "../src/runtime.js"
 
@@ -481,7 +482,7 @@ describe("instance pause and resume", () => {
     expect(await auditRows(runtime)).toHaveLength(0)
   })
 
-  it("writes no row for an unknown instance and does not consult administrationIdentity", async () => {
+  it("rejects an unknown instance with UnknownInstance and does not consult administrationIdentity", async () => {
     runtime = configuredRuntime({
       administrationIdentity: () => {
         throw new Error("administrationIdentity must not run")
@@ -489,20 +490,105 @@ describe("instance pause and resume", () => {
     })
     await runtime.install()
 
-    await expect(
-      runtime.administration.pause({
+    for (const action of ["pause", "resume"] as const) {
+      const error = await rejectionOf(
+        runtime.administration[action]({
+          actorType: "MissingActor",
+          actorId: "missing-1",
+          authorizationContext: "operator",
+        }),
+      )
+      expect(error).toBeInstanceOf(UnknownInstance)
+      expect(error).toBeInstanceOf(SolidObjectsError)
+      expect(error).toMatchObject({
+        name: "UnknownInstance",
+        message: "unknown instance MissingActor missing-1",
+      })
+    }
+    expect(await auditRows(runtime)).toHaveLength(0)
+  })
+
+  it("rejects a destroyed instance with UnknownInstance without recreating it", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await createInstance(runtime, "destroyed")
+    await PauseInstanceActor.ref("destroyed").destroy()
+    expect(await instanceFor(runtime, "destroyed")).toBeUndefined()
+
+    for (const action of ["pause", "resume"] as const) {
+      const error = await rejectionOf(
+        runtime.administration[action]({
+          actorType: PauseInstanceActor.actorType,
+          actorId: "destroyed",
+          authorizationContext: "operator",
+        }),
+      )
+      expect(error).toBeInstanceOf(UnknownInstance)
+      expect(error).toBeInstanceOf(SolidObjectsError)
+      expect(error).toMatchObject({
+        name: "UnknownInstance",
+        message: `unknown instance ${PauseInstanceActor.actorType} destroyed`,
+      })
+    }
+    expect(await instanceFor(runtime, "destroyed")).toBeUndefined()
+    expect(await auditRows(runtime)).toHaveLength(0)
+  })
+
+  it("throws UnknownInstance from repository.setInstancePaused for an unknown instance", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+
+    const error = await rejectionOf(
+      runtime.repository.setInstancePaused({
         actorType: "MissingActor",
         actorId: "missing-1",
-        authorizationContext: "operator",
+        paused: true,
       }),
-    ).rejects.toThrow("unknown instance MissingActor missing-1")
-    await expect(
-      runtime.administration.resume({
-        actorType: "MissingActor",
-        actorId: "missing-1",
-        authorizationContext: "operator",
+    )
+
+    expect(error).toBeInstanceOf(UnknownInstance)
+    expect(error).toBeInstanceOf(SolidObjectsError)
+    expect(error).toMatchObject({
+      name: "UnknownInstance",
+      message: "unknown instance MissingActor missing-1",
+    })
+  })
+
+  it("throws UnknownInstance when the instance disappears between the pause reads", async () => {
+    runtime = configuredRuntime()
+    await runtime.install()
+    await createInstance(runtime, "vanishing")
+    const repository = runtime.repository as unknown as {
+      findInstance(options: {
+        connection: DatabaseConnection
+        actorType: string
+        actorId: string
+      }): Promise<InstanceRow | undefined>
+    }
+    const original = repository.findInstance.bind(repository)
+    let reads = 0
+    const spy = vi.spyOn(repository, "findInstance").mockImplementation(async (options) => {
+      reads += 1
+      return reads === 1 ? await original(options) : undefined
+    })
+
+    const error = await rejectionOf(
+      runtime.repository.setInstancePaused({
+        actorType: PauseInstanceActor.actorType,
+        actorId: "vanishing",
+        paused: true,
       }),
-    ).rejects.toThrow("unknown instance MissingActor missing-1")
+    )
+
+    spy.mockRestore()
+    expect(error).toBeInstanceOf(UnknownInstance)
+    expect(error).toBeInstanceOf(SolidObjectsError)
+    expect(error).toMatchObject({
+      name: "UnknownInstance",
+      message: `unknown instance ${PauseInstanceActor.actorType} vanishing`,
+    })
+    expect(reads).toBe(2)
+    expect(Number((await instanceFor(runtime, "vanishing"))?.paused)).toBe(0)
     expect(await auditRows(runtime)).toHaveLength(0)
   })
 
@@ -580,6 +666,15 @@ async function auditRows(active: SolidObjectsRuntime): Promise<AuditRow[]> {
        ${active.repository.table("administration_events")} ORDER BY id`,
     ),
   )
+}
+
+async function rejectionOf(promise: Promise<unknown>): Promise<unknown> {
+  try {
+    await promise
+  } catch (error) {
+    return error
+  }
+  return undefined
 }
 
 function configuredRuntime(

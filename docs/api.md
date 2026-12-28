@@ -747,12 +747,12 @@ an integer from 1 to 1,000.
 `runtime.administration.pause({ actorType, actorId, authorizationContext })`
 and `.resume(...)` authorize with the action `pause` or `resume` on the resource
 `instances` and the resource ID `JSON.stringify([actorType, actorId])`, then
-find the instance by actor type and actor id. An unknown instance throws an
-`Error` naming both values. A pause that changes the instance sets `paused` to
-1 and a resume sets it to 0, bumping `updated_at_ms`. A call that finds the
-instance already in that state is a no-op: it returns `changed: false` and
-writes no audit row. Each
-change writes one `instance.pause` or `instance.resume` row to
+find the instance by actor type and actor id. An unknown instance throws
+`UnknownInstance` with a message naming both values. A pause that changes the
+instance sets `paused` to 1 and a resume sets it to 0, bumping `updated_at_ms`.
+A call that finds the instance already in that state is a no-op: it returns
+`changed: false` and writes no audit row. Each change writes one
+`instance.pause` or `instance.resume` row to
 `solid_objects_administration_events` in the same transaction, with the
 instance id as the subject and the identity from `administrationIdentity` as
 the actor. A refused caller throws `Unauthorized` before the instance lookup.
@@ -1002,7 +1002,7 @@ The root exports `SolidObjectsError` and its supported subclasses:
   `ScheduleWithoutOperation`, `StateMigrationError`, `ApplicationWriteForbidden`, `UnknownEffect`, and
   `UnknownCommitAction`;
 - operational failures: `LostActivation`, `DatabaseDeadlineExceeded`,
-  `UnknownDeadLetter`, `UnknownReminder`, `ReminderNotPaused`,
+  `UnknownDeadLetter`, `UnknownReminder`, `ReminderNotPaused`, `UnknownInstance`,
   `UnsupportedDatabase`, and `SingleOwnerConflict`.
 
 `NonRetryableError` is the application subclassing point. `SyncTimeoutDetails`
