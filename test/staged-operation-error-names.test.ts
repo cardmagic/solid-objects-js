@@ -125,9 +125,7 @@ describe("unknown operation names on staged operation maps", () => {
     })
 
     const actor = new Inventory("direct")
-    actor.prepare(new Set(["restock", "reserve"]), {
-      queries: new Set(["stock", "reserved", "available"]),
-    })
+    actor.prepare(new Set(["restock", "reserve"]))
     const schedule = actor.schedule({ at: FUTURE })
 
     expect(() => unknownMember(schedule, "ship")).toThrow(UnknownOperation)

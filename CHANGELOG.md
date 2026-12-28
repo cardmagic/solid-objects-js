@@ -105,13 +105,6 @@
   packaged skill (`node_modules/solid-objects/skills/solid-objects/SKILL.md`).
   The command does not load `solid-objects.config.js`, so it works before
   configuration exists.
-- Fix an unknown name on `this.sendTo(...)`, `this.schedule(...)`, and
-  `this.transmit()` reporting only `unknown operation "name"`. The
-  `UnknownOperation` message now names the actor type and lists the available
-  operations and queries, sorted, or `none` when a list is empty, matching
-  direct references and `reference.send`. For `sendTo`, a name that is a
-  declared query of the target actor now reports that queries cannot be sent
-  and points to `reference.name` instead of `sendTo(reference).name`.
 - Documentation only. New tested example: `examples/testing/effect-recovery.ts`
   shows how `requestEffectRecovery()` handles an effect left `processing` by a
   SIGKILLed effect worker: while the dead worker's heartbeat is fresh it

@@ -510,6 +510,21 @@ export abstract class Actor {
     }
   }
 
+  #queryNames(): ReadonlySet<string> {
+    const queries = new Set(Object.keys(this))
+    let prototype: object | null = Object.getPrototypeOf(this) as object | null
+    while (prototype && prototype !== Actor.prototype) {
+      for (const name of Object.getOwnPropertyNames(prototype)) {
+        if (name === "constructor") continue
+        const descriptor = Object.getOwnPropertyDescriptor(prototype, name)
+        if (descriptor && typeof descriptor.get === "function") queries.add(name)
+      }
+      prototype = Object.getPrototypeOf(prototype) as object | null
+    }
+    for (const name of actorBaseMemberNames) queries.delete(name)
+    return queries
+  }
+
   sendTo<TargetActor extends Actor>(
     reference: ActorReference<TargetActor>,
     options: OutboundMessageOptions = {},
@@ -539,13 +554,10 @@ export abstract class Actor {
   }
 
   /** @internal */
-  prepare(
-    operations: ReadonlySet<string>,
-    options: { readReminders?: ReminderReader | undefined; queries?: ReadonlySet<string> } = {},
-  ): void {
+  prepare(operations: ReadonlySet<string>, readReminders?: ReminderReader): void {
     this.#operations = operations
-    this.#queries = options.queries ?? new Set()
-    this.#readReminders = options.readReminders
+    this.#queries = this.#queryNames()
+    this.#readReminders = readReminders
   }
 
   /** @internal */
@@ -620,6 +632,8 @@ export abstract class Actor {
     })
   }
 }
+
+const actorBaseMemberNames = new Set(Object.getOwnPropertyNames(Actor.prototype))
 
 function isObservableBroadcast(value: object): value is ObservableBroadcast<JsonValue> {
   return observableBroadcastMode in value
