@@ -23,6 +23,7 @@ const COMMANDS = new Set([
   "doctor",
   "status",
   "inspect",
+  "snapshot",
   "cleanup",
   "pause-instance",
   "resume-instance",
@@ -125,6 +126,21 @@ export async function runCli(
         ...(limit === undefined ? {} : { limit: Number(limit) }),
       })
       writeJson(write, diagnostics)
+      return 0
+    }
+    if (command === "snapshot") {
+      assertOptions(parsed, { command })
+      const [actorType, actorId, ...extra] = parsed.positionals
+      if (!actorType || !actorId || extra.length > 0) {
+        throw new TypeError("snapshot requires exactly two arguments")
+      }
+      // snapshot reads only actorType and actorId from the reference.
+      writeJson(
+        write,
+        await runtime.snapshot({ actorType, actorId } as never, {
+          authorizationContext: administrationContext,
+        }),
+      )
       return 0
     }
     if (command === "cleanup") {
@@ -584,6 +600,7 @@ Commands:
   doctor [--skip-round-trip]
   status
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
+  snapshot ACTOR_TYPE ACTOR_ID
   cleanup
   pause-instance ACTOR_TYPE ACTOR_ID
   resume-instance ACTOR_TYPE ACTOR_ID
