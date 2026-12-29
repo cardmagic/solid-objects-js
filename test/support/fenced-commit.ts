@@ -35,6 +35,7 @@ export function controlledDatabaseClock(
       family: database.family,
       schemaIdentity: database.schemaIdentity,
       transactionActive: () => database.transactionActive?.() ?? false,
+      connectionActive: () => database.connectionActive?.() ?? false,
       ...(database.wakeUp ? { wakeUp: database.wakeUp.bind(database) } : {}),
       connection: (callback) =>
         database.connection((connection) => callback(clockedConnection(connection))),

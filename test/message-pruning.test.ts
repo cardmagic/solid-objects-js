@@ -239,6 +239,18 @@ describe("message pruning", () => {
     ).rejects.toThrow("dead_letters fixture row 1 has 6 values for 7 columns")
     expect(await remainingRowCount(database, "dead_letters")).toBe(0)
   })
+
+  it("forwards connectionActive through the pruning database double", async () => {
+    const database = new PruningDatabase(sqlite({ path: ":memory:" }))
+    try {
+      expect(database.connectionActive()).toBe(false)
+      const active = await database.connection(async () => database.connectionActive())
+      expect(active).toBe(true)
+      expect(database.connectionActive()).toBe(false)
+    } finally {
+      await database.close()
+    }
+  })
 })
 
 function expectEachPageToResumeAfterThePreviousPage(
@@ -593,6 +605,10 @@ class PruningDatabase implements Database {
 
   transactionActive(): boolean {
     return this.database.transactionActive?.() ?? false
+  }
+
+  connectionActive(): boolean {
+    return this.database.connectionActive?.() ?? false
   }
 
   close(): Promise<void> {

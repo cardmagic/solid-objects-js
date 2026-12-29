@@ -68,6 +68,10 @@ export class PausingClaimDatabase implements Database {
     return this.database.transactionActive?.() ?? false
   }
 
+  connectionActive(): boolean {
+    return this.database.connectionActive?.() ?? false
+  }
+
   close(): Promise<void> {
     return this.database.close()
   }
