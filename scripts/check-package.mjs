@@ -2,9 +2,11 @@ import fs from "node:fs"
 import path from "node:path"
 
 const moduleExtensions = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
+const controlFlowKeywords = new Set(["if", "while", "for", "with"])
 const regexPrefixKeywords = new Set([
   "await",
   "case",
+  "default",
   "delete",
   "do",
   "else",
@@ -61,7 +63,8 @@ function checkPackage() {
  * Find the JavaScript and declaration files under `directory` that import
  * `zod` or one of its subpaths. Only module specifiers count: comments,
  * ordinary strings, regex literals, and member calls such as
- * `loader.import("zod")` are ignored.
+ * `loader.import("zod")` are ignored. Type-only `import("zod")` references in
+ * declarations count as imports.
  */
 export function findZodImports(directory) {
   if (!fs.existsSync(directory)) return []
@@ -113,6 +116,7 @@ function tokensIn(source) {
 function scanSource(source, start, tokens, stopAtClosingBrace) {
   let index = start
   let braceDepth = 0
+  const parenContexts = []
   while (index < source.length) {
     const character = source[index]
     if (stopAtClosingBrace && character === "}" && braceDepth === 0) {
@@ -161,9 +165,22 @@ function scanSource(source, start, tokens, stopAtClosingBrace) {
       index = end
       continue
     }
+    if (/[0-9]/.test(character)) {
+      let end = index + 1
+      while (end < source.length && /[\w.$]/.test(source[end])) end += 1
+      tokens.push({ kind: "number", value: source.slice(index, end) })
+      index = end
+      continue
+    }
     if (character === "{") braceDepth += 1
     if (character === "}") braceDepth -= 1
-    tokens.push({ kind: "punctuation", value: character })
+    if (character === "(") parenContexts.push(tokens[tokens.length - 1]?.value)
+    if (character === ")") {
+      const closes = parenContexts.pop()
+      tokens.push({ kind: "punctuation", value: character, closes })
+    } else {
+      tokens.push({ kind: "punctuation", value: character })
+    }
     index += 1
   }
   return index
@@ -173,7 +190,9 @@ function regexCanStartAfter(previous, beforePrevious) {
   if (previous === undefined) return true
   if (previous.kind === "identifier") return regexPrefixKeywords.has(previous.value)
   if (previous.kind !== "punctuation") return false
-  if (previous.value === ")" || previous.value === "]") return false
+  if (previous.value === "]") return false
+  if (previous.value === ")") return controlFlowKeywords.has(previous.closes)
+  if (previous.value === "}") return false
   if (
     (previous.value === "+" || previous.value === "-") &&
     beforePrevious?.value === previous.value
@@ -212,6 +231,7 @@ function scanQuotedString(source, index, quote) {
   let value = ""
   let cursor = index + 1
   while (cursor < source.length && source[cursor] !== quote) {
+    if (source[cursor] === "\n" || source[cursor] === "\r") break
     if (source[cursor] === "\\") {
       const escaped = source[cursor + 1]
       if (escaped !== undefined) value += escaped

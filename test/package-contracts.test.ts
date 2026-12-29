@@ -35,6 +35,9 @@ describe("package contract check", () => {
           'export const pattern = /from "zod"/',
           "const loader = { import: () => Promise.resolve({}) }",
           'export const loaded = loader.import("zod")',
+          'export const optional = loader?.import("zod")',
+          "const api = { require: () => ({}) }",
+          'export const required = api.require("zod")',
           "// The zod activation fence contract is not shipped.",
           "export { zodLabel, label }",
         ].join("\n"),
@@ -156,6 +159,72 @@ describe("package contract check", () => {
 
     expect(result.status).not.toBe(0)
     expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("detects an import after same-line division", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": 'const ratio = 1 / 2 + (await import("zod")).x\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("detects a static import following a statement with division", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": 'const ratio = 1 / 2; import "zod"\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("detects a static import following an object literal division", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": 'const value = {} / 2; import "zod"\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("detects an import after a regex literal in control flow", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": 'if (cond) /"/.test(value)\nimport "zod"\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("detects an import after a default-exported regex literal", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": 'export default /"/\nimport "zod"\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("fails when a declaration file references a zod type without a value import", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.d.ts": 'export declare const value: import("zod").ZodType\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.d.ts imports zod")
   })
 })
 
