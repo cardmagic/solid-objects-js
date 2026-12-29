@@ -134,11 +134,19 @@ forcefully terminated. An actor operation that has started may therefore
 finish after the caller's timeout; durable leases and fenced commits remain the
 correctness boundary.
 
-Committed calls and `message.wait()` fail with `SyncInsideTransaction` when
-invoked inside `database.transaction(...)` on the configured Solid Objects
-adapter. The check happens before enqueue for direct calls. This prevents the
-caller from waiting on a pool connection or SQLite access slot that its own
-ambient transaction still holds.
+Committed calls, `message.wait()`, and async `reference.send(...)` and
+`reference.send.with(...)` fail with `SyncInsideTransaction` when invoked
+inside `database.transaction(...)` or `database.connection(...)` on the SQLite,
+sqlite-wasm, shared sqlite-wasm, PostgreSQL, and MySQL adapters. The check
+happens before enqueue, so direct calls and sends store no message. This
+prevents the caller from waiting on a pool connection or SQLite access slot
+that its own ambient transaction or connection callback still holds. In
+browser hosts the transaction-callback guard does not apply, because the
+adapter yields before entering the callback. Inside a `database.connection()`
+callback the turn-scoped context is restored as soon as the callback returns a
+promise: `message.wait()` rejects only before the callback's first `await`,
+while direct calls and async sends reach their check after an `await` and get
+no guard (see [Browser async context](api.md#browser-async-context)).
 
 Authorized operators can inspect terminal actor failures with
 `runtime.deadLetters.all()` and retry one with `runtime.deadLetters.retry()`.
