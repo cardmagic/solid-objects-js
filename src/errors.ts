@@ -70,9 +70,9 @@ export class SyncInsideTransaction extends SolidObjectsError {
     },
   ) {
     super(
-      `cannot synchronously invoke ` +
+      `cannot invoke ` +
         `${details.actorType}(${JSON.stringify(details.actorId)}).${details.operation} ` +
-        `inside a Solid Objects database transaction`,
+        `inside a Solid Objects database transaction or connection callback`,
     )
   }
 }
