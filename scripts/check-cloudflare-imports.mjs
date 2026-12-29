@@ -5,7 +5,7 @@ import {
   isImportDeclaration,
   isStringLiteral,
   SyntaxKind,
-} from "typescript/unstable/ast"
+} from "typescript/ast"
 import { withTypeScriptSources } from "./typescript-source.mjs"
 
 const visited = new Set()

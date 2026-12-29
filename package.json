@@ -154,7 +154,7 @@
     "prettier": "^3.9.6",
     "redis": "^6.2.1",
     "signal-polyfill": "^0.2.2",
-    "typescript": "^7.0.2",
+    "typescript": "~7.1.2",
     "vite": "^8.3.4",
     "vitest": "^4.1.11",
     "wrangler": "^4.129.0",
