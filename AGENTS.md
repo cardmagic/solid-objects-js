@@ -24,7 +24,7 @@ wrote the commit:
 Versions follow semantic versioning: a breaking change is a major, a new
 feature is a minor, and a fix alone is a patch.
 
-A release is a pull request that only bumps `package.json` and `src/version.ts` and moves the
+A release is a pull request that only bumps `package.json`, `src/version.ts`, and `.claude-plugin/plugin.json` and moves the
 `## Unreleased` bullets in `CHANGELOG.md` into a new `## X.Y.Z - YYYY-MM-DD`
 heading, leaving `## Unreleased` empty. Do not push a release commit directly
 to the default branch.
@@ -40,7 +40,7 @@ is the approval to push only tag `vX.Y.Z` on the merge commit:
     git tag -a vX.Y.Z -m "Version X.Y.Z" <merge-commit-sha>
     git push origin vX.Y.Z
 
-CI must verify that the tag matches `package.json` and `src/version.ts`, then publish (npm trusted publishing)
+CI must verify that the tag matches `package.json`, `src/version.ts`, and `.claude-plugin/plugin.json`, then publish (npm trusted publishing)
 and open the GitHub release from that changelog section. Never publish from a
 workstation. Tagging and publishing still happen only after the maintainer
 merges the release PR.
@@ -97,3 +97,9 @@ Keep each file area to one writer, and close work only with evidence.
   location, in a normal pull request. On a repository that does not use Greptile,
   reviewers see only the contract, the diff, and the test output, never the
   writer's chat.
+
+## Verification
+
+Before opening or updating a pull request, include the exact verification commands and their observed results in the pull request description.
+
+Contract and property changes follow [ADR 0001: Contract-first verification](docs/adr/0001-contract-first-verification.md).
