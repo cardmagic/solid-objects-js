@@ -149,6 +149,13 @@
   transaction and a connection callback, for example
   `cannot invoke Counter("counter").increment inside a Solid Objects database transaction or connection callback`.
   The error name and `details` are unchanged.
+- The `solid-objects` package no longer ships `dist/contracts/`, the
+  development-only activation fence contract module whose JavaScript imports the
+  development dependency `zod`. `pnpm run pack:check` and `pnpm run test:package`
+  now fail when `dist/contracts` is present or when an emitted JavaScript or
+  declaration file imports `zod` or a `zod/...` subpath, including dynamic
+  imports and re-exports. The contract module and its property tests remain in
+  the repository, and the public API is unchanged.
 - Documentation only. New tested example: `examples/testing/effect-recovery.ts`
   shows how `requestEffectRecovery()` handles an effect left `processing` by a
   SIGKILLed effect worker: while the dead worker's heartbeat is fresh it

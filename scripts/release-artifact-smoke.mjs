@@ -1,8 +1,9 @@
 import assert from "node:assert/strict"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
-import { join, resolve } from "node:path"
+import { join, relative, resolve } from "node:path"
 import { spawn } from "node:child_process"
+import { findZodImports } from "./check-package.mjs"
 
 const repositoryRoot = resolve(import.meta.dirname, "..")
 const packageDefinition = JSON.parse(await readFile(join(repositoryRoot, "package.json"), "utf8"))
@@ -53,6 +54,13 @@ try {
     [...packagedPaths].some((path) => path.startsWith("test/")),
     false,
   )
+  assert.equal(
+    [...packagedPaths].some(
+      (path) => path === "dist/contracts" || path.startsWith("dist/contracts/"),
+    ),
+    false,
+    "package must not ship dist/contracts",
+  )
 
   const tarballPath = join(artifactDirectory, packed.filename)
   await run("npm", ["init", "--yes"], { cwd: projectDirectory })
@@ -86,6 +94,19 @@ try {
     await readFile(join(projectDirectory, "node_modules/solid-objects/package.json"), "utf8"),
   )
   assert.equal(installedPackage.version, packageDefinition.version)
+
+  const installedDist = join(projectDirectory, "node_modules/solid-objects/dist")
+  const shippedZodImports = findZodImports(installedDist)
+  assert.equal(
+    shippedZodImports.length,
+    0,
+    `packed package ships zod imports: ${shippedZodImports
+      .map(
+        ({ filePath, specifiers }) =>
+          `${relative(installedDist, filePath)} imports ${specifiers.join(", ")}`,
+      )
+      .join("; ")}`,
+  )
 
   const consumerPath = join(projectDirectory, "effect-payload-consumer.mts")
   await writeFile(
