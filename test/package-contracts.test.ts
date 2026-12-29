@@ -28,9 +28,13 @@ describe("package contract check", () => {
           'import { zodLabel } from "./zod-label.js"',
           'import { label } from "zodx"',
           '// import { z } from "zod" appears only in a comment',
+          '/* import { z } from "zod" appears only in a block comment */',
           'export const note = "zod is a development dependency"',
           "export const example = \"import { z } from 'zod'\"",
           'export const template = `import("zod")`',
+          'export const pattern = /from "zod"/',
+          "const loader = { import: () => Promise.resolve({}) }",
+          'export const loaded = loader.import("zod")',
           "// The zod activation fence contract is not shipped.",
           "export { zodLabel, label }",
         ].join("\n"),
@@ -108,6 +112,50 @@ describe("package contract check", () => {
 
     expect(result.status).not.toBe(0)
     expect(result.stderr).toContain("dist/index.cjs imports zod")
+  })
+
+  it("fails when emitted JavaScript imports zod for side effects", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": 'import "zod"\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("fails when a template literal interpolation imports zod", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": 'export const value = `${await import("zod")}`\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("fails when emitted JavaScript dynamically imports zod through a template literal", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": "export const value = import(`zod`)\n",
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
+  })
+
+  it("still detects an import after a regex literal containing a quote", () => {
+    const result = runCheck(
+      packageFixture({
+        "dist/index.js": 'const pattern = /"/\nimport { z } from "zod"\nexport { pattern, z }\n',
+      }),
+    )
+
+    expect(result.status).not.toBe(0)
+    expect(result.stderr).toContain("dist/index.js imports zod")
   })
 })
 

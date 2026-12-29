@@ -2,6 +2,22 @@ import fs from "node:fs"
 import path from "node:path"
 
 const moduleExtensions = [".js", ".mjs", ".cjs", ".ts", ".mts", ".cts"]
+const regexPrefixKeywords = new Set([
+  "await",
+  "case",
+  "delete",
+  "do",
+  "else",
+  "in",
+  "instanceof",
+  "new",
+  "of",
+  "return",
+  "throw",
+  "typeof",
+  "void",
+  "yield",
+])
 
 if (import.meta.main) {
   checkPackage()
@@ -43,8 +59,9 @@ function checkPackage() {
 
 /**
  * Find the JavaScript and declaration files under `directory` that import
- * `zod` or one of its subpaths. Only module specifiers count: comments and
- * ordinary strings that mention zod are ignored.
+ * `zod` or one of its subpaths. Only module specifiers count: comments,
+ * ordinary strings, regex literals, and member calls such as
+ * `loader.import("zod")` are ignored.
  */
 export function findZodImports(directory) {
   if (!fs.existsSync(directory)) return []
@@ -77,7 +94,8 @@ function zodModuleSpecifiers(source) {
     const isImportCall =
       previous?.value === "(" &&
       beforePrevious?.kind === "identifier" &&
-      (beforePrevious.value === "import" || beforePrevious.value === "require")
+      (beforePrevious.value === "import" || beforePrevious.value === "require") &&
+      tokens[index - 3]?.value !== "."
     if (!isStaticImport && !isImportCall) continue
     if (token.value === "zod" || token.value.startsWith("zod/")) {
       specifiers.push(token.value)
@@ -88,11 +106,25 @@ function zodModuleSpecifiers(source) {
 
 function tokensIn(source) {
   const tokens = []
-  let index = 0
+  scanSource(source, 0, tokens, false)
+  return tokens
+}
+
+function scanSource(source, start, tokens, stopAtClosingBrace) {
+  let index = start
+  let braceDepth = 0
   while (index < source.length) {
     const character = source[index]
+    if (stopAtClosingBrace && character === "}" && braceDepth === 0) {
+      return index + 1
+    }
     if (/\s/.test(character)) {
       index += 1
+      continue
+    }
+    if (index === 0 && character === "#" && source[index + 1] === "!") {
+      const end = source.indexOf("\n", index)
+      index = end === -1 ? source.length : end + 1
       continue
     }
     if (character === "/" && source[index + 1] === "/") {
@@ -105,22 +137,21 @@ function tokensIn(source) {
       index = end === -1 ? source.length : end + 2
       continue
     }
-    if (character === '"' || character === "'" || character === "`") {
-      const quote = character
-      let value = ""
-      index += 1
-      while (index < source.length && source[index] !== quote) {
-        if (source[index] === "\\") {
-          const escaped = source[index + 1]
-          if (escaped !== undefined) value += escaped
-          index += 2
-          continue
-        }
-        value += source[index]
-        index += 1
-      }
-      index += 1
+    if (
+      character === "/" &&
+      regexCanStartAfter(tokens[tokens.length - 1], tokens[tokens.length - 2])
+    ) {
+      index = scanRegex(source, index, tokens)
+      continue
+    }
+    if (character === '"' || character === "'") {
+      const { value, nextIndex } = scanQuotedString(source, index, character)
       tokens.push({ kind: "string", value })
+      index = nextIndex
+      continue
+    }
+    if (character === "`") {
+      index = scanTemplate(source, index, tokens)
       continue
     }
     if (/[A-Za-z_$]/.test(character)) {
@@ -130,8 +161,92 @@ function tokensIn(source) {
       index = end
       continue
     }
+    if (character === "{") braceDepth += 1
+    if (character === "}") braceDepth -= 1
     tokens.push({ kind: "punctuation", value: character })
     index += 1
   }
-  return tokens
+  return index
+}
+
+function regexCanStartAfter(previous, beforePrevious) {
+  if (previous === undefined) return true
+  if (previous.kind === "identifier") return regexPrefixKeywords.has(previous.value)
+  if (previous.kind !== "punctuation") return false
+  if (previous.value === ")" || previous.value === "]") return false
+  if (
+    (previous.value === "+" || previous.value === "-") &&
+    beforePrevious?.value === previous.value
+  ) {
+    return false
+  }
+  return true
+}
+
+function scanRegex(source, index, tokens) {
+  let cursor = index + 1
+  let inCharacterClass = false
+  while (cursor < source.length) {
+    const character = source[cursor]
+    if (character === "\\") {
+      cursor += 2
+      continue
+    }
+    if (character === "\n" || character === "\r") break
+    if (character === "[") {
+      inCharacterClass = true
+    } else if (character === "]") {
+      inCharacterClass = false
+    } else if (character === "/" && !inCharacterClass) {
+      cursor += 1
+      while (cursor < source.length && /[a-z]/i.test(source[cursor])) cursor += 1
+      break
+    }
+    cursor += 1
+  }
+  tokens.push({ kind: "regex", value: "" })
+  return cursor
+}
+
+function scanQuotedString(source, index, quote) {
+  let value = ""
+  let cursor = index + 1
+  while (cursor < source.length && source[cursor] !== quote) {
+    if (source[cursor] === "\\") {
+      const escaped = source[cursor + 1]
+      if (escaped !== undefined) value += escaped
+      cursor += 2
+      continue
+    }
+    value += source[cursor]
+    cursor += 1
+  }
+  return { value, nextIndex: cursor + 1 }
+}
+
+function scanTemplate(source, index, tokens) {
+  let cursor = index + 1
+  let chunk = ""
+  let hasInterpolation = false
+  while (cursor < source.length) {
+    const character = source[cursor]
+    if (character === "\\") {
+      const escaped = source[cursor + 1]
+      if (escaped !== undefined && !hasInterpolation) chunk += escaped
+      cursor += 2
+      continue
+    }
+    if (character === "`") {
+      if (!hasInterpolation) tokens.push({ kind: "string", value: chunk })
+      return cursor + 1
+    }
+    if (character === "$" && source[cursor + 1] === "{") {
+      hasInterpolation = true
+      cursor = scanSource(source, cursor + 2, tokens, true)
+      continue
+    }
+    if (!hasInterpolation) chunk += character
+    cursor += 1
+  }
+  return cursor
 }

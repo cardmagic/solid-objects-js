@@ -1,4 +1,5 @@
 import assert from "node:assert/strict"
+import { existsSync } from "node:fs"
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join, relative, resolve } from "node:path"
@@ -96,6 +97,7 @@ try {
   assert.equal(installedPackage.version, packageDefinition.version)
 
   const installedDist = join(projectDirectory, "node_modules/solid-objects/dist")
+  assert.equal(existsSync(installedDist), true, "installed package is missing dist")
   const shippedZodImports = findZodImports(installedDist)
   assert.equal(
     shippedZodImports.length,
