@@ -1,11 +1,11 @@
 import path from "node:path"
-import { API } from "typescript/unstable/sync"
+import { API } from "typescript/sync"
 
 const defaultProjects = ["tsconfig.json", "tsconfig.cloudflare.json"]
 
 /**
- * TypeScript 7's root export is version-only. Until the stable 7.1 API lands,
- * programmatic access goes through typescript/unstable/*.
+ * TypeScript 7's root export is version-only; programmatic access goes
+ * through the stable typescript/sync and typescript/ast exports.
  *
  * Run `callback` with source files loaded from the given tsconfig projects,
  * then dispose the compiler session.
@@ -15,7 +15,7 @@ export function withTypeScriptSources(callback, options = {}) {
   const api = new API({ cwd })
   let snapshot
   try {
-    snapshot = api.updateSnapshot({
+    snapshot = api.createSnapshot({
       openProjects: (options.projects ?? defaultProjects).map((file) => path.resolve(cwd, file)),
     })
     const sources = new Map()

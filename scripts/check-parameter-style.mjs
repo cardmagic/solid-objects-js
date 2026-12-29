@@ -1,7 +1,7 @@
 import fs from "node:fs"
 import path from "node:path"
 import process from "node:process"
-import { isConstructorDeclaration, isSignatureDeclaration } from "typescript/unstable/ast"
+import { isConstructorDeclaration, isSignatureDeclaration } from "typescript/ast"
 import { withTypeScriptSources } from "./typescript-source.mjs"
 
 const sourceDirectory = path.resolve("src")
