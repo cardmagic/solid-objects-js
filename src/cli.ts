@@ -21,6 +21,7 @@ const COMMANDS = new Set([
   "quickstart",
   "init",
   "start",
+  "dashboard",
   "doctor",
   "status",
   "inspect",
@@ -44,6 +45,8 @@ const COMMANDS = new Set([
 ])
 
 const administrationContext = Object.freeze({ source: "cli" })
+
+const DEFAULT_DASHBOARD_PORT = 4777
 
 export async function runCli(
   argumentsValue: readonly string[],
@@ -100,6 +103,21 @@ export async function runCli(
       assertOptions(parsed, { command })
       assertNoPositionals(parsed, command)
       await runtime.run(options.signal ?? new AbortController().signal)
+      return 0
+    }
+    if (command === "dashboard") {
+      assertOptions(parsed, { command, options: ["port"] })
+      assertNoPositionals(parsed, command)
+      const portValue = stringOption(parsed, "port")
+      const port = portValue === undefined ? DEFAULT_DASHBOARD_PORT : dashboardPort(portValue)
+      const { serveDashboard } = await import("./cli-dashboard.js")
+      await serveDashboard({
+        runtime,
+        port,
+        authorizationContext: administrationContext,
+        signal: options.signal ?? new AbortController().signal,
+        write,
+      })
       return 0
     }
     if (command === "doctor") {
@@ -630,6 +648,15 @@ function retentionTarget(value: string): RetentionTarget {
   throw new TypeError(`unknown retention target ${JSON.stringify(value)}`)
 }
 
+function dashboardPort(value: string): number {
+  if (!/^\d+$/.test(value)) throw new TypeError("--port must be an integer from 0 to 65535")
+  const port = Number(value)
+  if (!Number.isSafeInteger(port) || port > 65535) {
+    throw new TypeError("--port must be an integer from 0 to 65535")
+  }
+  return port
+}
+
 function reconciliationView(
   value: string | undefined,
 ): "active" | "paused" | "quiet" | "orphaned" | "outcomes" | "instances" {
@@ -695,6 +722,7 @@ Commands:
   quickstart [--json] [--yes]
   init
   start
+  dashboard [--port N]
   doctor [--skip-round-trip]
   status
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
