@@ -20,7 +20,18 @@ do not parse error messages.
 | `MessagePruned`         | `reference.findBy({ idempotencyKey })` found a key that the actor remembers from a finished turn, but retention removed its message. | The stored result is gone. `findBy` returns `undefined`, not this error, for a key that no caller ever sent. A send with the same key applies the operation again. Read [the idempotency window](guides/inbox-redispatch.md#the-idempotency-window). |
 | `MailboxFull`           | One actor reached `maxMailboxLength`.                                                                                                | Apply admission control or wait for existing work; do not blindly increase the cap.                                                                                                                                                                  |
 | `PayloadTooLarge`       | Arguments, state, result, snapshot getter, effect result, or personalized payload exceeded its configured limit.                     | Reduce the JSON value or deliberately raise the corresponding limit.                                                                                                                                                                                 |
-| `SyncInsideTransaction` | A committed call or message wait would self-deadlock inside this adapter's transaction.                                              | Finish the transaction first or stage actor-owned work through a commit action.                                                                                                                                                                      |
+| `SyncInsideTransaction` | A committed call, message wait, or async send was invoked inside this adapter's transaction or connection callback.                  | Finish the transaction or connection callback first or stage actor-owned work through a commit action.                                                                                                                                               |
+
+`SyncInsideTransaction` rejects async `reference.send(...)` and
+`reference.send.with(...)` awaited inside a `database.transaction(...)` or
+`database.connection(...)` callback on the SQLite, sqlite-wasm, shared
+sqlite-wasm, PostgreSQL, and MySQL adapters before the send stores a message.
+In browser hosts the transaction-callback guard does not apply, because the
+adapter yields before entering the callback. Inside a `database.connection()`
+callback the turn-scoped context is restored as soon as the callback returns a
+promise: `message.wait()` rejects only before the callback's first `await`,
+while direct calls and async sends reach their check after an `await` and get
+no guard (see [Browser async context](api.md#browser-async-context)).
 
 `this.reject()` accepts any code that matches `[A-Za-z_][A-Za-z0-9_]*`.
 camelCase is valid. An invalid code throws the non-retryable
