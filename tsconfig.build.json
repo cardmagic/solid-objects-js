@@ -9,5 +9,5 @@
     "stripInternal": true
   },
   "include": ["src/**/*.ts"],
-  "exclude": ["test", "src/cloudflare"]
+  "exclude": ["test", "src/cloudflare", "src/contracts"]
 }
