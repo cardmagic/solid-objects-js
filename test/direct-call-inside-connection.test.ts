@@ -52,6 +52,8 @@ describe("direct synchronous call inside a database connection callback", () => 
 
     expect(error).toBeInstanceOf(SyncInsideTransaction)
     expect(error).toMatchObject({
+      message:
+        'cannot invoke Counter("direct-connection-call").inc inside a Solid Objects database transaction or connection callback',
       details: {
         actorType: Counter.actorType,
         actorId: "direct-connection-call",

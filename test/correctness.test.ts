@@ -532,6 +532,8 @@ describe("durable invocation correctness", () => {
 
     expect(error).toBeInstanceOf(SyncInsideTransaction)
     expect(error).toMatchObject({
+      message:
+        'cannot invoke ReliableCounter("ambient-transaction").increment inside a Solid Objects database transaction or connection callback',
       details: {
         actorType: ReliableCounter.actorType,
         actorId: "ambient-transaction",

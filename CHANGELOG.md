@@ -144,6 +144,11 @@
   example `cannot send query "count" on Counter; queries are read directly, so use runtime.invoke() or reference.count; available operations: add, reset`.
   Calling `runtime.invoke()` on a declared query still reads it, and valid
   operations work unchanged.
+- `SyncInsideTransaction` messages now read `cannot invoke` instead of
+  `cannot synchronously invoke` and name both a Solid Objects database
+  transaction and a connection callback, for example
+  `cannot invoke Counter("counter").increment inside a Solid Objects database transaction or connection callback`.
+  The error name and `details` are unchanged.
 - Documentation only. New tested example: `examples/testing/effect-recovery.ts`
   shows how `requestEffectRecovery()` handles an effect left `processing` by a
   SIGKILLed effect worker: while the dead worker's heartbeat is fresh it
