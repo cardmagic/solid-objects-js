@@ -97,6 +97,13 @@
   reads above: the guard does not apply inside a `database.transaction()`
   callback and applies inside a `database.connection()` callback only before
   the first `await`.
+- New `solid-objects send` and `solid-objects invoke` CLI commands. `send`
+  accepts ACTOR_TYPE ACTOR_ID OPERATION plus optional `--args JSON_OBJECT` and
+  `--idempotency-key KEY`, enqueues the operation without running it, and
+  prints its message id and status. `invoke` takes the same arguments, runs an
+  operation or reads a declared query, and prints its result (`null` when it
+  returns no value). Both default `--args` to `{}` and authorize with the CLI
+  context `{ source: "cli" }` like `snapshot`.
 - New `solid-objects init` command adds a `## Solid Objects` pointer section
   to `AGENTS.md` in the current directory. It creates the file when it is
   missing, appends the section to existing content without changing that
