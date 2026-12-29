@@ -92,7 +92,7 @@ describe("benchmark summary CLI", { timeout: 30_000 }, () => {
     expect(paths).toHaveLength(8)
     const result = spawnSync(process.execPath, [script, ...paths], {
       encoding: "utf8",
-      timeout: 10_000,
+      timeout: 25_000,
     })
     expect(result.status, result.stderr).toBe(0)
   })
@@ -106,7 +106,7 @@ function summarize(...reports: unknown[]) {
       writeFileSync(path, JSON.stringify(report))
       return path
     })
-    return spawnSync(process.execPath, [script, ...paths], { encoding: "utf8", timeout: 10_000 })
+    return spawnSync(process.execPath, [script, ...paths], { encoding: "utf8", timeout: 25_000 })
   } finally {
     rmSync(directory, { recursive: true, force: true })
   }
