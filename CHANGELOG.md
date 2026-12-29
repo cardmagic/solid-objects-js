@@ -150,9 +150,10 @@
   shows an order saga across three actors that communicate only through
   `this.sendTo()`: a paid order reserves stock and becomes `confirmed`, a
   declined payment sends a compensating release that restores stock and ends the
-  order `cancelled`, an order with no stock left becomes `unavailable` without
-  contacting payment, and a repeated release for an already released order does
-  not restore stock twice. Run the file with Node.js 24.4 or newer to print the
+  order `cancelled`, cancelling a confirmed order refunds its payment and then
+  releases its unit, an order with no stock left becomes `unavailable` without
+  contacting payment, and repeated refunds, releases, or charges for a finished
+  order change nothing. Run the file with Node.js 24.4 or newer to print the
   JSON summary; `proveOrderSagaCompensation()` can also be imported by a test.
   No runtime change and no new public API.
 

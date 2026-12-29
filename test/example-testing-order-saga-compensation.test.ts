@@ -39,17 +39,17 @@ const expectedSummary = {
   duplicateRelease: {
     orderAfterFirstRelease: {
       status: "cancelled",
-      events: ["stock reserved", "payment accepted", "stock released"],
+      events: ["stock reserved", "payment accepted", "payment refunded", "stock released"],
     },
     orderAfterRepeatedRelease: {
       status: "cancelled",
-      events: ["stock reserved", "payment accepted", "stock released"],
+      events: ["stock reserved", "payment accepted", "payment refunded", "stock released"],
     },
     warehouseAfterFirstRelease: { stock: 1, reserved: ["second"] },
     warehouseAfterRepeatedRelease: { stock: 1, reserved: ["second"] },
     stockRestoredOnce: true,
   },
-  payments: { charged: ["ok", "second"] },
+  payments: { charged: ["second"], refunded: ["ok"], declined: ["bulk", "declined"] },
   temporaryStateRemoved: true,
 }
 

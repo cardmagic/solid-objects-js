@@ -23,6 +23,7 @@ export class Order extends Actor {
   place({ quantity, paymentOutcome }: { quantity: number; paymentOutcome: PaymentOutcome }): void {
     if (this.status !== "pending") return
     if (!Number.isInteger(quantity) || quantity < 1) return
+    if (paymentOutcome !== "accepted" && paymentOutcome !== "declined") return
     this.quantity = quantity
     this.paymentOutcome = paymentOutcome
     this.status = "reserving"
@@ -63,6 +64,13 @@ export class Order extends Actor {
 
   cancel(): void {
     if (this.status !== "confirmed") return
+    this.status = "refunding"
+    this.sendTo(Payments.ref(PAYMENTS_ID)).refund({ orderId: this.actorId })
+  }
+
+  paymentRefunded(): void {
+    if (this.status !== "refunding") return
+    this.events = [...this.events, "payment refunded"]
     this.status = "releasing"
     this.sendTo(Warehouse.ref(WAREHOUSE_ID)).release({ orderId: this.actorId })
   }
@@ -116,15 +124,32 @@ export class Payments extends Actor {
   static override readonly actorType = "Payments"
 
   charged: string[] = []
+  refunded: string[] = []
+  declined: string[] = []
 
   charge({ orderId, paymentOutcome }: { orderId: string; paymentOutcome: PaymentOutcome }): void {
+    if (paymentOutcome !== "accepted" && paymentOutcome !== "declined") return
+    if (
+      this.charged.includes(orderId) ||
+      this.refunded.includes(orderId) ||
+      this.declined.includes(orderId)
+    ) {
+      return
+    }
     if (paymentOutcome === "declined") {
+      this.declined = [...this.declined, orderId]
       this.sendTo(Order.ref(orderId)).paymentDeclined()
       return
     }
-    if (this.charged.includes(orderId)) return
     this.charged = [...this.charged, orderId]
     this.sendTo(Order.ref(orderId)).paymentAccepted()
+  }
+
+  refund({ orderId }: { orderId: string }): void {
+    if (this.refunded.includes(orderId) || !this.charged.includes(orderId)) return
+    this.charged = this.charged.filter((chargedOrderId) => chargedOrderId !== orderId)
+    this.refunded = [...this.refunded, orderId]
+    this.sendTo(Order.ref(orderId)).paymentRefunded()
   }
 }
 
@@ -156,7 +181,7 @@ export interface OrderSagaCompensationSummary {
     warehouseAfterRepeatedRelease: WarehouseView
     stockRestoredOnce: boolean
   }
-  payments: { charged: string[] }
+  payments: { charged: string[]; refunded: string[]; declined: string[] }
   temporaryStateRemoved: boolean
 }
 
@@ -180,17 +205,17 @@ const expectedSummary: OrderSagaCompensationSummary = {
   duplicateRelease: {
     orderAfterFirstRelease: {
       status: "cancelled",
-      events: ["stock reserved", "payment accepted", "stock released"],
+      events: ["stock reserved", "payment accepted", "payment refunded", "stock released"],
     },
     orderAfterRepeatedRelease: {
       status: "cancelled",
-      events: ["stock reserved", "payment accepted", "stock released"],
+      events: ["stock reserved", "payment accepted", "payment refunded", "stock released"],
     },
     warehouseAfterFirstRelease: { stock: 1, reserved: ["second"] },
     warehouseAfterRepeatedRelease: { stock: 1, reserved: ["second"] },
     stockRestoredOnce: true,
   },
-  payments: { charged: ["ok", "second"] },
+  payments: { charged: ["second"], refunded: ["ok"], declined: ["bulk", "declined"] },
   temporaryStateRemoved: true,
 }
 
@@ -206,6 +231,18 @@ function warehouseView(snapshot: {
   readonly reserved: readonly string[]
 }): WarehouseView {
   return { stock: snapshot.stock, reserved: [...snapshot.reserved] }
+}
+
+function paymentsView(snapshot: {
+  readonly charged: readonly string[]
+  readonly refunded: readonly string[]
+  readonly declined: readonly string[]
+}): { charged: string[]; refunded: string[]; declined: string[] } {
+  return {
+    charged: [...snapshot.charged],
+    refunded: [...snapshot.refunded],
+    declined: [...snapshot.declined],
+  }
 }
 
 export async function proveOrderSagaCompensation(): Promise<OrderSagaCompensationSummary> {
@@ -249,10 +286,24 @@ export async function proveOrderSagaCompensation(): Promise<OrderSagaCompensatio
     const warehouseAfterConfirmedOrder = warehouseView(await warehouse.snapshot())
     assert.deepEqual(warehouseAfterConfirmedOrder, expectedSummary.warehouseAfterConfirmedOrder)
 
-    // Invalid quantities are rejected before the order reserves anything.
+    // Invalid quantities and unknown payment outcomes are rejected before the
+    // order reserves anything.
     const invalidOrder = Order.ref("invalid")
     await invalidOrder.place({ quantity: 0, paymentOutcome: "accepted" })
     assert.equal((await invalidOrder.snapshot()).status, "pending")
+
+    const unknownOutcomeOrder = Order.ref("unknown-outcome")
+    await unknownOutcomeOrder.send.place({
+      quantity: 1,
+      paymentOutcome: "maybe" as PaymentOutcome,
+    })
+    assert.equal(await runtime.testing.drain(), 1)
+    assert.equal((await unknownOutcomeOrder.snapshot()).status, "pending")
+    await payments.send.charge({
+      orderId: "unknown-outcome",
+      paymentOutcome: "maybe" as PaymentOutcome,
+    })
+    assert.equal(await runtime.testing.drain(), 1)
 
     // Duplicate place, reserve, charge, and stockReleased messages are harmless:
     // each operation checks the state it already recorded.
@@ -285,20 +336,21 @@ export async function proveOrderSagaCompensation(): Promise<OrderSagaCompensatio
     assert.deepEqual(warehouseAfterLastUnitOrder, expectedSummary.warehouseAfterLastUnitOrder)
 
     // 5. With no stock left, the order becomes unavailable and never contacts payment.
-    const paymentsBeforeUnavailable = { charged: [...(await payments.snapshot()).charged] }
+    const paymentsBeforeUnavailable = paymentsView(await payments.snapshot())
     await unavailableOrder.place({ quantity: 1, paymentOutcome: "accepted" })
     assert.equal(await runtime.testing.drain(), 2)
     const unavailableOrderView = orderView(await unavailableOrder.snapshot())
     assert.deepEqual(unavailableOrderView, expectedSummary.unavailableOrder)
     const warehouseAfterUnavailableOrder = warehouseView(await warehouse.snapshot())
     assert.deepEqual(warehouseAfterUnavailableOrder, expectedSummary.warehouseAfterUnavailableOrder)
-    const paymentsAfterUnavailable = { charged: [...(await payments.snapshot()).charged] }
+    const paymentsAfterUnavailable = paymentsView(await payments.snapshot())
     assert.deepEqual(paymentsAfterUnavailable, paymentsBeforeUnavailable)
 
-    // 6. Cancelling the confirmed order releases its unit. Repeating the release
-    // message for that already released order changes nothing.
+    // 6. Cancelling the confirmed order refunds its payment and then releases
+    // its unit. Repeating the refund or release message for that already
+    // refunded and released order changes nothing.
     await confirmedOrder.cancel()
-    assert.equal(await runtime.testing.drain(), 2)
+    assert.equal(await runtime.testing.drain(), 4)
     const orderAfterFirstRelease = orderView(await confirmedOrder.snapshot())
     assert.deepEqual(
       orderAfterFirstRelease,
@@ -309,6 +361,8 @@ export async function proveOrderSagaCompensation(): Promise<OrderSagaCompensatio
       warehouseAfterFirstRelease,
       expectedSummary.duplicateRelease.warehouseAfterFirstRelease,
     )
+    await payments.send.refund({ orderId: "ok" })
+    assert.equal(await runtime.testing.drain(), 1)
     await warehouse.send.release({ orderId: "ok" })
     assert.equal(await runtime.testing.drain(), 1)
     const orderAfterRepeatedRelease = orderView(await confirmedOrder.snapshot())
@@ -331,6 +385,11 @@ export async function proveOrderSagaCompensation(): Promise<OrderSagaCompensatio
     }
     assert.deepEqual(duplicateRelease, expectedSummary.duplicateRelease)
 
+    // A late charge replay after the refund is ignored instead of charging the
+    // cancelled order again.
+    await payments.send.charge({ orderId: "ok", paymentOutcome: "accepted" })
+    assert.equal(await runtime.testing.drain(), 1)
+
     // A late replay of a reserve message for a released or unavailable order
     // is ignored instead of reserving stock for a finished order.
     await warehouse.send.reserve({ orderId: "ok", quantity: 1 })
@@ -346,7 +405,7 @@ export async function proveOrderSagaCompensation(): Promise<OrderSagaCompensatio
     )
     assert.deepEqual(orderView(await unavailableOrder.snapshot()), expectedSummary.unavailableOrder)
 
-    const paymentsSnapshot = { charged: [...(await payments.snapshot()).charged] }
+    const paymentsSnapshot = paymentsView(await payments.snapshot())
     assert.deepEqual(paymentsSnapshot, expectedSummary.payments)
 
     summary = {
