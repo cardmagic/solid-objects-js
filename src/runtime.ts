@@ -417,7 +417,11 @@ export class SolidObjectsRuntime {
     const { reference, operation, argumentsValue = {}, options: invocationOptions = {} } = options
     const actor = this.fetchActor(reference.actorType)
     if (!actor.operations.has(operation)) {
-      throw new UnknownOperation(`unknown operation ${JSON.stringify(operation)}`)
+      throw new UnknownOperation(
+        actor.queries.has(operation)
+          ? cannotSendQueryMessage(actor, operation)
+          : operationGuidance({ actor, operation, subject: "unknown operation" }),
+      )
     }
     const argumentsObject = jsonObject(argumentsValue, { maxBytes: this.settings.maxPayloadBytes })
     await this.authorize({
@@ -454,7 +458,9 @@ export class SolidObjectsRuntime {
     const query = this.isQuery(actor.definition, operation)
     const message = actor.operations.has(operation)
     if (!query && !message)
-      throw new UnknownOperation(`unknown actor operation ${JSON.stringify(operation)}`)
+      throw new UnknownOperation(
+        operationGuidance({ actor, operation, subject: "unknown actor operation" }),
+      )
     const argumentsObject = jsonObject(argumentsValue, { maxBytes: this.settings.maxPayloadBytes })
     await this.authorize({
       kind: query ? "query" : "message",
@@ -3139,6 +3145,23 @@ function processMetadata(value: string): ProcessMetadata {
 function assertRetentionTarget(value: string): void {
   if (value === "messages" || value === "instances" || value === "processes") return
   throw new TypeError(`unknown retention target ${JSON.stringify(value)}`)
+}
+
+function operationGuidance(options: {
+  actor: RegisteredActor
+  operation: string
+  subject: string
+}): string {
+  const { actor, operation, subject } = options
+  return `${subject} ${JSON.stringify(operation)} on ${actor.definition.type}; available operations: ${sortedNames(actor.operations)}; available queries: ${sortedNames(actor.queries)}`
+}
+
+function cannotSendQueryMessage(actor: RegisteredActor, operation: string): string {
+  return `cannot send query ${JSON.stringify(operation)} on ${actor.definition.type}; queries are read directly, so use runtime.invoke() or reference.${operation}; available operations: ${sortedNames(actor.operations)}`
+}
+
+function sortedNames(names: ReadonlySet<string>): string {
+  return [...names].sort().join(", ") || "none"
 }
 
 async function promiseBeforeShutdownDeadline(

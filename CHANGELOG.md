@@ -121,6 +121,17 @@
   Read-only dashboards hide the form and reject the POST with 405, an
   unconfirmed submit renders the detail page again with status 422 and an
   error, and missing or invalid CSRF tokens answer 403.
+- Unknown operation errors from `runtime.sendMessage()` and `runtime.invoke()`
+  now name the actor type and list the actor's operations and queries, for
+  example `unknown operation "ad" on Counter; available operations: add, reset; available queries: count, double`.
+  `runtime.invoke()` keeps the `unknown actor operation` prefix, an empty
+  list reads `none`, and `solid-objects send` and `solid-objects invoke` show
+  the same messages. Sending the name of a declared query with
+  `runtime.sendMessage()` now throws `UnknownOperation` with a message that the
+  query is read with `runtime.invoke()` or directly from the reference, for
+  example `cannot send query "count" on Counter; queries are read directly, so use runtime.invoke() or reference.count; available operations: add, reset`.
+  Calling `runtime.invoke()` on a declared query still reads it, and valid
+  operations work unchanged.
 - Documentation only. New tested example: `examples/testing/effect-recovery.ts`
   shows how `requestEffectRecovery()` handles an effect left `processing` by a
   SIGKILLed effect worker: while the dead worker's heartbeat is fresh it
