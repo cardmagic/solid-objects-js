@@ -146,6 +146,15 @@
   messages. Run the file with Node.js 24.4 or newer to print the JSON summary;
   `proveOversellPrevention()` can also be imported by a test. No runtime change
   and no new public API.
+- Documentation only. New tested example: `examples/testing/order-saga-compensation.ts`
+  shows an order saga across three actors that communicate only through
+  `this.sendTo()`: a paid order reserves stock and becomes `confirmed`, a
+  declined payment sends a compensating release that restores stock and ends the
+  order `cancelled`, an order with no stock left becomes `unavailable` without
+  contacting payment, and a repeated release for an already released order does
+  not restore stock twice. Run the file with Node.js 24.4 or newer to print the
+  JSON summary; `proveOrderSagaCompensation()` can also be imported by a test.
+  No runtime change and no new public API.
 
 ## 1.3.0 - 2026-12-26
 
