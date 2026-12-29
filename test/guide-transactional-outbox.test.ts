@@ -96,6 +96,19 @@ async function ordersIn(shop: Database): Promise<{ id: string; sku: string; quan
   return rows.map((row) => ({ ...row, quantity: Number(row.quantity) }))
 }
 
+// Keep failed messages out of the retry window while a test inspects what the
+// failed turn left behind; makeReadyNow makes the retry due on demand.
+const delayedRetry = () => 60_000
+
+async function makeReadyNow(runtime: SolidObjectsRuntime, messageId: string): Promise<void> {
+  await runtime.settings.database.connection((connection) =>
+    connection.run(
+      `UPDATE ${runtime.repository.table("ready_messages")} SET available_at_ms = 0 WHERE message_id = ?`,
+      [messageId],
+    ),
+  )
+}
+
 async function runUntil(
   runtime: SolidObjectsRuntime,
   condition: () => Promise<boolean>,
@@ -209,7 +222,7 @@ describe("the Order actor", () => {
   })
 
   it("leaves no order row and delivers no effect when the turn fails, then writes once on the rerun", async () => {
-    const { runtime, shop } = await startOrders({ retryDelayMilliseconds: () => 250 })
+    const { runtime, shop } = await startOrders({ retryDelayMilliseconds: delayedRetry })
     await shop.connection((connection) =>
       connection.run(stopTrigger("stop_before_order", "INSERT ON orders")),
     )
@@ -224,11 +237,8 @@ describe("the Order actor", () => {
     expect(await runtime.ref(Order, lamp.id).snapshot(asAda)).toMatchObject({ status: "new" })
 
     await shop.connection((connection) => connection.run("DROP TRIGGER stop_before_order"))
-    await runUntil(
-      runtime,
-      async () => (await runtime.ref(Order, lamp.id).snapshot(asAda)).shipmentId !== null,
-      "the rerun did not record a shipment ID within 10 seconds of runtime.run(signal)",
-    )
+    await makeReadyNow(runtime, message.id)
+    await runtime.testing.drain()
 
     expect(await message.status(asAda)).toBe("completed")
     expect(await ordersIn(shop)).toEqual([lamp])
@@ -397,7 +407,7 @@ describe("the rules that test actors break on purpose", () => {
     ordersSeenBeforeFailure = []
     const runtime = createRuntime({
       database: sqlite({ path }),
-      retryDelayMilliseconds: () => 250,
+      retryDelayMilliseconds: delayedRetry,
       authorizeMessage: ({ actorId, authorizationContext }) =>
         ownsOrder({ actorId, authorizationContext }),
       authorizeQuery: ({ actorId, authorizationContext }) =>
@@ -438,11 +448,8 @@ describe("the rules that test actors break on purpose", () => {
       status: "new",
     })
 
-    await runUntil(
-      runtime,
-      async () => provider.shipments.size > 0,
-      "the rerun did not ship the order within 10 seconds of runtime.run(signal)",
-    )
+    await makeReadyNow(runtime, message.id)
+    await runtime.testing.drain()
 
     expect(await message.status(asAda)).toBe("completed")
     expect(await ordersIn(shop)).toEqual([lamp])
