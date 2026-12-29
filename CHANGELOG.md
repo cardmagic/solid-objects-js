@@ -112,6 +112,18 @@
   packaged skill (`node_modules/solid-objects/skills/solid-objects/SKILL.md`).
   The command does not load `solid-objects.config.js`, so it works before
   configuration exists.
+- New `solid-objects dashboard [--port N]` CLI command serves the existing
+  read-only operator dashboard at
+  `http://127.0.0.1:PORT/solid-objects/dashboard` without mounting it in an
+  application. It listens on `127.0.0.1` only, uses port 4777 by default
+  (`--port 0` picks a free port), and prints the dashboard URL once listening.
+  `GET /` redirects to `/solid-objects/dashboard`, other paths outside the
+  dashboard return 404, and requests whose `Host` header is not
+  `127.0.0.1:PORT` or `localhost:PORT` return 403. Dashboard pages and data
+  routes authorize through `authorizeAdministration` with the CLI context
+  `{ source: "cli" }`; the root redirect, static assets, and error responses
+  do not require a policy. Because the dashboard is read-only, mutations
+  return 405. Stop it with Ctrl-C.
 - The operator dashboard instance detail page now has a Destroy instance
   action. Its form posts to `/instances/:id/destroy` with a required
   confirmation checkbox; a confirmed submit calls `runtime.destroy()` with the
