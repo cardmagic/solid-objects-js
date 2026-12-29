@@ -117,6 +117,23 @@ describe("polling queries", () => {
     expect(steps[0]).toMatch(/^SEARCH effects USING INDEX solid_objects_effects_poll \(status=\?\)/)
     expect(steps.filter((step) => step.startsWith("SCAN "))).toEqual([])
   })
+
+  it("forwards connectionActive through the recording database doubles", async () => {
+    const database = sqlite({ path: ":memory:" })
+    try {
+      for (const recording of [
+        new RecordingQueryDatabase(database, []),
+        new RecordingPostgreSQLDatabase(database, []),
+      ]) {
+        expect(recording.connectionActive()).toBe(false)
+        const active = await recording.connection(async () => recording.connectionActive())
+        expect(active).toBe(true)
+        expect(recording.connectionActive()).toBe(false)
+      }
+    } finally {
+      await database.close()
+    }
+  })
 })
 
 type QueryParameters = Parameters<DatabaseConnection["all"]>[1]
@@ -152,6 +169,10 @@ class RecordingQueryDatabase implements Database {
 
   transactionActive(): boolean {
     return this.database.transactionActive?.() ?? false
+  }
+
+  connectionActive(): boolean {
+    return this.database.connectionActive?.() ?? false
   }
 
   close(): Promise<void> {
@@ -197,6 +218,10 @@ class RecordingPostgreSQLDatabase implements Database {
 
   transactionActive(): boolean {
     return this.database.transactionActive?.() ?? false
+  }
+
+  connectionActive(): boolean {
+    return this.database.connectionActive?.() ?? false
   }
 
   close(): Promise<void> {

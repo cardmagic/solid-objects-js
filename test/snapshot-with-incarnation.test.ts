@@ -102,6 +102,19 @@ describe("snapshotWithIncarnation", () => {
 
     await expect(runtime.snapshotWithIncarnation(reference)).rejects.toBeInstanceOf(Unauthorized)
   }, 15_000)
+
+  it("forwards connectionActive through the frozen clock database double", async () => {
+    const database = sqlite({ path: ":memory:" })
+    const clocked = frozenClock(database, Date.now())
+    try {
+      expect(clocked.connectionActive?.()).toBe(false)
+      const active = await clocked.connection(async () => clocked.connectionActive?.())
+      expect(active).toBe(true)
+      expect(clocked.connectionActive?.()).toBe(false)
+    } finally {
+      await database.close()
+    }
+  })
 })
 
 function configuredSettings(
@@ -138,6 +151,7 @@ function frozenClock(database: Database, now: number): Database {
     family: database.family,
     schemaIdentity: database.schemaIdentity,
     transactionActive: () => database.transactionActive?.() ?? false,
+    connectionActive: () => database.connectionActive?.() ?? false,
     connection: (callback) => database.connection((connection) => callback(wrap(connection))),
     transaction: (callback, options) =>
       database.transaction((connection) => callback(wrap(connection)), options),
