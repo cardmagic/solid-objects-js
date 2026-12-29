@@ -6,6 +6,7 @@ import { initializeAgentsFile } from "./init.js"
 import type { QuietReconciliationOptions } from "./reconciliation.js"
 import { SolidObjectsRuntime } from "./runtime.js"
 import type { RetentionTarget } from "./retention.js"
+import type { JsonObject } from "./types.js"
 import { VERSION } from "./version.js"
 
 export interface CliRunOptions {
@@ -24,6 +25,8 @@ const COMMANDS = new Set([
   "status",
   "inspect",
   "snapshot",
+  "send",
+  "invoke",
   "cleanup",
   "pause-instance",
   "resume-instance",
@@ -142,6 +145,50 @@ export async function runCli(
           authorizationContext: administrationContext,
         }),
       )
+      return 0
+    }
+    if (command === "send" || command === "invoke") {
+      assertOptions(parsed, { command, options: ["args", "idempotency-key"] })
+      const [actorType, actorId, operation, ...extra] = parsed.positionals
+      if (!actorType || !actorId || !operation || extra.length > 0) {
+        throw new TypeError(`${command} requires exactly three arguments`)
+      }
+      const argumentsValue = jsonObjectOption(parsed, "args")
+      const idempotencyKey = stringOption(parsed, "idempotency-key")
+      const invocationOptions = {
+        authorizationContext: administrationContext,
+        ...(idempotencyKey === undefined ? {} : { idempotencyKey }),
+      }
+      if (command === "send") {
+        // sendMessage and messageStatus read only actorType and actorId from the reference.
+        const message = await runtime.sendMessage({
+          reference: { actorType, actorId } as never,
+          operation,
+          argumentsValue,
+          options: invocationOptions,
+        })
+        writeJson(write, {
+          messageId: message.id,
+          actorType: message.actorType,
+          actorId: message.actorId,
+          operation,
+          status: await message.status({ authorizationContext: administrationContext }),
+        })
+        return 0
+      }
+      // invoke reads only actorType and actorId from the reference.
+      const result: unknown = await runtime.invoke({
+        reference: { actorType, actorId } as never,
+        operation,
+        argumentsValue,
+        options: invocationOptions,
+      })
+      writeJson(write, {
+        actorType,
+        actorId,
+        operation,
+        result: result === undefined ? null : result,
+      })
       return 0
     }
     if (command === "cleanup") {
@@ -563,6 +610,21 @@ function assertOptions(
   if (unknownFlag) throw new TypeError(`${allowed.command} does not accept --${unknownFlag}`)
 }
 
+function jsonObjectOption(argumentsValue: ParsedArguments, name: string): JsonObject {
+  const value = stringOption(argumentsValue, name)
+  if (value === undefined) return {}
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(value)
+  } catch {
+    throw new TypeError(`--${name} must be valid JSON`)
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+    throw new TypeError(`--${name} must be a JSON object`)
+  }
+  return parsed as JsonObject
+}
+
 function retentionTarget(value: string): RetentionTarget {
   if (value === "messages" || value === "instances" || value === "processes") return value
   throw new TypeError(`unknown retention target ${JSON.stringify(value)}`)
@@ -637,6 +699,8 @@ Commands:
   status
   inspect ACTOR_TYPE ACTOR_ID [--limit N]
   snapshot ACTOR_TYPE ACTOR_ID
+  send ACTOR_TYPE ACTOR_ID OPERATION [--args JSON_OBJECT] [--idempotency-key KEY]
+  invoke ACTOR_TYPE ACTOR_ID OPERATION [--args JSON_OBJECT] [--idempotency-key KEY]
   cleanup
   pause-instance ACTOR_TYPE ACTOR_ID
   resume-instance ACTOR_TYPE ACTOR_ID
