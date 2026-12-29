@@ -55,7 +55,7 @@ const expectedSummary = {
 
 describe("testing order saga compensation example", () => {
   it(
-    "proves an order saga confirms paid orders and releases reserved stock when payment is declined",
+    "proves an order saga confirms paid orders, refunds cancelled orders, and releases reserved stock when payment is declined",
     { timeout: 30_000 },
     async () => {
       const example = (await import(exampleModulePath)) as OrderSagaCompensationModule

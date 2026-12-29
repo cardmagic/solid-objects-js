@@ -390,6 +390,13 @@ export async function proveOrderSagaCompensation(): Promise<OrderSagaCompensatio
     await payments.send.charge({ orderId: "ok", paymentOutcome: "accepted" })
     assert.equal(await runtime.testing.drain(), 1)
 
+    // A charge replay for a declined order is ignored, and a refund for an order
+    // that was never charged changes nothing.
+    await payments.send.charge({ orderId: "declined", paymentOutcome: "accepted" })
+    assert.equal(await runtime.testing.drain(), 1)
+    await payments.send.refund({ orderId: "empty" })
+    assert.equal(await runtime.testing.drain(), 1)
+
     // A late replay of a reserve message for a released or unavailable order
     // is ignored instead of reserving stock for a finished order.
     await warehouse.send.reserve({ orderId: "ok", quantity: 1 })
