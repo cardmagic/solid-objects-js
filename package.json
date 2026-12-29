@@ -147,6 +147,7 @@
     "@types/pg": "^8.21.0",
     "@types/ws": "^8.18.1",
     "@vitest/coverage-v8": "^4.1.11",
+    "fast-check": "^4.11.1",
     "hono": "^5.0.1",
     "mysql2": "^3.23.3",
     "pg": "^8.23.0",
@@ -157,7 +158,8 @@
     "vite": "^8.3.4",
     "vitest": "^4.1.11",
     "wrangler": "^4.129.0",
-    "ws": "^8.21.3"
+    "ws": "^8.21.3",
+    "zod": "^4.6.7"
   },
   "peerDependencies": {
     "@sqlite.org/sqlite-wasm": ">=3.50.0-build1",
