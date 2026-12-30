@@ -58,14 +58,20 @@ JavaScript actor code that already runs is cooperative. The runtime does not
 preempt it by force. If it outlives the caller's wait, leases and fenced commits
 stay authoritative.
 
-Each database adapter also tracks its active transaction through a platform
-context store: `AsyncLocalStorage` in Node, and a turn-scoped store in the
-browser that covers only synchronous code. A committed call or message wait
-fails early when the same logical call stack already owns a Solid Objects
-transaction. It fails before enqueue or polling. It does not wait for a
-connection or a serialized SQLite slot that it cannot release. The SQLite WASM
-adapter also captures each operation's absolute deadline at access entry, so
-deadline enforcement does not depend on ambient context after an `await`.
+Each database adapter also tracks its active transaction or connection
+callback through a platform context store: `AsyncLocalStorage` in Node, and a
+turn-scoped store in the browser that covers only synchronous code. A committed
+call, message wait, or async read fails early when the same logical call stack
+already owns a `database.transaction()` or `database.connection()` callback on
+the same Solid Objects database. It fails before enqueue, polling, or loading
+rows. Guarded reads include `snapshot()`, `snapshotWithIncarnation()`, message
+`status()`, `result()`, `outcome()`, and `wait()`, `findBy()`, `diagnostics()`,
+and `reconciliation.outcomesFor()`; the
+[public API](api.md#reconciliation-batch-reads) lists them all. The check does
+not wait for a pooled connection or a serialized SQLite slot that it cannot
+release. The SQLite WASM adapter also captures each operation's absolute
+deadline at access entry, so deadline enforcement does not depend on ambient
+context after an `await`.
 
 PostgreSQL notifications are an opt-in latency layer. One event-driven client
 per runtime listens on role-specific channels. It listens before the worker
