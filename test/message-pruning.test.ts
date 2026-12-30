@@ -389,15 +389,28 @@ async function seed(database: Database, fixtures: readonly MessageFixture[]): Pr
         "created_at_ms",
         "updated_at_ms",
       ],
-      rows: ACTOR_TYPES.map((actorType) => [
-        instanceId(actorType),
-        actorType,
-        "actor",
-        "{}",
-        1,
-        now,
-        now,
-      ]),
+      rows: [
+        ...ACTOR_TYPES.map((actorType) => [
+          instanceId(actorType),
+          actorType,
+          "actor",
+          "{}",
+          1,
+          now,
+          now,
+        ]),
+        ...fixtures
+          .filter((fixture) => fixture.claimed !== undefined)
+          .map((fixture) => [
+            instanceOf(fixture),
+            fixture.actorType ?? "PruneActor",
+            actorIdOf(fixture),
+            "{}",
+            1,
+            now,
+            now,
+          ]),
+      ],
     })
     await insertRows(connection, {
       table: "messages",
@@ -422,9 +435,9 @@ async function seed(database: Database, fixtures: readonly MessageFixture[]): Pr
         return [
           fixture.id,
           fixture.id,
-          instanceId(actorType),
+          instanceOf(fixture),
           actorType,
-          "actor",
+          actorIdOf(fixture),
           index + 1,
           "run",
           "async",
@@ -542,8 +555,15 @@ async function seed(database: Database, fixtures: readonly MessageFixture[]): Pr
   })
 }
 
+function actorIdOf(fixture: MessageFixture): string {
+  return fixture.claimed === undefined ? "actor" : fixture.id
+}
+
 function instanceOf(fixture: MessageFixture): string {
-  return instanceId(fixture.actorType ?? "PruneActor")
+  const actorType = fixture.actorType ?? "PruneActor"
+  return fixture.claimed === undefined
+    ? instanceId(actorType)
+    : `${instanceId(actorType)}-${fixture.id}`
 }
 
 async function insertRows(

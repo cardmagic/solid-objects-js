@@ -97,6 +97,20 @@
   reads above: the guard does not apply inside a `database.transaction()`
   callback and applies inside a `database.connection()` callback only before
   the first `await`.
+- Add schema version 16: a unique index `claimed_instance` on
+  `claimed_messages(instance_id)`, matching the `idx_so_claimed_instance` index
+  that Ruby creates, so an actor has at most one claimed message at a time.
+  Stop every process that runs an older runtime before the first
+  `runtime.install()` upgrades the database, because an older runtime rejects a
+  schema version newer than it knows. If an existing database has two claimed
+  messages for one instance, `runtime.install()` fails with an error that names
+  up to 20 duplicate instances and records no version 16; the installer leaves
+  the existing claim rows untouched. An operator resolves the duplicates by
+  keeping one claim per instance, deleting the extra claim rows, and moving
+  those messages back to `ready_messages` or finishing them, then runs
+  `runtime.install()` again. The upgrade also fails, without recording version
+  16, if an index named `claimed_instance` already exists but is not the
+  expected unique index on `(instance_id)`.
 - New `solid-objects send` and `solid-objects invoke` CLI commands. `send`
   accepts ACTOR_TYPE ACTOR_ID OPERATION plus optional `--args JSON_OBJECT` and
   `--idempotency-key KEY`, enqueues the operation without running it, and

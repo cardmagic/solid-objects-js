@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 16,
+  "table": "claimed_messages",
+  "index": {
+    "name": "claimed_instance",
+    "columns": ["instance_id"],
+    "unique": true
+  },
+  "rubyParity": {
+    "table": "claimed_messages",
+    "index": "idx_so_claimed_instance",
+    "columns": ["instance_id"],
+    "unique": true
+  },
+  "upgrade": {
+    "fromVersion": 15,
+    "claim": {
+      "message_id": "message-one",
+      "instance_id": "instance-one",
+      "sequence": 1,
+      "process_id": "process-one",
+      "activation_token": "activation-token",
+      "activation_generation": 1,
+      "claimed_at_ms": 1767000000000
+    },
+    "duplicateClaim": {
+      "message_id": "message-four",
+      "instance_id": "instance-one",
+      "sequence": 3,
+      "process_id": "process-one",
+      "activation_token": "activation-token",
+      "activation_generation": 1,
+      "claimed_at_ms": 1767000001000
+    },
+    "otherInstanceClaim": {
+      "message_id": "message-three",
+      "instance_id": "instance-two",
+      "sequence": 1,
+      "process_id": "process-one",
+      "activation_token": "activation-token",
+      "activation_generation": 1,
+      "claimed_at_ms": 1767000002000
+    },
+    "readyMessages": [
+      {
+        "message_id": "message-two",
+        "instance_id": "instance-one",
+        "sequence": 2,
+        "available_at_ms": 1767000001000
+      },
+      {
+        "message_id": "message-three",
+        "instance_id": "instance-two",
+        "sequence": 1,
+        "available_at_ms": 1767000002000
+      }
+    ],
+    "expectations": {
+      "rerunChangesNothing": true,
+      "duplicateUpgradeFails": true,
+      "duplicateRowsKept": true,
+      "duplicateRecordsVersion16": false,
+      "differentInstancesSucceed": true,
+      "reclaimAfterDelete": true
+    }
+  }
+}
