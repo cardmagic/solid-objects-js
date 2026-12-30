@@ -156,6 +156,10 @@
   declaration file imports `zod` or a `zod/...` subpath, including dynamic
   imports and re-exports. The contract module and its property tests remain in
   the repository, and the public API is unchanged.
+- Packing the repository with `npm pack` or `pnpm pack` no longer includes the
+  local `.wrangler/` state directory that running the Cloudflare example writes
+  under `examples/cloudflare/`. `pnpm run test:package` now fails if a packed
+  path contains a `.wrangler` directory.
 - Documentation only. New tested example: `examples/testing/effect-recovery.ts`
   shows how `requestEffectRecovery()` handles an effect left `processing` by a
   SIGKILLed effect worker: while the dead worker's heartbeat is fresh it

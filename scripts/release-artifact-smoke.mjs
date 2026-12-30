@@ -62,6 +62,11 @@ try {
     false,
     "package must not ship dist/contracts",
   )
+  assert.equal(
+    [...packagedPaths].some((path) => path.split("/").includes(".wrangler")),
+    false,
+    "package must not ship .wrangler state directories",
+  )
 
   const tarballPath = join(artifactDirectory, packed.filename)
   await run("npm", ["init", "--yes"], { cwd: projectDirectory })

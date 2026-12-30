@@ -39,6 +39,7 @@
     "dist",
     "docs",
     "examples",
+    "!examples/**/.wrangler/**",
     "skills",
     ".claude-plugin",
     "README.md",
