@@ -303,7 +303,13 @@ async function readMessageIdentity(messageId: string): Promise<MessageIdentity> 
 async function readResultMessages(): Promise<ResultMessage[]> {
   const messages = await readMessageIdentities()
   return messages.flatMap((message) => {
-    if (message.idempotencyKey === null || !message.idempotencyKey.startsWith("effect:")) return []
+    if (
+      message.idempotencyKey === null ||
+      !message.idempotencyKey.startsWith("effect:") ||
+      !/:(?:success|failure)$/.test(message.idempotencyKey)
+    ) {
+      return []
+    }
     return [
       assertSchema(
         resultMessageSchema,
@@ -967,8 +973,58 @@ describe("effect and outbox delivery contract", () => {
     expect(record.attemptCount).toBeGreaterThan(record.maxAttempts)
   })
 
+  it("ends an effect dead after maxAttempts retryable failures and enqueues one failure result", async () => {
+    await runtime.repository.resetForTesting()
+    const effectId = "exhausted-effect"
+    await stageEffects([effectId], "fail-retryable")
+    for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
+      const owner = `exhaust-owner-${attempt}`
+      const claimed = await claimEffectAs(owner)
+      expect(Number(claimed.attempt_count)).toBe(attempt)
+      const before = await readEffectRecord(effectId)
+      assertSchema(
+        effectDeliveryPreconditionSchema,
+        { effect: before, processId: owner },
+        `retryable delivery precondition at attempt ${attempt}`,
+      )
+      await runtime.repository.failEffect({
+        effect: claimed,
+        error: new Error(`contract retryable failure ${attempt}`),
+        retryable: true,
+      })
+      const after = await readEffectRecord(effectId)
+      const outcome = attempt === MAX_ATTEMPTS ? "dead" : "pending"
+      assertSchema(
+        effectDeliveryPostconditionSchema,
+        {
+          before,
+          processId: owner,
+          outcome,
+          retryable: true,
+          after,
+          resultMessages: await readResultMessages(),
+        },
+        `${outcome} retryable delivery postcondition at attempt ${attempt}`,
+      )
+    }
+    const record = await readEffectRecord(effectId)
+    expect(record.status).toBe("dead")
+    expect(record.attemptCount).toBe(MAX_ATTEMPTS)
+    const resultMessages = await readResultMessages()
+    assertSchema(
+      effectResultMessageInvariantsSchema,
+      { effects: await readEffectRecords(), resultMessages },
+      "exhausted effect result message invariants",
+    )
+    expect(
+      resultMessages.filter(
+        (message) => message.idempotencyKey === effectResultIdempotencyKey(effectId, "failure"),
+      ),
+    ).toHaveLength(1)
+  })
+
   it(
-    "rolls back messages enqueued in a host transaction and keeps them on commit",
+    "rolls back messages enqueued and effect rows written in a host transaction and keeps them on commit",
     { timeout: 30_000 },
     async () => {
       const seed = SEEDS.hostTransactionRollback
@@ -1022,9 +1078,11 @@ describe("effect and outbox delivery contract", () => {
                       }
                     }
                     if (!firstMessage) throw new Error("expected a message in the host transaction")
-                    // The runtime has no public API for staging effects on a caller-supplied
-                    // connection, so stage effect rows with the same columns turn completion
-                    // writes to prove SQLite keeps them in the host transaction.
+                    // Messages use the supported runtime and repository enqueue paths.
+                    // The runtime has no public API for staging effects on a
+                    // caller-supplied connection, so the effect-row inserts below are
+                    // a database-level check that the same host transaction keeps or
+                    // rolls back rows written with the columns turn completion writes.
                     for (let index = 0; index < stagedEffectCount; index += 1) {
                       await connection.run(
                         `INSERT INTO ${effectTable()}
