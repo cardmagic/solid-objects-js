@@ -544,34 +544,117 @@ async function installClaimedInstanceIndex(options: {
 }): Promise<void> {
   const { connection, family, table, prefix } = options
   const claimed = table("claimed_messages")
+  const name = `${prefix}claimed_instance`
   const duplicates = await connection.all<{
     instance_id: string
     claimed_count: number | bigint
   }>(
     `SELECT instance_id, COUNT(*) AS claimed_count FROM ${claimed}
      GROUP BY instance_id HAVING COUNT(*) > 1
-     ORDER BY instance_id LIMIT 20`,
+     ORDER BY instance_id LIMIT 21`,
   )
   if (duplicates.length > 0) {
-    const rows = duplicates
+    const shown = duplicates.slice(0, 20)
+    const rows = shown
       .map(
         ({ instance_id, claimed_count }) =>
           `${instance_id} (${Number(claimed_count)} claimed messages)`,
       )
       .join(", ")
-    const more = duplicates.length === 20 ? ", ..." : ""
+    const suffix = duplicates.length > shown.length ? ", ..." : "."
     throw new Error(
-      `cannot create unique index ${prefix}claimed_instance on ${claimed}: duplicate claimed messages for ${rows}${more}. Remove the extra claimed messages for each instance before upgrading to schema version 16.`,
+      `cannot create unique index ${name} on ${claimed}: duplicate claimed messages for ${rows}${suffix} An operator must resolve duplicate claims before upgrading to schema version 16: keep one claim per instance, delete the extra claim rows, and move their messages back to ready_messages (or finish them).`,
     )
+  }
+  const existing = await existingIndex({ connection, family, table: claimed, name })
+  if (existing) {
+    if (existing.table !== claimed) {
+      throw new Error(
+        `cannot record schema version 16: index ${name} already exists on table ${existing.table} instead of ${claimed}. Drop or rename the existing index before running install again.`,
+      )
+    }
+    if (!existing.unique || existing.columns.join(",") !== "instance_id") {
+      const columns = existing.columns.length > 0 ? existing.columns.join(", ") : "unknown"
+      throw new Error(
+        `cannot record schema version 16: index ${name} on ${claimed} already exists as ${existing.unique ? "unique" : "non-unique"} on (${columns}) instead of a unique index on (instance_id). Drop or repair the existing index before running install again.`,
+      )
+    }
+    return
   }
   await createIndex({
     connection,
     family,
     table: claimed,
-    name: `${prefix}claimed_instance`,
+    name,
     columns: "instance_id",
     kind: "unique",
   })
+}
+
+async function existingIndex(options: {
+  connection: DatabaseConnection
+  family: DatabaseFamily
+  table: string
+  name: string
+}): Promise<{ table: string; unique: boolean; columns: string[] } | undefined> {
+  const { connection, family, table, name } = options
+  if (family === "sqlite") {
+    const index = await connection.get<{ table_name: string }>(
+      `SELECT tbl_name AS table_name FROM sqlite_master WHERE type = 'index' AND name = ?`,
+      [name],
+    )
+    if (!index) return undefined
+    const flags = await connection.get<{ is_unique: number | bigint }>(
+      `SELECT "unique" AS is_unique FROM pragma_index_list(?) WHERE name = ?`,
+      [index.table_name, name],
+    )
+    const columns = await connection.all<{ name: string | null }>(
+      `SELECT name FROM pragma_index_info(?)`,
+      [name],
+    )
+    return {
+      table: index.table_name,
+      unique: Number(flags?.is_unique ?? 0) === 1,
+      columns: columns.flatMap(({ name: column }) => (column === null ? [] : [column])),
+    }
+  }
+  if (family === "postgresql") {
+    const rows = await connection.all<{
+      table_name: string
+      is_unique: number | bigint
+      column_name: string | null
+    }>(
+      `SELECT t.relname AS table_name,
+              CASE WHEN ix.indisunique THEN 1 ELSE 0 END AS is_unique,
+              a.attname AS column_name
+       FROM pg_index ix
+       JOIN pg_class i ON i.oid = ix.indexrelid
+       JOIN pg_class t ON t.oid = ix.indrelid
+       JOIN pg_namespace n ON n.oid = t.relnamespace
+       LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY (ix.indkey)
+       WHERE n.nspname = current_schema() AND i.relname = ?`,
+      [name],
+    )
+    if (rows.length === 0) return undefined
+    return {
+      table: rows[0]!.table_name,
+      unique: Number(rows[0]!.is_unique) === 1,
+      columns: rows.flatMap(({ column_name }) => (column_name === null ? [] : [column_name])),
+    }
+  }
+  const rows = await connection.all<{ column_name: string; non_unique: number | bigint }>(
+    `SELECT COLUMN_NAME AS column_name, NON_UNIQUE AS non_unique
+     FROM information_schema.STATISTICS
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+     ORDER BY SEQ_IN_INDEX`,
+    [table, name],
+  )
+  if (rows.length === 0) return undefined
+  return {
+    table,
+    unique: rows.every(({ non_unique }) => Number(non_unique) === 0),
+    columns: rows.map(({ column_name }) => column_name.toLowerCase()),
+  }
 }
 
 async function missedPolicyAllowsSkip(options: {

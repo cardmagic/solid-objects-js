@@ -1077,7 +1077,7 @@ describePostgreSQL("PostgreSQL adapter", () => {
         insertClaim(connection, "message-four", "instance-one", 3),
       )
       await expect(upgraded.install()).rejects.toThrow(
-        `cannot create unique index ${indexName} on ${claimed}: duplicate claimed messages for instance-one (2 claimed messages). Remove the extra claimed messages for each instance before upgrading to schema version 16.`,
+        `cannot create unique index ${indexName} on ${claimed}: duplicate claimed messages for instance-one (2 claimed messages). An operator must resolve duplicate claims before upgrading to schema version 16: keep one claim per instance, delete the extra claim rows, and move their messages back to ready_messages (or finish them).`,
       )
       expect(await upgradedDatabase.connection(versions)).toEqual(
         SCHEMA_VERSIONS.filter((version) => version <= 15),
@@ -1093,9 +1093,15 @@ describePostgreSQL("PostgreSQL adapter", () => {
         "message-one",
       ])
 
-      await upgradedDatabase.connection((connection) =>
-        connection.run(`DELETE FROM ${claimed} WHERE message_id = 'message-four'`),
-      )
+      await upgradedDatabase.transaction(async (connection) => {
+        await connection.run(`DELETE FROM ${claimed} WHERE message_id = 'message-four'`)
+        await connection.run(
+          `INSERT INTO ${prefix}ready_messages
+             (message_id, instance_id, sequence, available_at_ms)
+           VALUES ('message-four', 'instance-one', 3, ?)`,
+          [now + 3],
+        )
+      })
       await upgraded.install()
       expect(await upgradedDatabase.connection(versions)).toEqual([...SCHEMA_VERSIONS])
       expect(await upgradedDatabase.connection(claimedIndex)).toEqual({
@@ -1107,7 +1113,7 @@ describePostgreSQL("PostgreSQL adapter", () => {
           `SELECT message_id FROM ${prefix}ready_messages ORDER BY message_id`,
         ),
       )
-      expect(keptReady.map(({ message_id }) => message_id)).toEqual(["message-two"])
+      expect(keptReady.map(({ message_id }) => message_id)).toEqual(["message-four", "message-two"])
 
       await expect(
         upgradedDatabase.transaction((connection) =>
@@ -1120,9 +1126,12 @@ describePostgreSQL("PostgreSQL adapter", () => {
       await upgradedDatabase.connection((connection) =>
         connection.run(`DELETE FROM ${claimed} WHERE message_id = 'message-one'`),
       )
-      await upgradedDatabase.transaction((connection) =>
-        insertClaim(connection, "message-four", "instance-one", 3),
-      )
+      await upgradedDatabase.transaction(async (connection) => {
+        await connection.run(
+          `DELETE FROM ${prefix}ready_messages WHERE message_id = 'message-four'`,
+        )
+        await insertClaim(connection, "message-four", "instance-one", 3)
+      })
       const finalClaims = await upgradedDatabase.connection((connection) =>
         connection.all<{ message_id: string }>(
           `SELECT message_id FROM ${claimed} ORDER BY message_id`,
@@ -1132,6 +1141,24 @@ describePostgreSQL("PostgreSQL adapter", () => {
         "message-four",
         "message-three",
       ])
+      await upgraded.install()
+      expect(await upgradedDatabase.connection(versions)).toEqual([...SCHEMA_VERSIONS])
+
+      await upgradedDatabase.connection(async (connection) => {
+        await connection.run(`DELETE FROM ${prefix}schema_migrations WHERE version = 16`)
+        await connection.run(`DROP INDEX ${indexName}`)
+        await connection.run(`CREATE INDEX ${indexName} ON ${claimed} (instance_id)`)
+      })
+      await expect(upgraded.install()).rejects.toThrow(
+        `cannot record schema version 16: index ${indexName} on ${claimed} already exists as non-unique on (instance_id) instead of a unique index on (instance_id). Drop or repair the existing index before running install again.`,
+      )
+      expect(await upgradedDatabase.connection(versions)).toEqual(
+        SCHEMA_VERSIONS.filter((version) => version <= 15),
+      )
+      await upgradedDatabase.connection(async (connection) => {
+        await connection.run(`DROP INDEX ${indexName}`)
+        await connection.run(`CREATE UNIQUE INDEX ${indexName} ON ${claimed} (instance_id)`)
+      })
       await upgraded.install()
       expect(await upgradedDatabase.connection(versions)).toEqual([...SCHEMA_VERSIONS])
     } finally {

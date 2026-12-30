@@ -204,10 +204,15 @@ retry. The row also goes away when its process row is deleted. The unique
 index `claimed_instance` on `(instance_id)` allows one claimed message per
 actor at a time; schema version 16 added it. An older database that has two
 claimed messages for one instance fails the upgrade with an error that names
-the instances and leaves every claim row in place until an operator removes
-the extra rows. Stop processes that run an older runtime before the first
-`runtime.install()` upgrades the database, because an older runtime rejects a
-newer schema version.
+up to 20 duplicate instances and leaves every claim row in place. To resolve
+duplicates, an operator keeps one claim per instance, deletes the extra claim
+rows, and moves those messages back to `ready_messages` or finishes them,
+because a message whose claim row is deleted without being requeued has
+neither a ready nor a claimed membership. The upgrade also fails, without
+recording version 16, when an index named `claimed_instance` already exists
+but is not a unique index on `(instance_id)`. Stop processes that run an older
+runtime before the first `runtime.install()` upgrades the database, because an
+older runtime rejects a newer schema version.
 
 | Column                  | Meaning                                                            |
 | ----------------------- | ------------------------------------------------------------------ |

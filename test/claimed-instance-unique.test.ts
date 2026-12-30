@@ -3,6 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { afterEach, describe, expect, it } from "vitest"
+import { Actor } from "../src/actor.js"
 import "../src/platform/node.js"
 import type { Database, DatabaseConnection } from "../src/database/types.js"
 import { sqlite } from "../src/database/sqlite.js"
@@ -46,6 +47,14 @@ type ClaimedInstanceCompatibility = {
       differentInstancesSucceed: boolean
       reclaimAfterDelete: boolean
     }
+  }
+}
+
+class ClaimedInstanceActor extends Actor {
+  static override readonly actorType = "ClaimedInstanceActor"
+
+  run(): number {
+    return 1
   }
 }
 
@@ -159,7 +168,10 @@ describe("claimed instance unique index", () => {
     const path = temporaryDatabasePath()
     runtime = configuredRuntime(sqlite({ path }))
     await runtime.install()
-    await runtime.settings.database.transaction(insertBaseRows)
+    await runtime.settings.database.transaction(async (connection) => {
+      await insertBaseRows(connection)
+      for (const ready of fixture.upgrade.readyMessages) await insertReady(connection, ready)
+    })
     await runtime.close()
     runtime = undefined
 
@@ -176,7 +188,9 @@ describe("claimed instance unique index", () => {
     const expectedMessage =
       `cannot create unique index ${INDEX_NAME} on ${CLAIMED_TABLE}: ` +
       "duplicate claimed messages for instance-one (2 claimed messages). " +
-      "Remove the extra claimed messages for each instance before upgrading to schema version 16."
+      "An operator must resolve duplicate claims before upgrading to schema version 16: " +
+      "keep one claim per instance, delete the extra claim rows, and move their messages " +
+      "back to ready_messages (or finish them)."
     await expect(runtime.install()).rejects.toThrow(expectedMessage)
     expect(await schemaVersions(runtime)).toEqual(
       SCHEMA_VERSIONS.filter((version) => version <= fixture.upgrade.fromVersion),
@@ -187,15 +201,176 @@ describe("claimed instance unique index", () => {
       fixture.upgrade.duplicateClaim,
     ])
 
-    await runtime.settings.database.transaction((connection) =>
-      connection.run(`DELETE FROM ${CLAIMED_TABLE} WHERE message_id = ?`, [
+    const requeued: ReadyRow = {
+      message_id: fixture.upgrade.duplicateClaim.message_id,
+      instance_id: fixture.upgrade.duplicateClaim.instance_id,
+      sequence: fixture.upgrade.duplicateClaim.sequence,
+      available_at_ms: fixture.upgrade.duplicateClaim.claimed_at_ms,
+    }
+    await runtime.settings.database.transaction(async (connection) => {
+      await connection.run(`DELETE FROM ${CLAIMED_TABLE} WHERE message_id = ?`, [
         fixture.upgrade.duplicateClaim.message_id,
-      ]),
-    )
+      ])
+      await insertReady(connection, requeued)
+    })
     await runtime.install()
     expect(await schemaVersions(runtime)).toEqual([...SCHEMA_VERSIONS])
     expect(await runtime.settings.database.connection(sqliteIndex)).toEqual(EXPECTED_INDEX)
     expect(await runtime.settings.database.connection(claimRows)).toEqual([fixture.upgrade.claim])
+    expect(await runtime.settings.database.connection(readyRows)).toEqual([
+      fixture.upgrade.readyMessages[0],
+      requeued,
+      fixture.upgrade.readyMessages[1],
+    ])
+    const repaired = await runtime.findBy({ requestId: "request-message-four" })
+    expect(await repaired?.status()).toBe("ready")
+  })
+
+  it("fails when the migration's index name is already used by a conflicting index", async () => {
+    const path = temporaryDatabasePath()
+    runtime = configuredRuntime(sqlite({ path }))
+    await runtime.install()
+    await runtime.close()
+    runtime = undefined
+
+    const otherTable = `${PREFIX}other_table`
+    const raw = new DatabaseSync(path)
+    raw.exec(`DELETE FROM ${PREFIX}schema_migrations WHERE version = ${fixture.schemaVersion}`)
+    raw.exec(`DROP INDEX ${INDEX_NAME}`)
+    raw.exec(`CREATE TABLE ${otherTable} (instance_id TEXT)`)
+    raw.exec(`CREATE INDEX ${INDEX_NAME} ON ${otherTable} (instance_id)`)
+    raw.close()
+
+    runtime = configuredRuntime(sqlite({ path }))
+    await expect(runtime.install()).rejects.toThrow(
+      `cannot record schema version 16: index ${INDEX_NAME} already exists on table ${otherTable} ` +
+        `instead of ${CLAIMED_TABLE}. Drop or rename the existing index before running install again.`,
+    )
+    expect(await schemaVersions(runtime)).toEqual(
+      SCHEMA_VERSIONS.filter((version) => version <= fixture.upgrade.fromVersion),
+    )
+    await runtime.close()
+    runtime = undefined
+
+    const repair = new DatabaseSync(path)
+    repair.exec(`DROP INDEX ${INDEX_NAME}`)
+    repair.exec(`DROP TABLE ${otherTable}`)
+    repair.exec(`CREATE INDEX ${INDEX_NAME} ON ${CLAIMED_TABLE} (instance_id)`)
+    repair.close()
+
+    runtime = configuredRuntime(sqlite({ path }))
+    await expect(runtime.install()).rejects.toThrow(
+      `cannot record schema version 16: index ${INDEX_NAME} on ${CLAIMED_TABLE} already exists as ` +
+        "non-unique on (instance_id) instead of a unique index on (instance_id). " +
+        "Drop or repair the existing index before running install again.",
+    )
+    expect(await schemaVersions(runtime)).toEqual(
+      SCHEMA_VERSIONS.filter((version) => version <= fixture.upgrade.fromVersion),
+    )
+    expect(await runtime.settings.database.connection(sqliteIndex)).toEqual({
+      name: INDEX_NAME,
+      unique: false,
+      columns: ["instance_id"],
+    })
+    await runtime.close()
+    runtime = undefined
+
+    const finish = new DatabaseSync(path)
+    finish.exec(`DROP INDEX ${INDEX_NAME}`)
+    finish.exec(`CREATE UNIQUE INDEX ${INDEX_NAME} ON ${CLAIMED_TABLE} (instance_id)`)
+    finish.close()
+
+    runtime = configuredRuntime(sqlite({ path }))
+    await runtime.install()
+    expect(await schemaVersions(runtime)).toEqual([...SCHEMA_VERSIONS])
+    expect(await runtime.settings.database.connection(sqliteIndex)).toEqual(EXPECTED_INDEX)
+  })
+
+  it("names at most 20 duplicate instances in the upgrade error", async () => {
+    const path = temporaryDatabasePath()
+    runtime = configuredRuntime(sqlite({ path }))
+    await runtime.install()
+    await runtime.close()
+    runtime = undefined
+
+    const raw = new DatabaseSync(path)
+    raw.exec(`DELETE FROM ${PREFIX}schema_migrations WHERE version = ${fixture.schemaVersion}`)
+    raw.exec(`DROP INDEX ${INDEX_NAME}`)
+    raw.close()
+
+    runtime = configuredRuntime(sqlite({ path }))
+    await runtime.settings.database.transaction(async (connection) => {
+      const createdAt = fixture.upgrade.claim.claimed_at_ms
+      await connection.run(
+        `INSERT INTO ${PREFIX}processes (id, kind, started_at_ms, heartbeat_at_ms, shutdown_state)
+         VALUES ('process-one', 'worker', ?, ?, 'running')`,
+        [createdAt, createdAt],
+      )
+      for (let position = 1; position <= 21; position += 1) {
+        const instanceId = `duplicate-${String(position).padStart(2, "0")}`
+        await connection.run(
+          `INSERT INTO ${PREFIX}instances
+             (id, actor_type, actor_id, state, state_version, created_at_ms, updated_at_ms)
+           VALUES (?, 'ClaimedInstanceActor', ?, '{}', 1, ?, ?)`,
+          [instanceId, instanceId, createdAt, createdAt],
+        )
+        for (const sequence of [1, 2]) {
+          const messageId = `${instanceId}-message-${sequence}`
+          await connection.run(
+            `INSERT INTO ${PREFIX}messages
+               (id, request_id, instance_id, actor_type, actor_id, sequence, operation,
+                delivery_mode, arguments, max_attempts, created_at_ms, updated_at_ms)
+             VALUES (?, ?, ?, 'ClaimedInstanceActor', ?, ?, 'run', 'async', '{}', 1, ?, ?)`,
+            [
+              messageId,
+              `request-${messageId}`,
+              instanceId,
+              instanceId,
+              sequence,
+              createdAt,
+              createdAt,
+            ],
+          )
+          await insertClaim(connection, {
+            message_id: messageId,
+            instance_id: instanceId,
+            sequence,
+            process_id: "process-one",
+            activation_token: "activation-token",
+            activation_generation: 1,
+            claimed_at_ms: createdAt + sequence,
+          })
+        }
+      }
+    })
+
+    let error: unknown
+    try {
+      await runtime.install()
+    } catch (caught) {
+      error = caught
+    }
+    expect(error).toBeInstanceOf(Error)
+    const message = (error as Error).message
+    expect(message).toContain("duplicate claimed messages for duplicate-01 (2 claimed messages), ")
+    expect(message).toContain("duplicate-20 (2 claimed messages), ... An operator must")
+    expect(message).not.toContain("duplicate-21")
+
+    await runtime.settings.database.connection((connection) =>
+      connection.run(`DELETE FROM ${PREFIX}messages WHERE instance_id = ?`, ["duplicate-21"]),
+    )
+    let trimmed: unknown
+    try {
+      await runtime.install()
+    } catch (caught) {
+      trimmed = caught
+    }
+    expect(trimmed).toBeInstanceOf(Error)
+    const trimmedMessage = (trimmed as Error).message
+    expect(trimmedMessage).toContain(
+      "duplicate-20 (2 claimed messages). An operator must resolve duplicate claims",
+    )
+    expect(trimmedMessage).not.toContain(", ...")
   })
 
   it("accepts claims for different instances and lets an instance claim again after its claim is deleted", async () => {
@@ -280,7 +455,7 @@ function temporaryDatabasePath(): string {
 }
 
 function configuredRuntime(database: Database): SolidObjectsRuntime {
-  return configure({
+  const runtime = configure({
     database,
     tableNamePrefix: PREFIX,
     authorizeMessage: () => true,
@@ -291,6 +466,8 @@ function configuredRuntime(database: Database): SolidObjectsRuntime {
     syncPollingIntervalMilliseconds: 1,
     maxAttempts: 1,
   })
+  runtime.register(ClaimedInstanceActor)
+  return runtime
 }
 
 async function schemaVersions(current: SolidObjectsRuntime): Promise<number[]> {
