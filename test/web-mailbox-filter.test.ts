@@ -184,10 +184,10 @@ describe("dashboard mailbox actor filter", () => {
     expect(ready.status).toBe(200)
     expect(readyBody).toContain("1–3 of 3")
     expect(readyBody).toContain('<option value="ready" selected>Ready</option>')
+    expect(readyBody).toContain("<td>AlphaActor</td><td>a1</td>")
     expect(readyBody).toContain("<td>AlphaActor</td><td>a2</td>")
     expect(readyBody).toContain("<td>BetaActor</td><td>a1</td>")
-    expect(readyBody).toContain("<td>BetaActor</td><td>b1</td>")
-    expect(readyBody).not.toContain("<td>AlphaActor</td><td>a1</td>")
+    expect(readyBody).not.toContain("<td>BetaActor</td><td>b1</td>")
 
     const readyByType = await dashboard.fetch(
       request("/mailbox?membership=ready&actor_type=AlphaActor"),
@@ -195,7 +195,8 @@ describe("dashboard mailbox actor filter", () => {
     )
     const readyByTypeBody = await readyByType.text()
     expect(readyByType.status).toBe(200)
-    expect(readyByTypeBody).toContain("1–1 of 1")
+    expect(readyByTypeBody).toContain("1–2 of 2")
+    expect(readyByTypeBody).toContain("<td>AlphaActor</td><td>a1</td>")
     expect(readyByTypeBody).toContain("<td>AlphaActor</td><td>a2</td>")
     expect(readyByTypeBody).not.toContain("<td>BetaActor</td>")
 
@@ -205,8 +206,9 @@ describe("dashboard mailbox actor filter", () => {
     expect(claimedBody).toContain("1–2 of 2")
     expect(claimedBody).toContain('<option value="claimed" selected>Claimed</option>')
     expect(claimedBody).toContain("<td>AlphaActor</td><td>a1</td>")
+    expect(claimedBody).toContain("<td>BetaActor</td><td>b1</td>")
     expect(claimedBody).not.toContain("<td>AlphaActor</td><td>a2</td>")
-    expect(claimedBody).not.toContain("<td>BetaActor</td>")
+    expect(claimedBody).not.toContain("<td>BetaActor</td><td>a1</td>")
 
     const claimedByType = await dashboard.fetch(
       request("/mailbox?membership=claimed&actor_type=BetaActor"),
@@ -214,7 +216,9 @@ describe("dashboard mailbox actor filter", () => {
     )
     const claimedByTypeBody = await claimedByType.text()
     expect(claimedByType.status).toBe(200)
-    expect(claimedByTypeBody).toContain('<p class="empty">No records</p>')
+    expect(claimedByTypeBody).toContain("1–1 of 1")
+    expect(claimedByTypeBody).toContain("<td>BetaActor</td><td>b1</td>")
+    expect(claimedByTypeBody).not.toContain("<td>AlphaActor</td>")
 
     const claimedById = await dashboard.fetch(
       request("/mailbox?membership=claimed&actor_id=a1"),
@@ -222,8 +226,9 @@ describe("dashboard mailbox actor filter", () => {
     )
     const claimedByIdBody = await claimedById.text()
     expect(claimedById.status).toBe(200)
-    expect(claimedByIdBody).toContain("1–2 of 2")
+    expect(claimedByIdBody).toContain("1–1 of 1")
     expect(claimedByIdBody).toContain("<td>AlphaActor</td><td>a1</td>")
+    expect(claimedByIdBody).not.toContain("<td>BetaActor</td>")
 
     const unknown = await dashboard.fetch(
       request("/mailbox?membership=bogus&actor_type=AlphaActor"),
@@ -231,8 +236,9 @@ describe("dashboard mailbox actor filter", () => {
     )
     const unknownBody = await unknown.text()
     expect(unknown.status).toBe(200)
-    expect(unknownBody).toContain("1–1 of 1")
+    expect(unknownBody).toContain("1–2 of 2")
     expect(unknownBody).toContain('<option value="ready" selected>Ready</option>')
+    expect(unknownBody).toContain("<td>AlphaActor</td><td>a1</td>")
     expect(unknownBody).toContain("<td>AlphaActor</td><td>a2</td>")
   })
 
@@ -432,12 +438,12 @@ async function seedReadyMessages(): Promise<{
 }> {
   const claimed = [
     await AlphaActor.ref("a1").send.work({ tag: "a1-first" }),
-    await AlphaActor.ref("a1").send.work({ tag: "a1-second" }),
+    await BetaActor.ref("b1").send.work({ tag: "b1" }),
   ]
   const remaining = [
+    await AlphaActor.ref("a1").send.work({ tag: "a1-second" }),
     await AlphaActor.ref("a2").send.work({ tag: "a2" }),
     await BetaActor.ref("a1").send.work({ tag: "a1" }),
-    await BetaActor.ref("b1").send.work({ tag: "b1" }),
   ]
   for (const message of [...claimed, ...remaining]) {
     expect(await message.status()).toBe("ready")

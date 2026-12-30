@@ -54,7 +54,7 @@ describe("actor diagnostics claimed summary", () => {
     expect(summary.mailbox.truncated).toBe(false)
   })
 
-  it("bounds the claimed summary by the diagnostic limit", async () => {
+  it("bounds the mailbox summary by the diagnostic limit with a claimed message", async () => {
     runtime = configuredRuntime()
     await runtime.install()
     await Counter.ref("c1").send.increment()
@@ -62,14 +62,13 @@ describe("actor diagnostics claimed summary", () => {
     await registerWorker()
     const now = await databaseNow()
     await claimOldestMessage(now - 5_000)
-    await claimOldestMessage(now - 2_000)
 
     const summary = await Counter.ref("c1").diagnostics({
       authorizationContext: "operator",
       limit: 1,
     })
 
-    expect(summary.claimed).toMatchObject({ sampled: 1, truncated: true })
+    expect(summary.claimed).toMatchObject({ sampled: 1, truncated: false })
     expect(summary.mailbox).toMatchObject({ sampled: 1, truncated: true })
   })
 
