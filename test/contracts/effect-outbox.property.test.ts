@@ -8,7 +8,7 @@ import { sqlite } from "../../src/database/sqlite.js"
 import type { DatabaseConnection } from "../../src/database/types.js"
 import type { EffectRow, MessageRow } from "../../src/records.js"
 import type { EffectIntent } from "../../src/actor.js"
-import type { JsonValue } from "../../src/types.js"
+import type { EffectHandle, JsonObject, JsonValue } from "../../src/types.js"
 import {
   effectDeliveryPostconditionSchema,
   effectDeliveryPreconditionSchema,
@@ -52,6 +52,7 @@ const TABLE_PREFIX = "effect_outbox_contract_"
 const SOURCE_ACTOR_TYPE = "ContractOutboxActor"
 const SOURCE_ACTOR_ID = "contract-origin"
 const TURN_WORKER_ID = "contract-turn-worker"
+const RECOVERY_ACTOR_ID = "contract-recovery-origin"
 const EFFECT_NAME = "contractNotify"
 
 const HANDLER_MODES = ["succeed", "fail-retryable", "fail-non-retryable"] as const
@@ -140,6 +141,43 @@ class ContractEffectStagingActor extends Actor {
   }
 }
 
+class ContractRecoveryActor extends Actor {
+  static override readonly actorType = "ContractRecoveryActor"
+
+  effect: EffectHandle | null = null
+  callbacks: JsonObject[] = []
+
+  start(input: { index: number; handlerMode: HandlerMode }): void {
+    this.effect = this.emit(EFFECT_NAME, {
+      arguments: { index: input.index, handlerMode: input.handlerMode },
+      onSuccess: "done",
+      onFailure: "failed",
+      onRecovery: "recover",
+      onStatus: "inspect",
+    })
+  }
+
+  check(): void {
+    if (this.effect !== null) this.requestEffectRecovery(this.effect)
+  }
+
+  recover(payload: JsonObject): void {
+    this.callbacks.push({ callback: "recover", ...payload })
+  }
+
+  inspect(payload: JsonObject): void {
+    this.callbacks.push({ callback: "inspect", ...payload })
+  }
+
+  done(payload: JsonObject): void {
+    this.callbacks.push({ callback: "done", ...payload })
+  }
+
+  failed(payload: JsonObject): void {
+    this.callbacks.push({ callback: "failed", ...payload })
+  }
+}
+
 class HostTransactionAbort extends Error {}
 
 beforeEach(async () => {
@@ -162,6 +200,7 @@ beforeEach(async () => {
   runtime.register(ContractMessageTarget)
   runtime.register(ContractHostTarget)
   runtime.register(ContractEffectStagingActor)
+  runtime.register(ContractRecoveryActor)
   await runtime.install()
 })
 
@@ -1022,6 +1061,118 @@ describe("effect and outbox delivery contract", () => {
       ),
     ).toHaveLength(1)
   })
+
+  it(
+    "retires a recovery-managed effect through the recovery coordinator and stops ordinary delivery",
+    { timeout: 30_000 },
+    async () => {
+      await runtime.repository.resetForTesting()
+      const actorRef = runtime.ref(ContractRecoveryActor, RECOVERY_ACTOR_ID)
+      await actorRef.start({ index: 0, handlerMode: "succeed" })
+      const [stagedEffect, ...extraEffects] = await readEffectRecords()
+      if (!stagedEffect) throw new Error("expected the recovery-managed effect to be staged")
+      expect(extraEffects).toEqual([])
+      const effectId = stagedEffect.effectId
+
+      const [binding] = await readAll<{
+        recovery_operation: string | null
+        status_operation: string | null
+        retired_at_ms: number | null
+      }>(
+        `SELECT recovery_operation, status_operation, retired_at_ms
+         FROM ${runtime.repository.table("effect_recoveries")}
+         WHERE effect_id = ?`,
+        [effectId],
+      )
+      if (!binding) throw new Error("expected a recovery binding for the staged effect")
+      expect(binding.recovery_operation).toBe("recover")
+      expect(binding.status_operation).toBe("inspect")
+      expect(binding.retired_at_ms).toBeNull()
+
+      const claimed = await claimEffectAs("recovery-owner")
+      expect(claimed.id).toBe(effectId)
+      expect(claimed.status).toBe("processing")
+      expect(claimed.claimed_by).toBe("recovery-owner")
+      advance(PROCESS_ALIVE_THRESHOLD_MILLISECONDS + 1)
+      await actorRef.check()
+
+      const retired = await readEffectRecord(effectId)
+      expect(retired).toMatchObject({
+        status: "completed",
+        attemptCount: 1,
+        claimedBy: null,
+        resultJson: null,
+        errorJson: null,
+      })
+      const [retiredBinding] = await readAll<{ retired_at_ms: number | null }>(
+        `SELECT retired_at_ms
+         FROM ${runtime.repository.table("effect_recoveries")}
+         WHERE effect_id = ?`,
+        [effectId],
+      )
+      if (!retiredBinding) throw new Error("expected a retired recovery binding")
+      expect(Number(retiredBinding.retired_at_ms)).toBe(simulatedNow)
+
+      const expectedPayload = {
+        effectId,
+        arguments: { index: 0, handlerMode: "succeed" },
+        outcome: "retired",
+      }
+      const callbacks = (await readMessageIdentities()).filter(
+        (message) => message.deliveryMode === "internal",
+      )
+      expect(callbacks).toHaveLength(2)
+      const recoveryMessage = callbacks.find((message) => message.operation === "recover")
+      if (!recoveryMessage) throw new Error("expected a recovery callback message")
+      expect(recoveryMessage).toMatchObject({
+        actorType: ContractRecoveryActor.actorType,
+        actorId: RECOVERY_ACTOR_ID,
+        operation: "recover",
+        deliveryMode: "internal",
+        idempotencyKey: `effect:${effectId}:recovery`,
+      })
+      expect(JSON.parse(recoveryMessage.argumentsJson)).toEqual(expectedPayload)
+      const statusMessage = callbacks.find((message) => message.operation === "inspect")
+      if (!statusMessage) throw new Error("expected a status callback message")
+      expect(statusMessage).toMatchObject({
+        actorType: ContractRecoveryActor.actorType,
+        actorId: RECOVERY_ACTOR_ID,
+        operation: "inspect",
+        deliveryMode: "internal",
+      })
+      expect(statusMessage.idempotencyKey).toMatch(
+        new RegExp(`^effect:${effectId}:check:[0-9a-f-]+$`),
+      )
+      expect(JSON.parse(statusMessage.argumentsJson)).toEqual(expectedPayload)
+
+      const resultMessages = await readResultMessages()
+      expect(resultMessages).toEqual([])
+      assertSchema(
+        effectResultMessageInvariantsSchema,
+        { effects: await readEffectRecords(), resultMessages },
+        "recovery-managed effect result message invariants",
+      )
+
+      await expect(
+        runtime.repository.completeEffect(claimed, { late: true }),
+      ).rejects.toBeInstanceOf(LostActivation)
+      await expect(
+        runtime.repository.failEffect({
+          effect: claimed,
+          error: new Error("late recovery owner failure"),
+          retryable: true,
+        }),
+      ).rejects.toBeInstanceOf(LostActivation)
+      expect(await readEffectRecord(effectId)).toEqual(retired)
+
+      await runtime.worker().runUntilIdle()
+      const snapshot = await actorRef.snapshot()
+      expect(snapshot.callbacks).toEqual([
+        { callback: "recover", ...expectedPayload },
+        { callback: "inspect", ...expectedPayload },
+      ])
+    },
+  )
 
   it(
     "rolls back messages enqueued and effect rows written in a host transaction and keeps them on commit",
