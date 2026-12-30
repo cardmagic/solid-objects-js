@@ -384,6 +384,12 @@ describe("effect and outbox delivery contract", () => {
           async (outcome, stagedEffectCount) => {
             await runtime.repository.resetForTesting()
             let message: MessageRow
+            let stagedIntents: Array<{
+              name: string
+              argumentsJson: string
+              successOperation: string | null
+              failureOperation: string | null
+            }>
             if (outcome === "lose-fence") {
               await runtime.repository.registerProcess(TURN_WORKER_ID, "worker")
               await runtime.repository.registerProcess("contract-worker-b", "worker")
@@ -409,6 +415,12 @@ describe("effect and outbox delivery contract", () => {
                 successOperation: "done",
                 failureOperation: "failed",
               }))
+              stagedIntents = effects.map((effect) => ({
+                name: effect.name,
+                argumentsJson: JSON.stringify(effect.arguments),
+                successOperation: effect.successOperation ?? null,
+                failureOperation: effect.failureOperation ?? null,
+              }))
               advance(LEASE_DURATION_MILLISECONDS + 1)
               const takeover = await runtime.repository.claim("contract-worker-b", {
                 instanceId: message.instance_id,
@@ -432,6 +444,12 @@ describe("effect and outbox delivery contract", () => {
                 arguments: { outcome, effectCount: stagedEffectCount },
               })
               await runtime.worker().runUntilIdle()
+              stagedIntents = Array.from({ length: stagedEffectCount }, (_, index) => ({
+                name: EFFECT_NAME,
+                argumentsJson: JSON.stringify({ index }),
+                successOperation: null,
+                failureOperation: null,
+              }))
             }
             const persisted = await readEffectRecords()
             assertSchema(
@@ -440,6 +458,7 @@ describe("effect and outbox delivery contract", () => {
                 turnMessageId: message.id,
                 outcome,
                 stagedEffectCount,
+                stagedIntents,
                 persistedEffects: persisted,
               },
               `staging postcondition for ${outcome}`,

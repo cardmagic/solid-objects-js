@@ -142,7 +142,41 @@ export const effectStagingOutcomeSchema = z.enum(["commit", "raise", "reject", "
 export type EffectStagingOutcome = z.infer<typeof effectStagingOutcomeSchema>
 
 /**
- * A committed turn persists every effect it staged. A turn that raised,
+ * The identity of one effect intent staged by a turn: the effect name, its
+ * serialized arguments, and the success and failure operations its result
+ * messages invoke.
+ */
+export const stagedEffectIntentSchema = z
+  .object({
+    name: identifierSchema,
+    argumentsJson: jsonTextSchema,
+    successOperation: identifierSchema.nullable(),
+    failureOperation: identifierSchema.nullable(),
+  })
+  .strict()
+export type StagedEffectIntent = z.infer<typeof stagedEffectIntentSchema>
+
+function stagedEffectDescriptorKey(intent: StagedEffectIntent): string {
+  return JSON.stringify([
+    intent.name,
+    intent.argumentsJson,
+    intent.successOperation,
+    intent.failureOperation,
+  ])
+}
+
+function persistedEffectDescriptorKey(effect: EffectRecord): string {
+  return JSON.stringify([
+    effect.name,
+    effect.argumentsJson,
+    effect.successOperation,
+    effect.failureOperation,
+  ])
+}
+
+/**
+ * A committed turn persists every effect it staged, with the name, arguments,
+ * and success and failure operations the turn staged. A turn that raised,
  * rejected, or lost its fence persists no effect row.
  */
 export const effectStagingPostconditionSchema = z
@@ -150,10 +184,18 @@ export const effectStagingPostconditionSchema = z
     turnMessageId: identifierSchema,
     outcome: effectStagingOutcomeSchema,
     stagedEffectCount: nonNegativeIntegerSchema,
+    stagedIntents: z.array(stagedEffectIntentSchema),
     persistedEffects: z.array(effectRecordSchema),
   })
   .strict()
   .superRefine((value, context) => {
+    if (value.stagedIntents.length !== value.stagedEffectCount) {
+      context.addIssue({
+        code: "custom",
+        message: "the staged intents match the staged effect count",
+        path: ["stagedIntents"],
+      })
+    }
     const seen = new Set<string>()
     for (const [index, effect] of value.persistedEffects.entries()) {
       if (seen.has(effect.effectId)) {
@@ -179,6 +221,17 @@ export const effectStagingPostconditionSchema = z
           message: "a committed turn persists every staged effect",
           path: ["persistedEffects"],
         })
+      } else {
+        const stagedKeys = value.stagedIntents.map(stagedEffectDescriptorKey).sort()
+        const persistedKeys = value.persistedEffects.map(persistedEffectDescriptorKey).sort()
+        if (stagedKeys.some((key, index) => key !== persistedKeys[index])) {
+          context.addIssue({
+            code: "custom",
+            message:
+              "a committed turn persists each staged effect with its staged arguments and operations",
+            path: ["persistedEffects"],
+          })
+        }
       }
     } else if (value.persistedEffects.length !== 0) {
       context.addIssue({
