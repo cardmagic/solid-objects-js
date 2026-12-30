@@ -960,6 +960,198 @@ describePostgreSQL("PostgreSQL adapter", () => {
     }
   })
 
+  it("adds the claimed instance unique index on PostgreSQL", async () => {
+    if (!connectionString) throw new Error("PostgreSQL connection string is required")
+    const prefix = `pg_claim_${crypto.randomUUID().slice(0, 8)}_`
+    const claimed = `${prefix}claimed_messages`
+    const indexName = `${prefix}claimed_instance`
+    const openRuntime = () =>
+      createRuntime({
+        database: postgresql({ connectionString, maximumConnections: 2 }),
+        tableNamePrefix: prefix,
+        authorizeMessage: () => true,
+        authorizeQuery: () => true,
+        authorizeDestroy: () => true,
+        logger: quietLogger,
+      })
+    const claimedIndex = async (connection: DatabaseConnection) => {
+      const rows = await connection.all<{ name: string; is_unique: boolean }>(
+        `SELECT a.attname AS name, ix.indisunique AS is_unique
+         FROM pg_index ix
+         JOIN pg_class t ON t.oid = ix.indrelid
+         JOIN pg_class i ON i.oid = ix.indexrelid
+         JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY (ix.indkey)
+         WHERE t.oid = to_regclass(?) AND i.relname = ?`,
+        [claimed, indexName],
+      )
+      if (rows.length === 0) return undefined
+      return {
+        unique: rows.every(({ is_unique }) => Boolean(is_unique)),
+        columns: rows.map(({ name }) => name),
+      }
+    }
+    const versions = async (connection: DatabaseConnection) =>
+      (
+        await connection.all<{ version: number | bigint }>(
+          `SELECT version FROM ${prefix}schema_migrations ORDER BY version`,
+        )
+      ).map(({ version }) => Number(version))
+    const now = 1767000000000
+    const insertBaseRows = async (connection: DatabaseConnection) => {
+      await connection.run(
+        `INSERT INTO ${prefix}processes (id, kind, started_at_ms, heartbeat_at_ms, shutdown_state)
+         VALUES ('process-one', 'worker', ?, ?, 'running')`,
+        [now, now],
+      )
+      for (const instanceId of ["instance-one", "instance-two"]) {
+        await connection.run(
+          `INSERT INTO ${prefix}instances
+             (id, actor_type, actor_id, state, state_version, created_at_ms, updated_at_ms)
+           VALUES (?, 'ClaimedInstanceActor', ?, '{}', 1, ?, ?)`,
+          [instanceId, instanceId, now, now],
+        )
+      }
+      for (const [id, instanceId, sequence] of [
+        ["message-one", "instance-one", 1],
+        ["message-two", "instance-one", 2],
+        ["message-four", "instance-one", 3],
+        ["message-three", "instance-two", 1],
+      ] as const) {
+        await connection.run(
+          `INSERT INTO ${prefix}messages
+             (id, request_id, instance_id, actor_type, actor_id, sequence, operation,
+              delivery_mode, arguments, max_attempts, created_at_ms, updated_at_ms)
+           VALUES (?, ?, ?, 'ClaimedInstanceActor', ?, ?, 'run', 'async', '{}', 1, ?, ?)`,
+          [id, `request-${id}`, instanceId, instanceId, sequence, now + sequence, now],
+        )
+      }
+      await connection.run(
+        `INSERT INTO ${prefix}ready_messages (message_id, instance_id, sequence, available_at_ms)
+         VALUES ('message-two', 'instance-one', 2, ?)`,
+        [now + 1],
+      )
+    }
+    const insertClaim = (
+      connection: DatabaseConnection,
+      messageId: string,
+      instanceId: string,
+      sequence: number,
+    ) =>
+      connection.run(
+        `INSERT INTO ${claimed}
+           (message_id, instance_id, sequence, process_id, activation_token, activation_generation,
+            claimed_at_ms)
+         VALUES (?, ?, ?, 'process-one', 'activation-token', 1, ?)`,
+        [messageId, instanceId, sequence, now + sequence],
+      )
+
+    const installed = openRuntime()
+    try {
+      await installed.install()
+      const installedDatabase = installed.settings.database
+      expect(await installedDatabase.connection(versions)).toEqual([...SCHEMA_VERSIONS])
+      expect(await installedDatabase.connection(claimedIndex)).toEqual({
+        unique: true,
+        columns: ["instance_id"],
+      })
+      await installedDatabase.transaction(async (connection) => {
+        await insertBaseRows(connection)
+        await insertClaim(connection, "message-one", "instance-one", 1)
+      })
+    } finally {
+      await installed.close()
+    }
+
+    const upgraded = openRuntime()
+    const upgradedDatabase = upgraded.settings.database
+    try {
+      await upgradedDatabase.connection(async (connection) => {
+        await connection.run(`DELETE FROM ${prefix}schema_migrations WHERE version = 16`)
+        await connection.run(`DROP INDEX ${indexName}`)
+      })
+      expect(await upgradedDatabase.connection(versions)).toEqual(
+        SCHEMA_VERSIONS.filter((version) => version <= 15),
+      )
+      expect(await upgradedDatabase.connection(claimedIndex)).toBeUndefined()
+      await upgradedDatabase.transaction((connection) =>
+        insertClaim(connection, "message-four", "instance-one", 3),
+      )
+      await expect(upgraded.install()).rejects.toThrow(
+        `cannot create unique index ${indexName} on ${claimed}: duplicate claimed messages for instance-one (2 claimed messages). Remove the extra claimed messages for each instance before upgrading to schema version 16.`,
+      )
+      expect(await upgradedDatabase.connection(versions)).toEqual(
+        SCHEMA_VERSIONS.filter((version) => version <= 15),
+      )
+      expect(await upgradedDatabase.connection(claimedIndex)).toBeUndefined()
+      const keptClaims = await upgradedDatabase.connection((connection) =>
+        connection.all<{ message_id: string }>(
+          `SELECT message_id FROM ${claimed} ORDER BY message_id`,
+        ),
+      )
+      expect(keptClaims.map(({ message_id }) => message_id)).toEqual([
+        "message-four",
+        "message-one",
+      ])
+
+      await upgradedDatabase.connection((connection) =>
+        connection.run(`DELETE FROM ${claimed} WHERE message_id = 'message-four'`),
+      )
+      await upgraded.install()
+      expect(await upgradedDatabase.connection(versions)).toEqual([...SCHEMA_VERSIONS])
+      expect(await upgradedDatabase.connection(claimedIndex)).toEqual({
+        unique: true,
+        columns: ["instance_id"],
+      })
+      const keptReady = await upgradedDatabase.connection((connection) =>
+        connection.all<{ message_id: string }>(
+          `SELECT message_id FROM ${prefix}ready_messages ORDER BY message_id`,
+        ),
+      )
+      expect(keptReady.map(({ message_id }) => message_id)).toEqual(["message-two"])
+
+      await expect(
+        upgradedDatabase.transaction((connection) =>
+          insertClaim(connection, "message-four", "instance-one", 3),
+        ),
+      ).rejects.toThrow(/duplicate key|unique/i)
+      await upgradedDatabase.transaction((connection) =>
+        insertClaim(connection, "message-three", "instance-two", 1),
+      )
+      await upgradedDatabase.connection((connection) =>
+        connection.run(`DELETE FROM ${claimed} WHERE message_id = 'message-one'`),
+      )
+      await upgradedDatabase.transaction((connection) =>
+        insertClaim(connection, "message-four", "instance-one", 3),
+      )
+      const finalClaims = await upgradedDatabase.connection((connection) =>
+        connection.all<{ message_id: string }>(
+          `SELECT message_id FROM ${claimed} ORDER BY message_id`,
+        ),
+      )
+      expect(finalClaims.map(({ message_id }) => message_id)).toEqual([
+        "message-four",
+        "message-three",
+      ])
+      await upgraded.install()
+      expect(await upgradedDatabase.connection(versions)).toEqual([...SCHEMA_VERSIONS])
+    } finally {
+      try {
+        await upgradedDatabase.connection(async (connection) => {
+          const tables = await connection.all<{ name: string }>(
+            `SELECT table_name AS name FROM information_schema.tables
+             WHERE table_schema = current_schema()`,
+          )
+          const owned = tables.map(({ name }) => name).filter((name) => name.startsWith(prefix))
+          if (owned.length > 0) {
+            await connection.run(`DROP TABLE IF EXISTS ${owned.join(", ")} CASCADE`)
+          }
+        })
+      } finally {
+        await upgraded.close()
+      }
+    }
+  }, 30_000)
+
   it("rejects async sends inside a PostgreSQL connection callback", async () => {
     const { database: activeDatabase, runtime: activeRuntime } = await installGuardRuntime()
     database = activeDatabase

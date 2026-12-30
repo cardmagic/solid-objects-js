@@ -16,7 +16,8 @@ const REQUEST_ID_LOOKUP_VERSION = 12
 const REMEMBERED_KEYS_VERSION = 13
 const EFFECT_POSITION_VERSION = 14
 const REMINDER_SKIP_VERSION = 15
-const LATEST_VERSION = REMINDER_SKIP_VERSION
+const CLAIMED_INSTANCE_VERSION = 16
+const LATEST_VERSION = CLAIMED_INSTANCE_VERSION
 
 export const SCHEMA_VERSIONS: readonly number[] = Object.freeze(
   Array.from({ length: LATEST_VERSION }, (_unused, index) => index + 1),
@@ -413,6 +414,16 @@ export async function installSchema(options: {
     })
   }
 
+  if (!installedVersions.has(CLAIMED_INSTANCE_VERSION)) {
+    await installClaimedInstanceIndex({ connection, family, table: table, prefix })
+    await recordMigration({
+      connection,
+      table: table("schema_migrations"),
+      version: CLAIMED_INSTANCE_VERSION,
+      schemaIdentity,
+    })
+  }
+
   if (installedVersions.has(POLLING_INDEXES_VERSION)) return
   const pollingIndexes = [
     ["effects", `${prefix}effects_poll`, "status, available_at_ms, id"],
@@ -523,6 +534,44 @@ async function installReminderSkip(options: {
     await connection.run(`ALTER TABLE ${reminders} ADD COLUMN ${ifExists}last_run_at_ms BIGINT`)
   }
   if (!allowsSkip) await replaceMissedPolicyCheck({ connection, family, table: reminders, prefix })
+}
+
+async function installClaimedInstanceIndex(options: {
+  connection: DatabaseConnection
+  family: DatabaseFamily
+  table: (name: string) => string
+  prefix: string
+}): Promise<void> {
+  const { connection, family, table, prefix } = options
+  const claimed = table("claimed_messages")
+  const duplicates = await connection.all<{
+    instance_id: string
+    claimed_count: number | bigint
+  }>(
+    `SELECT instance_id, COUNT(*) AS claimed_count FROM ${claimed}
+     GROUP BY instance_id HAVING COUNT(*) > 1
+     ORDER BY instance_id LIMIT 20`,
+  )
+  if (duplicates.length > 0) {
+    const rows = duplicates
+      .map(
+        ({ instance_id, claimed_count }) =>
+          `${instance_id} (${Number(claimed_count)} claimed messages)`,
+      )
+      .join(", ")
+    const more = duplicates.length === 20 ? ", ..." : ""
+    throw new Error(
+      `cannot create unique index ${prefix}claimed_instance on ${claimed}: duplicate claimed messages for ${rows}${more}. Remove the extra claimed messages for each instance before upgrading to schema version 16.`,
+    )
+  }
+  await createIndex({
+    connection,
+    family,
+    table: claimed,
+    name: `${prefix}claimed_instance`,
+    columns: "instance_id",
+    kind: "unique",
+  })
 }
 
 async function missedPolicyAllowsSkip(options: {

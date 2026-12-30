@@ -200,7 +200,14 @@ back with a later `available_at_ms`. The `ready_poll` index on
 
 One row for each message that a worker claimed and runs now. The row goes away
 when the turn finishes, or when the message goes back to `ready_messages` for a
-retry. The row also goes away when its process row is deleted.
+retry. The row also goes away when its process row is deleted. The unique
+index `claimed_instance` on `(instance_id)` allows one claimed message per
+actor at a time; schema version 16 added it. An older database that has two
+claimed messages for one instance fails the upgrade with an error that names
+the instances and leaves every claim row in place until an operator removes
+the extra rows. Stop processes that run an older runtime before the first
+`runtime.install()` upgrades the database, because an older runtime rejects a
+newer schema version.
 
 | Column                  | Meaning                                                            |
 | ----------------------- | ------------------------------------------------------------------ |
