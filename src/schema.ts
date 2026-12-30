@@ -573,10 +573,22 @@ async function installClaimedInstanceIndex(options: {
         `cannot record schema version 16: index ${name} already exists on table ${existing.table} instead of ${claimed}. Drop or rename the existing index before running install again.`,
       )
     }
-    if (!existing.unique || existing.columns.join(",") !== "instance_id") {
+    if (
+      !existing.unique ||
+      existing.partial ||
+      !existing.valid ||
+      existing.columns.join(",") !== "instance_id"
+    ) {
       const columns = existing.columns.length > 0 ? existing.columns.join(", ") : "unknown"
+      const description = !existing.unique
+        ? "non-unique"
+        : existing.partial
+          ? "partial unique"
+          : !existing.valid
+            ? "invalid unique"
+            : "unique"
       throw new Error(
-        `cannot record schema version 16: index ${name} on ${claimed} already exists as ${existing.unique ? "unique" : "non-unique"} on (${columns}) instead of a unique index on (instance_id). Drop or repair the existing index before running install again.`,
+        `cannot record schema version 16: index ${name} on ${claimed} already exists as ${description} on (${columns}) instead of a unique index on (instance_id). Drop or repair the existing index before running install again.`,
       )
     }
     return
@@ -596,25 +608,35 @@ async function existingIndex(options: {
   family: DatabaseFamily
   table: string
   name: string
-}): Promise<{ table: string; unique: boolean; columns: string[] } | undefined> {
+}): Promise<
+  | { table: string; unique: boolean; partial: boolean; valid: boolean; columns: string[] }
+  | undefined
+> {
   const { connection, family, table, name } = options
   if (family === "sqlite") {
-    const index = await connection.get<{ table_name: string }>(
-      `SELECT tbl_name AS table_name FROM sqlite_master WHERE type = 'index' AND name = ?`,
+    const index = await connection.get<{ name: string; table_name: string }>(
+      `SELECT name, tbl_name AS table_name FROM sqlite_master
+       WHERE type = 'index' AND lower(name) = lower(?)`,
       [name],
     )
     if (!index) return undefined
-    const flags = await connection.get<{ is_unique: number | bigint }>(
-      `SELECT "unique" AS is_unique FROM pragma_index_list(?) WHERE name = ?`,
-      [index.table_name, name],
+    const flags = await connection.get<{
+      is_unique: number | bigint
+      is_partial: number | bigint
+    }>(
+      `SELECT "unique" AS is_unique, "partial" AS is_partial
+       FROM pragma_index_list(?) WHERE lower(name) = lower(?)`,
+      [index.table_name, index.name],
     )
     const columns = await connection.all<{ name: string | null }>(
       `SELECT name FROM pragma_index_info(?)`,
-      [name],
+      [index.name],
     )
     return {
       table: index.table_name,
       unique: Number(flags?.is_unique ?? 0) === 1,
+      partial: Number(flags?.is_partial ?? 0) === 1,
+      valid: true,
       columns: columns.flatMap(({ name: column }) => (column === null ? [] : [column])),
     }
   }
@@ -622,16 +644,20 @@ async function existingIndex(options: {
     const rows = await connection.all<{
       table_name: string
       is_unique: number | bigint
+      is_partial: number | bigint
+      is_valid: number | bigint
       column_name: string | null
     }>(
       `SELECT t.relname AS table_name,
               CASE WHEN ix.indisunique THEN 1 ELSE 0 END AS is_unique,
-              a.attname AS column_name
+              CASE WHEN ix.indpred IS NOT NULL THEN 1 ELSE 0 END AS is_partial,
+              CASE WHEN ix.indisvalid THEN 1 ELSE 0 END AS is_valid,
+              CASE WHEN ix.indnkeyatts = 1 THEN a.attname ELSE NULL END AS column_name
        FROM pg_index ix
        JOIN pg_class i ON i.oid = ix.indexrelid
        JOIN pg_class t ON t.oid = ix.indrelid
        JOIN pg_namespace n ON n.oid = t.relnamespace
-       LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ANY (ix.indkey)
+       LEFT JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = ix.indkey[0]
        WHERE n.nspname = current_schema() AND i.relname = ?`,
       [name],
     )
@@ -639,13 +665,18 @@ async function existingIndex(options: {
     return {
       table: rows[0]!.table_name,
       unique: Number(rows[0]!.is_unique) === 1,
+      partial: Number(rows[0]!.is_partial) === 1,
+      valid: Number(rows[0]!.is_valid) === 1,
       columns: rows.flatMap(({ column_name }) => (column_name === null ? [] : [column_name])),
     }
   }
-  const rows = await connection.all<{ column_name: string; non_unique: number | bigint }>(
+  const rows = await connection.all<{
+    column_name: string | null
+    non_unique: number | bigint
+  }>(
     `SELECT COLUMN_NAME AS column_name, NON_UNIQUE AS non_unique
      FROM information_schema.STATISTICS
-     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?
+     WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND LOWER(INDEX_NAME) = LOWER(?)
      ORDER BY SEQ_IN_INDEX`,
     [table, name],
   )
@@ -653,7 +684,11 @@ async function existingIndex(options: {
   return {
     table,
     unique: rows.every(({ non_unique }) => Number(non_unique) === 0),
-    columns: rows.map(({ column_name }) => column_name.toLowerCase()),
+    partial: false,
+    valid: true,
+    columns: rows.flatMap(({ column_name }) =>
+      column_name === null ? [] : [column_name.toLowerCase()],
+    ),
   }
 }
 

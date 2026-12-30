@@ -286,6 +286,61 @@ describe("claimed instance unique index", () => {
     expect(await runtime.settings.database.connection(sqliteIndex)).toEqual(EXPECTED_INDEX)
   })
 
+  it("rejects partial and differently cased conflicting indexes", async () => {
+    const path = temporaryDatabasePath()
+    runtime = configuredRuntime(sqlite({ path }))
+    await runtime.install()
+    await runtime.close()
+    runtime = undefined
+
+    const partial = new DatabaseSync(path)
+    partial.exec(`DELETE FROM ${PREFIX}schema_migrations WHERE version = ${fixture.schemaVersion}`)
+    partial.exec(`DROP INDEX ${INDEX_NAME}`)
+    partial.exec(
+      `CREATE UNIQUE INDEX ${INDEX_NAME} ON ${CLAIMED_TABLE} (instance_id) WHERE message_id IS NOT NULL`,
+    )
+    partial.close()
+
+    runtime = configuredRuntime(sqlite({ path }))
+    await expect(runtime.install()).rejects.toThrow(
+      `cannot record schema version 16: index ${INDEX_NAME} on ${CLAIMED_TABLE} already exists as ` +
+        "partial unique on (instance_id) instead of a unique index on (instance_id). " +
+        "Drop or repair the existing index before running install again.",
+    )
+    expect(await schemaVersions(runtime)).toEqual(
+      SCHEMA_VERSIONS.filter((version) => version <= fixture.upgrade.fromVersion),
+    )
+    await runtime.close()
+    runtime = undefined
+
+    const upperName = INDEX_NAME.toUpperCase()
+    const conflict = new DatabaseSync(path)
+    conflict.exec(`DROP INDEX ${INDEX_NAME}`)
+    conflict.exec(`CREATE UNIQUE INDEX "${upperName}" ON ${CLAIMED_TABLE} (sequence)`)
+    conflict.close()
+
+    runtime = configuredRuntime(sqlite({ path }))
+    await expect(runtime.install()).rejects.toThrow(
+      `cannot record schema version 16: index ${INDEX_NAME} on ${CLAIMED_TABLE} already exists as ` +
+        "unique on (sequence) instead of a unique index on (instance_id). " +
+        "Drop or repair the existing index before running install again.",
+    )
+    expect(await schemaVersions(runtime)).toEqual(
+      SCHEMA_VERSIONS.filter((version) => version <= fixture.upgrade.fromVersion),
+    )
+    await runtime.close()
+    runtime = undefined
+
+    const finish = new DatabaseSync(path)
+    finish.exec(`DROP INDEX "${upperName}"`)
+    finish.close()
+
+    runtime = configuredRuntime(sqlite({ path }))
+    await runtime.install()
+    expect(await schemaVersions(runtime)).toEqual([...SCHEMA_VERSIONS])
+    expect(await runtime.settings.database.connection(sqliteIndex)).toEqual(EXPECTED_INDEX)
+  })
+
   it("names at most 20 duplicate instances in the upgrade error", async () => {
     const path = temporaryDatabasePath()
     runtime = configuredRuntime(sqlite({ path }))
