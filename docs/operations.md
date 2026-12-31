@@ -248,7 +248,10 @@ the confirmation prompt, and `--yes` skips the confirmation prompt in the
 report output. `init` adds a `## Solid Objects` pointer section naming the
 installed agent guide and packaged skill to `AGENTS.md` in the current
 directory, creating the file when missing, appending to existing content, and
-reporting when the section is already present. `inspect ACTOR_TYPE ACTOR_ID
+reporting when the section is already present. It also creates a starter
+`solid-objects.config.js` with a SQLite runtime in the current directory when
+missing, leaves an existing config file unchanged, and prints one line for the
+`AGENTS.md` result and one line for the config result. `inspect ACTOR_TYPE ACTOR_ID
 [--limit N]` prints one actor's diagnostics
 from `runtime.diagnostics()`; write `--` before a flag-like argument, for
 example `solid-objects inspect Counter -- --shard`. `outcome MESSAGE_ID` and
