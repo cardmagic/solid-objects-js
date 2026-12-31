@@ -167,6 +167,14 @@ ACTOR_ID --idempotency-key KEY` CLI commands read one message's outcome as
   example `cannot send query "count" on Counter; queries are read directly, so use runtime.invoke() or reference.count; available operations: add, reset`.
   Calling `runtime.invoke()` on a declared query still reads it, and valid
   operations work unchanged.
+- Unknown operation errors from `runtime.enqueueInternalMessage()` and
+  `runtime.enqueueInternalMessageInTransaction()` now name the actor type and
+  list the actor's operations and queries, for example
+  `unknown operation "ad" on Counter; available operations: add, reset; available queries: count, double`.
+  Retrying a dead letter whose operation is no longer declared and dispatching
+  a reminder whose operation is no longer declared include the same actor type
+  and lists after their `unknown dead-letter operation` and
+  `unknown reminder operation` prefixes. Valid calls work unchanged.
 - `runtime.administration.pause()` and `.resume()` now throw `UnknownInstance`,
   a new `SolidObjectsError` subclass exported from the package root, when the
   actor type and ID match no instance, including a destroyed instance. The

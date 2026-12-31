@@ -1139,7 +1139,11 @@ export class SolidObjectsRuntime {
     const actor = this.fetchActor(deadLetter.actor_type)
     if (!actor.operations.has(deadLetter.operation)) {
       throw new UnknownOperation(
-        `unknown dead-letter operation ${JSON.stringify(deadLetter.operation)}`,
+        operationGuidance({
+          actor,
+          operation: deadLetter.operation,
+          subject: "unknown dead-letter operation",
+        }),
       )
     }
     const actorIdentity = await this.administrationIdentity(options.authorizationContext)
@@ -2046,7 +2050,11 @@ export class SolidObjectsRuntime {
         const dispatchOperation = claimed.message_operation ?? claimed.operation
         if (!actor.operations.has(dispatchOperation)) {
           throw new UnknownOperation(
-            `unknown reminder operation ${JSON.stringify(dispatchOperation)}`,
+            operationGuidance({
+              actor,
+              operation: dispatchOperation,
+              subject: "unknown reminder operation",
+            }),
           )
         }
       },
@@ -2110,7 +2118,9 @@ export class SolidObjectsRuntime {
     this.assertOutsideDatabaseScope({ actorType, actorId, operation })
     const actor = this.fetchActor(actorType)
     if (!actor.operations.has(operation)) {
-      throw new UnknownOperation(`unknown operation ${JSON.stringify(operation)}`)
+      throw new UnknownOperation(
+        operationGuidance({ actor, operation, subject: "unknown operation" }),
+      )
     }
     const argumentsObject = jsonObject(argumentsValue, { maxBytes: this.settings.maxPayloadBytes })
     const message = await this.repository.enqueue({
@@ -2140,7 +2150,9 @@ export class SolidObjectsRuntime {
     const { actorType, actorId, operation, argumentsValue = {}, idempotencyKey } = options
     const actor = this.fetchActor(actorType)
     if (!actor.operations.has(operation)) {
-      throw new UnknownOperation(`unknown operation ${JSON.stringify(operation)}`)
+      throw new UnknownOperation(
+        operationGuidance({ actor, operation, subject: "unknown operation" }),
+      )
     }
     const argumentsObject = jsonObject(argumentsValue, { maxBytes: this.settings.maxPayloadBytes })
     return this.repository.enqueueInTransaction(connection, {

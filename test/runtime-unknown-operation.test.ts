@@ -51,6 +51,36 @@ class Sorted extends Actor {
   apple(): void {}
 }
 
+class Faulty extends Actor {
+  static override readonly actorType = "Faulty"
+
+  get omega(): number {
+    return 0
+  }
+
+  explode(): never {
+    throw new Error("boom")
+  }
+
+  zeta(): void {}
+
+  alpha(): void {}
+}
+
+class Alarm extends Actor {
+  static override readonly actorType = "Alarm"
+
+  fired = 0
+
+  arm(): void {
+    this.schedule({ at: new Date(0) }).fire()
+  }
+
+  fire(): void {
+    this.fired += 1
+  }
+}
+
 let runtime: SolidObjectsRuntime | undefined
 
 afterEach(async () => {
@@ -83,6 +113,94 @@ describe("runtime unknown operation guidance", () => {
       'unknown actor operation "ad" on Counter; available operations: add, reset; available queries: count, double',
     )
     expect(await messageCount(active)).toBe(0)
+  })
+
+  it("names the actor type and lists its operations and queries from enqueueInternalMessage()", async () => {
+    const active = await installedRuntime()
+
+    const error = await unknownOperationError(() =>
+      active.enqueueInternalMessage({
+        actorType: "Counter",
+        actorId: "internal-typo",
+        operation: "ad",
+      }),
+    )
+
+    expect(error.message).toBe(
+      'unknown operation "ad" on Counter; available operations: add, reset; available queries: count, double',
+    )
+    expect(await messageCount(active)).toBe(0)
+  })
+
+  it("names the actor type and lists its operations and queries from enqueueInternalMessageInTransaction()", async () => {
+    const active = await installedRuntime()
+
+    const error = await unknownOperationError(() =>
+      active.settings.database.transaction((connection) =>
+        active.enqueueInternalMessageInTransaction(connection, {
+          actorType: "Counter",
+          actorId: "transaction-typo",
+          operation: "ad",
+        }),
+      ),
+    )
+
+    expect(error.message).toBe(
+      'unknown operation "ad" on Counter; available operations: add, reset; available queries: count, double',
+    )
+    expect(await messageCount(active)).toBe(0)
+  })
+
+  it("sorts names and prints none for empty lists from the internal enqueue paths", async () => {
+    const active = await installedRuntime()
+
+    const empty = await unknownOperationError(() =>
+      active.enqueueInternalMessage({ actorType: "Blank", actorId: "blank", operation: "go" }),
+    )
+    expect(empty.message).toBe(
+      'unknown operation "go" on Blank; available operations: none; available queries: none',
+    )
+
+    const unsorted = await unknownOperationError(() =>
+      active.settings.database.transaction((connection) =>
+        active.enqueueInternalMessageInTransaction(connection, {
+          actorType: "Sorted",
+          actorId: "sorted",
+          operation: "nope",
+        }),
+      ),
+    )
+    expect(unsorted.message).toBe(
+      'unknown operation "nope" on Sorted; available operations: apple, zebra; available queries: alpha, zeta',
+    )
+    expect(await messageCount(active)).toBe(0)
+  })
+
+  it("keeps valid internal enqueues working", async () => {
+    const active = await installedRuntime()
+
+    const sent = await active.enqueueInternalMessage({
+      actorType: "Counter",
+      actorId: "internal-valid",
+      operation: "add",
+      argumentsValue: { by: 2 },
+    })
+    expect(await sent.status()).toBe("ready")
+    await active.testing.drain()
+    const counter = active.ref(Counter, "internal-valid")
+    expect(await active.invoke({ reference: counter, operation: "count" })).toBe(2)
+
+    const queued = await active.settings.database.transaction((connection) =>
+      active.enqueueInternalMessageInTransaction(connection, {
+        actorType: "Counter",
+        actorId: "internal-valid",
+        operation: "add",
+        argumentsValue: { by: 3 },
+      }),
+    )
+    active.announceInternalMessage(queued)
+    await active.testing.drain()
+    expect(await active.invoke({ reference: counter, operation: "count" })).toBe(5)
   })
 
   it("tells sendMessage() callers that a declared query is read with invoke() or the reference", async () => {
@@ -161,6 +279,55 @@ describe("runtime unknown operation guidance", () => {
       'unknown operation "nope" on Sorted; available operations: apple, zebra; available queries: alpha, zeta',
     )
     expect(await messageCount(active)).toBe(0)
+  })
+
+  it("keeps the dead-letter prefix and adds the actor type, operations, and queries", async () => {
+    const active = await installedRuntime({ maxAttempts: 1 })
+    const failed = await active.sendMessage({
+      reference: active.ref(Faulty, "dead-letter"),
+      operation: "explode",
+    })
+    await active.worker().runUntilIdle()
+    expect(await failed.status()).toBe("dead")
+    const deadLetters = await active.deadLetters.all({ authorizationContext: "operator" })
+    expect(deadLetters).toHaveLength(1)
+    await active.settings.database.connection((connection) =>
+      connection.run(
+        `UPDATE ${active.repository.table("messages")} SET operation = 'removedOperation' WHERE actor_type = 'Faulty' AND actor_id = 'dead-letter'`,
+      ),
+    )
+
+    const error = await unknownOperationError(() =>
+      active.retryDeadLetter(deadLetters[0]!.id, { authorizationContext: "operator" }),
+    )
+
+    expect(error.message).toBe(
+      'unknown dead-letter operation "removedOperation" on Faulty; available operations: alpha, explode, zeta; available queries: omega',
+    )
+  })
+
+  it("keeps the reminder prefix and adds the actor type, operations, and queries", async () => {
+    const active = await installedRuntime()
+    await active.invoke({ reference: active.ref(Alarm, "paused-reminder"), operation: "arm" })
+    await active.settings.database.connection((connection) =>
+      connection.run(
+        `UPDATE ${active.repository.table("reminders")} SET message_operation = 'removedOperation'`,
+      ),
+    )
+
+    expect(await active.reminderScheduler().runUntilIdle()).toBe(1)
+
+    const reminder = await active.settings.database.connection((connection) =>
+      connection.get<{ status: string; error: string }>(
+        `SELECT status, error FROM ${active.repository.table("reminders")}`,
+      ),
+    )
+    expect(reminder?.status).toBe("paused")
+    expect(JSON.parse(reminder?.error ?? "{}")).toEqual({
+      name: "UnknownOperation",
+      message:
+        'unknown reminder operation "removedOperation" on Alarm; available operations: arm, fire; available queries: fired',
+    })
   })
 
   it("keeps valid sends, invocations, and query reads working", async () => {
@@ -274,8 +441,10 @@ async function messageCount(activeRuntime: SolidObjectsRuntime): Promise<number>
   return Number(rows[0]?.count ?? 0)
 }
 
-async function installedRuntime(): Promise<SolidObjectsRuntime> {
-  runtime = configuredRuntime()
+async function installedRuntime(
+  overrides: Partial<SolidObjectsConfiguration> = {},
+): Promise<SolidObjectsRuntime> {
+  runtime = configuredRuntime(overrides)
   await runtime.install()
   return runtime
 }
@@ -296,5 +465,7 @@ function configuredRuntime(
   runtime.register(Actions)
   runtime.register(Blank)
   runtime.register(Sorted)
+  runtime.register(Faulty)
+  runtime.register(Alarm)
   return runtime
 }
