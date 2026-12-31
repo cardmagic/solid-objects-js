@@ -1,0 +1,1008 @@
+import { z } from "zod"
+
+const identifierSchema = z.string().min(1)
+
+const nonNegativeIntegerSchema = z.number().int().min(0)
+
+const positiveIntegerSchema = z.number().int().min(1)
+
+const timestampSchema = z.number().int().min(0)
+
+const positiveIntegerTextSchema = z
+  .string()
+  .regex(/^[1-9]\d*$/, "text is not a positive integer revision")
+
+type JsonTextResult = { ok: true; value: unknown } | { ok: false }
+
+function parseJsonText(text: string, context: z.RefinementCtx): JsonTextResult {
+  try {
+    const value: unknown = JSON.parse(text)
+    if (value === undefined) {
+      context.addIssue({ code: "custom", message: "JSON text cannot be undefined", path: [] })
+      return { ok: false }
+    }
+    return { ok: true, value }
+  } catch {
+    context.addIssue({ code: "custom", message: "text is not valid JSON", path: [] })
+    return { ok: false }
+  }
+}
+
+function isUniqueStringArray(value: unknown): boolean {
+  return (
+    Array.isArray(value) &&
+    value.every((item) => typeof item === "string" && item.length > 0) &&
+    new Set(value).size === value.length
+  )
+}
+
+const jsonTextSchema = z.string().superRefine((text, context) => {
+  parseJsonText(text, context)
+})
+
+const jsonObjectTextSchema = z.string().superRefine((text, context) => {
+  const parsed = parseJsonText(text, context)
+  if (!parsed.ok) return
+  const value = parsed.value
+  if (value === null || typeof value !== "object" || Array.isArray(value)) {
+    context.addIssue({ code: "custom", message: "text is not a JSON object", path: [] })
+  }
+})
+
+const jsonStringArrayTextSchema = z.string().superRefine((text, context) => {
+  const parsed = parseJsonText(text, context)
+  if (!parsed.ok) return
+  if (!isUniqueStringArray(parsed.value)) {
+    context.addIssue({
+      code: "custom",
+      message: "text is not a JSON array of unique observable names",
+      path: [],
+    })
+  }
+})
+
+function parsedJson(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return undefined
+  }
+}
+
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map((item) => canonicalJson(item)).join(",")}]`
+  }
+  if (value !== null && typeof value === "object") {
+    const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) =>
+      left < right ? -1 : left > right ? 1 : 0,
+    )
+    return `{${entries
+      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
+      .join(",")}}`
+  }
+  return JSON.stringify(value) ?? "null"
+}
+
+function jsonTextsMatch(left: string, right: string): boolean {
+  return canonicalJson(parsedJson(left)) === canonicalJson(parsedJson(right))
+}
+
+export const broadcastStatusSchema = z.enum(["pending", "processing", "delivered", "dead"])
+
+export type BroadcastStatus = z.infer<typeof broadcastStatusSchema>
+
+export const broadcastRecordSchema = z
+  .object({
+    id: identifierSchema,
+    messageId: identifierSchema,
+    instanceId: identifierSchema,
+    actorType: identifierSchema,
+    actorId: identifierSchema,
+    stateRevision: positiveIntegerSchema,
+    observablesJson: jsonObjectTextSchema,
+    invalidationsJson: jsonStringArrayTextSchema,
+    status: broadcastStatusSchema,
+    attemptCount: nonNegativeIntegerSchema,
+    availableAtMilliseconds: timestampSchema,
+    claimedBy: identifierSchema.nullable(),
+    errorJson: jsonTextSchema.nullable(),
+  })
+  .strict()
+  .superRefine((broadcast, context) => {
+    if (broadcast.status === "processing" && broadcast.claimedBy === null) {
+      context.addIssue({
+        code: "custom",
+        message: "a processing broadcast names its claimant",
+        path: ["claimedBy"],
+      })
+    }
+    if (broadcast.status !== "processing" && broadcast.claimedBy !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "only a processing broadcast keeps a claimant",
+        path: ["claimedBy"],
+      })
+    }
+    if (broadcast.status !== "pending" && broadcast.attemptCount === 0) {
+      context.addIssue({
+        code: "custom",
+        message: "a claimed, delivered or dead broadcast counts at least one attempt",
+        path: ["attemptCount"],
+      })
+    }
+    if (broadcast.status === "dead" && broadcast.errorJson === null) {
+      context.addIssue({
+        code: "custom",
+        message: "a dead broadcast records the error that killed it",
+        path: ["errorJson"],
+      })
+    }
+    if (broadcast.status === "delivered" && broadcast.errorJson !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "a delivered broadcast clears its error",
+        path: ["errorJson"],
+      })
+    }
+  })
+
+export type BroadcastRecord = z.infer<typeof broadcastRecordSchema>
+
+export const broadcastMessageFactSchema = z
+  .object({
+    messageId: identifierSchema,
+    instanceId: identifierSchema,
+    actorType: identifierSchema,
+    actorId: identifierSchema,
+    sequence: positiveIntegerSchema,
+    operation: identifierSchema,
+    committed: z.boolean(),
+  })
+  .strict()
+
+export type BroadcastMessageFact = z.infer<typeof broadcastMessageFactSchema>
+
+export const broadcastProjectionExpectationSchema = z
+  .object({
+    messageId: identifierSchema,
+    instanceId: identifierSchema,
+    actorType: identifierSchema,
+    actorId: identifierSchema,
+    stateRevision: positiveIntegerSchema,
+    observablesJson: jsonObjectTextSchema,
+    invalidationsJson: jsonStringArrayTextSchema,
+  })
+  .strict()
+
+export type BroadcastProjectionExpectation = z.infer<typeof broadcastProjectionExpectationSchema>
+
+export const broadcastStagingOutcomeSchema = z.enum(["commit", "raise", "reject"])
+
+export type BroadcastStagingOutcome = z.infer<typeof broadcastStagingOutcomeSchema>
+
+function projectionMatchesExpectation(
+  expectation: BroadcastProjectionExpectation,
+  record: BroadcastRecord,
+): boolean {
+  return (
+    expectation.messageId === record.messageId &&
+    expectation.instanceId === record.instanceId &&
+    expectation.actorType === record.actorType &&
+    expectation.actorId === record.actorId &&
+    expectation.stateRevision === record.stateRevision &&
+    jsonTextsMatch(expectation.observablesJson, record.observablesJson) &&
+    jsonTextsMatch(expectation.invalidationsJson, record.invalidationsJson)
+  )
+}
+
+function expectationBelongsToMessage(
+  expectation: BroadcastProjectionExpectation,
+  message: BroadcastMessageFact,
+): boolean {
+  return (
+    expectation.messageId === message.messageId &&
+    expectation.instanceId === message.instanceId &&
+    expectation.actorType === message.actorType &&
+    expectation.actorId === message.actorId &&
+    expectation.stateRevision === message.sequence
+  )
+}
+
+export const broadcastStagingPostconditionSchema = z
+  .object({
+    message: broadcastMessageFactSchema,
+    outcome: broadcastStagingOutcomeSchema,
+    expected: z.array(broadcastProjectionExpectationSchema),
+    persisted: z.array(broadcastRecordSchema),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { message, outcome, expected, persisted } = value
+    const expectedMessageIds = new Set<string>()
+    for (const [index, expectation] of expected.entries()) {
+      if (expectedMessageIds.has(expectation.messageId)) {
+        context.addIssue({
+          code: "custom",
+          message: "a turn stages at most one expected broadcast projection",
+          path: ["expected", index, "messageId"],
+        })
+      }
+      expectedMessageIds.add(expectation.messageId)
+      if (!expectationBelongsToMessage(expectation, message)) {
+        context.addIssue({
+          code: "custom",
+          message: "an expected broadcast projection belongs to the staged turn at its revision",
+          path: ["expected", index],
+        })
+      }
+    }
+    const persistedIds = new Set<string>()
+    for (const [index, record] of persisted.entries()) {
+      if (persistedIds.has(record.id)) {
+        context.addIssue({
+          code: "custom",
+          message: "persisted broadcasts have unique ids",
+          path: ["persisted", index, "id"],
+        })
+      }
+      persistedIds.add(record.id)
+    }
+    if (outcome === "commit") {
+      if (!message.committed) {
+        context.addIssue({
+          code: "custom",
+          message: "a committed outcome requires a committed turn",
+          path: ["message", "committed"],
+        })
+      }
+      if (persisted.length !== expected.length) {
+        context.addIssue({
+          code: "custom",
+          message: "a committed turn persists exactly the broadcasts it staged",
+          path: ["persisted"],
+        })
+      } else {
+        for (const [index, expectation] of expected.entries()) {
+          const record = persisted[index]
+          if (!record || !projectionMatchesExpectation(expectation, record)) {
+            context.addIssue({
+              code: "custom",
+              message: "a committed turn persists the observable projection it staged",
+              path: ["persisted", index],
+            })
+          }
+        }
+      }
+      for (const [index, record] of persisted.entries()) {
+        if (record.messageId !== message.messageId) {
+          context.addIssue({
+            code: "custom",
+            message: "a persisted broadcast belongs to the staged turn",
+            path: ["persisted", index, "messageId"],
+          })
+        }
+        if (
+          record.status !== "pending" ||
+          record.attemptCount !== 0 ||
+          record.claimedBy !== null ||
+          record.errorJson !== null
+        ) {
+          context.addIssue({
+            code: "custom",
+            message: "a staged broadcast starts pending, unclaimed, unattempted and without error",
+            path: ["persisted", index],
+          })
+        }
+      }
+    } else {
+      if (message.committed) {
+        context.addIssue({
+          code: "custom",
+          message: "an uncommitted outcome requires a turn that did not commit",
+          path: ["outcome"],
+        })
+      }
+      if (expected.length !== 0) {
+        context.addIssue({
+          code: "custom",
+          message: "an uncommitted turn stages no expected broadcast projection",
+          path: ["expected"],
+        })
+      }
+      if (persisted.length !== 0) {
+        context.addIssue({
+          code: "custom",
+          message: "an uncommitted turn persists no broadcast",
+          path: ["persisted"],
+        })
+      }
+    }
+  })
+
+export type BroadcastStagingPostcondition = z.infer<typeof broadcastStagingPostconditionSchema>
+
+export const broadcastStagingInvariantSchema = z
+  .object({
+    messages: z.array(broadcastMessageFactSchema),
+    broadcasts: z.array(broadcastRecordSchema),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { messages, broadcasts } = value
+    const messagesById = new Map<string, BroadcastMessageFact>()
+    for (const [index, message] of messages.entries()) {
+      if (messagesById.has(message.messageId)) {
+        context.addIssue({
+          code: "custom",
+          message: "message facts have unique message ids",
+          path: ["messages", index, "messageId"],
+        })
+      }
+      messagesById.set(message.messageId, message)
+    }
+    const broadcastIds = new Set<string>()
+    const broadcastMessageIds = new Set<string>()
+    const revisionKeys = new Set<string>()
+    for (const [index, broadcast] of broadcasts.entries()) {
+      if (broadcastIds.has(broadcast.id)) {
+        context.addIssue({
+          code: "custom",
+          message: "broadcasts have unique ids",
+          path: ["broadcasts", index, "id"],
+        })
+      }
+      broadcastIds.add(broadcast.id)
+      if (broadcastMessageIds.has(broadcast.messageId)) {
+        context.addIssue({
+          code: "custom",
+          message: "a turn stages at most one broadcast",
+          path: ["broadcasts", index, "messageId"],
+        })
+      }
+      broadcastMessageIds.add(broadcast.messageId)
+      const revisionKey = `${broadcast.instanceId}\u0000${broadcast.stateRevision}`
+      if (revisionKeys.has(revisionKey)) {
+        context.addIssue({
+          code: "custom",
+          message: "an instance revision stages at most one broadcast",
+          path: ["broadcasts", index],
+        })
+      }
+      revisionKeys.add(revisionKey)
+      const message = messagesById.get(broadcast.messageId)
+      if (!message) {
+        context.addIssue({
+          code: "custom",
+          message: "a broadcast belongs to a recorded message",
+          path: ["broadcasts", index, "messageId"],
+        })
+        continue
+      }
+      if (!message.committed) {
+        context.addIssue({
+          code: "custom",
+          message: "only a committed turn leaves a broadcast",
+          path: ["broadcasts", index],
+        })
+      }
+      if (
+        broadcast.instanceId !== message.instanceId ||
+        broadcast.actorType !== message.actorType ||
+        broadcast.actorId !== message.actorId ||
+        broadcast.stateRevision !== message.sequence
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "a broadcast belongs to its committed turn at the turn's state revision",
+          path: ["broadcasts", index],
+        })
+      }
+    }
+  })
+
+export type BroadcastStagingInvariant = z.infer<typeof broadcastStagingInvariantSchema>
+
+export const broadcastClaimSourceSchema = z.enum(["pending", "stale-processing"])
+
+export type BroadcastClaimSource = z.infer<typeof broadcastClaimSourceSchema>
+
+function claimPreservesBroadcast(previous: BroadcastRecord, claimed: BroadcastRecord): boolean {
+  return (
+    previous.id === claimed.id &&
+    previous.messageId === claimed.messageId &&
+    previous.instanceId === claimed.instanceId &&
+    previous.actorType === claimed.actorType &&
+    previous.actorId === claimed.actorId &&
+    previous.stateRevision === claimed.stateRevision &&
+    previous.observablesJson === claimed.observablesJson &&
+    previous.invalidationsJson === claimed.invalidationsJson &&
+    previous.availableAtMilliseconds === claimed.availableAtMilliseconds &&
+    previous.errorJson === claimed.errorJson
+  )
+}
+
+export const broadcastClaimPreconditionSchema = z
+  .object({
+    broadcasts: z.array(broadcastRecordSchema),
+    claimed: broadcastRecordSchema,
+    processId: identifierSchema,
+    claimedFrom: broadcastClaimSourceSchema,
+    nowMilliseconds: timestampSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { broadcasts, claimed, processId, claimedFrom, nowMilliseconds } = value
+    const seenIds = new Set<string>()
+    for (const [index, broadcast] of broadcasts.entries()) {
+      if (seenIds.has(broadcast.id)) {
+        context.addIssue({
+          code: "custom",
+          message: "the observed broadcasts have unique ids",
+          path: ["broadcasts", index, "id"],
+        })
+      }
+      seenIds.add(broadcast.id)
+    }
+    const previous = broadcasts.find((broadcast) => broadcast.id === claimed.id)
+    if (!previous) {
+      context.addIssue({
+        code: "custom",
+        message: "the claimed broadcast existed before the claim",
+        path: ["claimed", "id"],
+      })
+      return
+    }
+    if (claimed.status !== "processing") {
+      context.addIssue({
+        code: "custom",
+        message: "a claim leaves the broadcast processing",
+        path: ["claimed", "status"],
+      })
+    }
+    if (claimed.claimedBy !== processId) {
+      context.addIssue({
+        code: "custom",
+        message: "the claiming process owns the claimed broadcast",
+        path: ["claimed", "claimedBy"],
+      })
+    }
+    if (!claimPreservesBroadcast(previous, claimed)) {
+      context.addIssue({
+        code: "custom",
+        message: "a claim keeps the broadcast identity, projection, availability and error",
+        path: ["claimed"],
+      })
+    }
+    if (claimed.attemptCount !== previous.attemptCount + 1) {
+      context.addIssue({
+        code: "custom",
+        message: "a claim counts one more attempt",
+        path: ["claimed", "attemptCount"],
+      })
+    }
+    if (claimedFrom === "pending") {
+      if (previous.status !== "pending") {
+        context.addIssue({
+          code: "custom",
+          message: "a pending-source claim starts from a pending broadcast",
+          path: ["claimedFrom"],
+        })
+      }
+      if (previous.availableAtMilliseconds > nowMilliseconds) {
+        context.addIssue({
+          code: "custom",
+          message: "a pending broadcast is claimed only once available",
+          path: ["nowMilliseconds"],
+        })
+      }
+    } else {
+      if (previous.status !== "processing") {
+        context.addIssue({
+          code: "custom",
+          message: "a stale-processing claim replaces a processing broadcast",
+          path: ["claimedFrom"],
+        })
+      }
+      if (previous.claimedBy === processId) {
+        context.addIssue({
+          code: "custom",
+          message: "a stale-processing claim replaces another process's claim",
+          path: ["claimedFrom"],
+        })
+      }
+    }
+    for (const [index, broadcast] of broadcasts.entries()) {
+      if (broadcast.instanceId !== claimed.instanceId || broadcast.id === claimed.id) continue
+      if (
+        broadcast.stateRevision < claimed.stateRevision &&
+        (broadcast.status === "pending" || broadcast.status === "processing")
+      ) {
+        context.addIssue({
+          code: "custom",
+          message:
+            "a broadcast is claimed only after every earlier pending or processing revision of its instance settled",
+          path: ["broadcasts", index],
+        })
+      }
+    }
+  })
+
+export type BroadcastClaimPrecondition = z.infer<typeof broadcastClaimPreconditionSchema>
+
+export const broadcastTakeoverPostconditionSchema = z
+  .object({
+    crashed: broadcastRecordSchema,
+    takeover: broadcastRecordSchema,
+    crashedProcessId: identifierSchema,
+    takeoverProcessId: identifierSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { crashed, takeover, crashedProcessId, takeoverProcessId } = value
+    if (crashed.status !== "processing") {
+      context.addIssue({
+        code: "custom",
+        message: "a takeover takes over a processing broadcast",
+        path: ["crashed", "status"],
+      })
+    }
+    if (crashed.claimedBy !== crashedProcessId) {
+      context.addIssue({
+        code: "custom",
+        message: "the crashed process held the previous claim",
+        path: ["crashed", "claimedBy"],
+      })
+    }
+    if (takeover.status !== "processing") {
+      context.addIssue({
+        code: "custom",
+        message: "a takeover leaves the broadcast processing",
+        path: ["takeover", "status"],
+      })
+    }
+    if (takeover.claimedBy !== takeoverProcessId) {
+      context.addIssue({
+        code: "custom",
+        message: "the takeover process holds the new claim",
+        path: ["takeover", "claimedBy"],
+      })
+    }
+    if (crashedProcessId === takeoverProcessId) {
+      context.addIssue({
+        code: "custom",
+        message: "a takeover replaces a different process's claim",
+        path: ["takeoverProcessId"],
+      })
+    }
+    if (!claimPreservesBroadcast(crashed, takeover)) {
+      context.addIssue({
+        code: "custom",
+        message: "a takeover keeps the broadcast identity, projection, availability and error",
+        path: ["takeover"],
+      })
+    }
+    if (takeover.attemptCount !== crashed.attemptCount + 1) {
+      context.addIssue({
+        code: "custom",
+        message: "a takeover counts one more attempt",
+        path: ["takeover", "attemptCount"],
+      })
+    }
+  })
+
+export type BroadcastTakeoverPostcondition = z.infer<typeof broadcastTakeoverPostconditionSchema>
+
+export const broadcastDeliveryOutcomeSchema = z.enum(["delivered", "pending", "dead"])
+
+export type BroadcastDeliveryOutcome = z.infer<typeof broadcastDeliveryOutcomeSchema>
+
+function deliveryIdentityMatches(before: BroadcastRecord, after: BroadcastRecord): boolean {
+  return (
+    before.id === after.id &&
+    before.messageId === after.messageId &&
+    before.instanceId === after.instanceId &&
+    before.actorType === after.actorType &&
+    before.actorId === after.actorId &&
+    before.stateRevision === after.stateRevision &&
+    before.observablesJson === after.observablesJson &&
+    before.invalidationsJson === after.invalidationsJson &&
+    before.attemptCount === after.attemptCount
+  )
+}
+
+export const broadcastDeliveryPostconditionSchema = z
+  .object({
+    before: broadcastRecordSchema,
+    after: broadcastRecordSchema,
+    outcome: broadcastDeliveryOutcomeSchema,
+    processId: identifierSchema,
+    maxAttempts: positiveIntegerSchema,
+    retryDelayMilliseconds: nonNegativeIntegerSchema,
+    nowMilliseconds: timestampSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { before, after, outcome, processId, maxAttempts, retryDelayMilliseconds } = value
+    if (before.status !== "processing" || before.claimedBy !== processId) {
+      context.addIssue({
+        code: "custom",
+        message: "only the claiming process delivers a processing broadcast",
+        path: ["before"],
+      })
+    }
+    if (!deliveryIdentityMatches(before, after)) {
+      context.addIssue({
+        code: "custom",
+        message: "delivery keeps the broadcast identity, projection and attempt count",
+        path: ["after"],
+      })
+    }
+    if (after.status !== outcome) {
+      context.addIssue({
+        code: "custom",
+        message: "the broadcast ends the reported delivery outcome",
+        path: ["after", "status"],
+      })
+    }
+    if (after.claimedBy !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "a delivery attempt releases its claimant",
+        path: ["after", "claimedBy"],
+      })
+    }
+    if (outcome === "delivered") {
+      if (after.errorJson !== null) {
+        context.addIssue({
+          code: "custom",
+          message: "a delivered broadcast clears its error",
+          path: ["after", "errorJson"],
+        })
+      }
+      if (after.availableAtMilliseconds !== before.availableAtMilliseconds) {
+        context.addIssue({
+          code: "custom",
+          message: "a delivered broadcast keeps its availability",
+          path: ["after", "availableAtMilliseconds"],
+        })
+      }
+    } else if (outcome === "pending") {
+      if (before.attemptCount >= maxAttempts) {
+        context.addIssue({
+          code: "custom",
+          message: "a failed broadcast retries only while attempts remain below maxAttempts",
+          path: ["before", "attemptCount"],
+        })
+      }
+      if (after.errorJson === null) {
+        context.addIssue({
+          code: "custom",
+          message: "a failed broadcast records the delivery error",
+          path: ["after", "errorJson"],
+        })
+      }
+      if (after.availableAtMilliseconds !== value.nowMilliseconds + retryDelayMilliseconds) {
+        context.addIssue({
+          code: "custom",
+          message: "a retried broadcast becomes available after the retry delay",
+          path: ["after", "availableAtMilliseconds"],
+        })
+      }
+    } else {
+      if (before.attemptCount < maxAttempts) {
+        context.addIssue({
+          code: "custom",
+          message: "a broadcast turns dead only at or beyond maxAttempts",
+          path: ["before", "attemptCount"],
+        })
+      }
+      if (after.errorJson === null) {
+        context.addIssue({
+          code: "custom",
+          message: "a dead broadcast records the delivery error",
+          path: ["after", "errorJson"],
+        })
+      }
+      if (after.availableAtMilliseconds !== before.availableAtMilliseconds) {
+        context.addIssue({
+          code: "custom",
+          message: "a dead broadcast keeps its availability",
+          path: ["after", "availableAtMilliseconds"],
+        })
+      }
+    }
+  })
+
+export type BroadcastDeliveryPostcondition = z.infer<typeof broadcastDeliveryPostconditionSchema>
+
+export const broadcastDeliveryEventSchema = z
+  .object({
+    actorType: identifierSchema,
+    actorId: identifierSchema,
+    instanceId: identifierSchema,
+    revision: positiveIntegerTextSchema,
+    observables: z.record(z.string(), z.unknown()),
+    invalidations: z.array(identifierSchema).superRefine((values, context) => {
+      if (new Set(values).size !== values.length) {
+        context.addIssue({
+          code: "custom",
+          message: "invalidations are unique observable names",
+          path: [],
+        })
+      }
+    }),
+  })
+  .strict()
+
+export type BroadcastDeliveryEvent = z.infer<typeof broadcastDeliveryEventSchema>
+
+export const broadcastDeliveryInvariantSchema = z
+  .object({
+    broadcasts: z.array(broadcastRecordSchema),
+    events: z.array(broadcastDeliveryEventSchema),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { broadcasts, events } = value
+    const seenIds = new Set<string>()
+    for (const [index, broadcast] of broadcasts.entries()) {
+      if (seenIds.has(broadcast.id)) {
+        context.addIssue({
+          code: "custom",
+          message: "broadcasts have unique ids",
+          path: ["broadcasts", index, "id"],
+        })
+      }
+      seenIds.add(broadcast.id)
+    }
+    const deliveriesByBroadcast = new Map<string, number>()
+    const lastRevisionByInstance = new Map<string, number>()
+    for (const [index, event] of events.entries()) {
+      const revision = Number(event.revision)
+      const record = broadcasts.find(
+        (broadcast) =>
+          broadcast.actorType === event.actorType &&
+          broadcast.actorId === event.actorId &&
+          broadcast.instanceId === event.instanceId &&
+          broadcast.stateRevision === revision,
+      )
+      if (!record) {
+        context.addIssue({
+          code: "custom",
+          message: "a delivered event belongs to a staged broadcast revision",
+          path: ["events", index],
+        })
+        continue
+      }
+      if (
+        !jsonTextsMatch(canonicalJson(event.observables), record.observablesJson) ||
+        !jsonTextsMatch(canonicalJson(event.invalidations), record.invalidationsJson)
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "a delivered event carries the persisted observable projection for its revision",
+          path: ["events", index],
+        })
+      }
+      deliveriesByBroadcast.set(record.id, (deliveriesByBroadcast.get(record.id) ?? 0) + 1)
+      const lastRevision = lastRevisionByInstance.get(event.instanceId)
+      if (lastRevision !== undefined && revision < lastRevision) {
+        context.addIssue({
+          code: "custom",
+          message: "an instance delivers its revisions in non-decreasing order",
+          path: ["events", index, "revision"],
+        })
+      }
+      lastRevisionByInstance.set(event.instanceId, revision)
+    }
+    for (const [index, record] of broadcasts.entries()) {
+      if (
+        (record.status === "delivered" || record.status === "dead") &&
+        (deliveriesByBroadcast.get(record.id) ?? 0) === 0
+      ) {
+        context.addIssue({
+          code: "custom",
+          message: "a delivered or dead broadcast reached the receiver at least once",
+          path: ["broadcasts", index],
+        })
+      }
+    }
+  })
+
+export type BroadcastDeliveryInvariant = z.infer<typeof broadcastDeliveryInvariantSchema>
+
+export const broadcastStaleClaimantPreconditionSchema = z
+  .object({
+    broadcast: broadcastRecordSchema,
+    staleClaimantId: identifierSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    if (value.broadcast.status !== "processing") {
+      context.addIssue({
+        code: "custom",
+        message: "a stale claimant fences a processing broadcast",
+        path: ["broadcast", "status"],
+      })
+    }
+    if (value.broadcast.claimedBy === value.staleClaimantId) {
+      context.addIssue({
+        code: "custom",
+        message: "a stale claimant no longer owns the broadcast",
+        path: ["staleClaimantId"],
+      })
+    }
+  })
+
+export type BroadcastStaleClaimantPrecondition = z.infer<
+  typeof broadcastStaleClaimantPreconditionSchema
+>
+
+function recordsEqual(left: BroadcastRecord, right: BroadcastRecord): boolean {
+  return (
+    left.id === right.id &&
+    left.messageId === right.messageId &&
+    left.instanceId === right.instanceId &&
+    left.actorType === right.actorType &&
+    left.actorId === right.actorId &&
+    left.stateRevision === right.stateRevision &&
+    left.observablesJson === right.observablesJson &&
+    left.invalidationsJson === right.invalidationsJson &&
+    left.status === right.status &&
+    left.attemptCount === right.attemptCount &&
+    left.availableAtMilliseconds === right.availableAtMilliseconds &&
+    left.claimedBy === right.claimedBy &&
+    left.errorJson === right.errorJson
+  )
+}
+
+export const staleBroadcastClaimantPostconditionSchema = z
+  .object({
+    before: broadcastRecordSchema,
+    after: broadcastRecordSchema,
+    staleClaimantId: identifierSchema,
+    refusedOperations: z.array(z.enum(["complete", "fail"])).min(1),
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { before, after, staleClaimantId } = value
+    if (before.status !== "processing") {
+      context.addIssue({
+        code: "custom",
+        message: "a stale claimant fences a processing broadcast",
+        path: ["before", "status"],
+      })
+    }
+    if (before.claimedBy === staleClaimantId) {
+      context.addIssue({
+        code: "custom",
+        message: "a stale claimant no longer owns the broadcast",
+        path: ["staleClaimantId"],
+      })
+    }
+    if (!recordsEqual(before, after)) {
+      context.addIssue({
+        code: "custom",
+        message: "a refused stale claimant leaves the broadcast row unchanged",
+        path: ["after"],
+      })
+    }
+  })
+
+export type StaleBroadcastClaimantPostcondition = z.infer<
+  typeof staleBroadcastClaimantPostconditionSchema
+>
+
+export const broadcastDeadLetterRetryPostconditionSchema = z
+  .object({
+    dead: broadcastRecordSchema,
+    retried: broadcastRecordSchema,
+    nowMilliseconds: timestampSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { dead, retried, nowMilliseconds } = value
+    if (dead.status !== "dead") {
+      context.addIssue({
+        code: "custom",
+        message: "manual retry starts from a dead broadcast",
+        path: ["dead", "status"],
+      })
+    }
+    if (
+      retried.id !== dead.id ||
+      retried.messageId !== dead.messageId ||
+      retried.instanceId !== dead.instanceId ||
+      retried.actorType !== dead.actorType ||
+      retried.actorId !== dead.actorId ||
+      retried.stateRevision !== dead.stateRevision ||
+      retried.observablesJson !== dead.observablesJson ||
+      retried.invalidationsJson !== dead.invalidationsJson ||
+      retried.errorJson !== dead.errorJson
+    ) {
+      context.addIssue({
+        code: "custom",
+        message: "a manual retry keeps the broadcast identity, projection and error",
+        path: ["retried"],
+      })
+    }
+    if (retried.status !== "pending") {
+      context.addIssue({
+        code: "custom",
+        message: "a retried broadcast returns to pending",
+        path: ["retried", "status"],
+      })
+    }
+    if (retried.attemptCount !== 0) {
+      context.addIssue({
+        code: "custom",
+        message: "a retried broadcast restarts its attempt count",
+        path: ["retried", "attemptCount"],
+      })
+    }
+    if (retried.claimedBy !== null) {
+      context.addIssue({
+        code: "custom",
+        message: "a retried broadcast is unclaimed",
+        path: ["retried", "claimedBy"],
+      })
+    }
+    if (retried.availableAtMilliseconds !== nowMilliseconds) {
+      context.addIssue({
+        code: "custom",
+        message: "a retried broadcast becomes available now",
+        path: ["retried", "availableAtMilliseconds"],
+      })
+    }
+  })
+
+export type BroadcastDeadLetterRetryPostcondition = z.infer<
+  typeof broadcastDeadLetterRetryPostconditionSchema
+>
+
+export const broadcastNonDeadRetryPostconditionSchema = z
+  .object({
+    before: broadcastRecordSchema,
+    after: broadcastRecordSchema,
+    returnedStatus: broadcastStatusSchema,
+    nowMilliseconds: timestampSchema,
+  })
+  .strict()
+  .superRefine((value, context) => {
+    const { before, after, returnedStatus } = value
+    if (before.status === "dead") {
+      context.addIssue({
+        code: "custom",
+        message: "a non-dead retry does not start from a dead broadcast",
+        path: ["before", "status"],
+      })
+    }
+    if (!recordsEqual(before, after)) {
+      context.addIssue({
+        code: "custom",
+        message: "retrying a non-dead broadcast leaves it unchanged",
+        path: ["after"],
+      })
+    }
+    if (returnedStatus !== before.status) {
+      context.addIssue({
+        code: "custom",
+        message: "retrying a non-dead broadcast reports its unchanged status",
+        path: ["returnedStatus"],
+      })
+    }
+  })
+
+export type BroadcastNonDeadRetryPostcondition = z.infer<
+  typeof broadcastNonDeadRetryPostconditionSchema
+>
+
+export const BROADCAST_OUTBOX_SEEDS = {
+  committedTurnsBroadcast: 4_817_231,
+  atLeastOnceAcrossCrashes: 5_926_417,
+  retryExhaustionToDead: 2_731_964,
+  staleClaimantRefused: 8_149_505,
+  manualRetryDeadBroadcast: 3_648_279,
+  blockedInstanceDoesNotBlockOthers: 6_305_812,
+} as const
