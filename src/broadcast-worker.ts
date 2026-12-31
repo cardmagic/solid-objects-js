@@ -1,4 +1,5 @@
 import { randomUUID } from "./platform/uuid.js"
+import { SyncInsideTransaction } from "./errors.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import { withProcessHeartbeat } from "./worker.js"
 import { PollingBackoff } from "./polling-backoff.js"
@@ -29,6 +30,7 @@ export class BroadcastWorker {
   }
 
   async runOnce(): Promise<number> {
+    this.assertOutsideDatabaseScope("runOnce")
     if (this.stopping) return 0
     await this.ensureRegistered()
     const broadcast = await this.runtime.repository.claimBroadcast(this.processId)
@@ -42,6 +44,7 @@ export class BroadcastWorker {
   }
 
   async runUntilIdle(options: { maxBroadcasts?: number } = {}): Promise<number> {
+    this.assertOutsideDatabaseScope("runUntilIdle")
     const maxBroadcasts = options.maxBroadcasts ?? 10_000
     if (!Number.isSafeInteger(maxBroadcasts) || maxBroadcasts < 1) {
       throw new TypeError("maxBroadcasts must be a positive safe integer")
@@ -57,6 +60,7 @@ export class BroadcastWorker {
   }
 
   async run(signal: AbortSignal): Promise<void> {
+    this.assertOutsideDatabaseScope("run")
     await this.ensureRegistered()
     await this.runtime.warnIfPollingIsOnlyCrossProcessWakeUp()
     while (!signal.aborted && !this.stopping) {
@@ -92,12 +96,20 @@ export class BroadcastWorker {
   }
 
   async stop(): Promise<void> {
+    this.assertOutsideDatabaseScope("stop")
     if (this.stopping && !this.registered) return
     this.stopping = true
     if (!this.registered) return
     await this.runtime.repository.startDrainingProcess(this.processId)
     await this.runtime.repository.stopProcess(this.processId)
     this.registered = false
+  }
+
+  private assertOutsideDatabaseScope(operation: string): void {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({ actorType: "broadcast_worker", actorId: "", operation })
+    }
   }
 
   private async ensureRegistered(): Promise<void> {

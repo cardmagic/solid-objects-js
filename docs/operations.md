@@ -148,6 +148,14 @@ promise: `message.wait()` rejects only before the callback's first `await`,
 while direct calls and async sends reach their check after an `await` and get
 no guard (see [Browser async context](api.md#browser-async-context)).
 
+Manual driver calls fail with `SyncInsideTransaction` the same way inside
+either callback: `runOnce()`, `runUntilIdle()`, `run(signal)`, and `stop()` on
+`runtime.worker()`, `runtime.effectWorker()`, `runtime.broadcastWorker()`, and
+`runtime.reminderScheduler()`, plus `runtime.testing.drain()` and
+`runtime.testing.runDueReminders()`. The check happens before the driver
+registers a process or touches the database. Call them after the callback
+returns. The browser-host limits above apply to these driver calls too.
+
 Authorized operators can inspect terminal actor failures with
 `runtime.deadLetters.all()` and retry one with `runtime.deadLetters.retry()`.
 Retry is idempotent per dead letter: the record retains the replacement message
