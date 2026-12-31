@@ -234,12 +234,12 @@ report through an HTTP or CLI surface without applying the host application's
 own administration policy.
 
 The packaged `solid-objects` executable provides `quickstart`, `init`, `start`,
-`doctor`, `status`, `inspect`, `cleanup`, `pause-instance`, `resume-instance`,
-`dead-letters`, `retry-dead-letter`, `reminders`, `resume-reminder`, `redrives`,
-`start-redrive`, `cancel-redrive`, `audit-events`, `reconciliation`, and
-`prune`. `quickstart` and `init` are config-free; the other listed commands
-load a configured runtime exported as default or `runtime` from
-`solid-objects.config.js`, or from `--config PATH`.
+`doctor`, `status`, `inspect`, `outcome`, `cleanup`, `pause-instance`,
+`resume-instance`, `dead-letters`, `retry-dead-letter`, `reminders`,
+`resume-reminder`, `redrives`, `start-redrive`, `cancel-redrive`,
+`audit-events`, `reconciliation`, and `prune`. `quickstart` and `init` are
+config-free; the other listed commands load a configured runtime exported as
+default or `runtime` from `solid-objects.config.js`, or from `--config PATH`.
 `quickstart [--json] [--yes]` runs the shipped SQLite example on a temporary
 database: it sends 25 concurrent calls to one identity, runs two other
 identities at the same time, removes the temporary state, and prints a report.
@@ -251,7 +251,16 @@ directory, creating the file when missing, appending to existing content, and
 reporting when the section is already present. `inspect ACTOR_TYPE ACTOR_ID
 [--limit N]` prints one actor's diagnostics
 from `runtime.diagnostics()`; write `--` before a flag-like argument, for
-example `solid-objects inspect Counter -- --shard`. `pause-instance ACTOR_TYPE
+example `solid-objects inspect Counter -- --shard`. `outcome MESSAGE_ID` and
+`outcome ACTOR_TYPE ACTOR_ID --idempotency-key KEY` print one message's
+outcome as JSON with `messageId`, `actorType`, `actorId`, `status`, `result`,
+`error`, `rejection`, and `attempts`, serializing undefined fields as null.
+`MESSAGE_ID` is the id printed by `send`; the second form looks up the message
+by the actor and the idempotency key used with `send` or `invoke`. Ready,
+claimed, completed, rejected, and dead messages print their outcome and exit 0,
+missing and unauthorized messages fail with the same not-found error, and a
+pruned idempotency key fails with `MessagePruned`. Both forms pass
+`{ source: "cli" }` as the authorization context. `pause-instance ACTOR_TYPE
 ACTOR_ID` and `resume-instance ACTOR_TYPE ACTOR_ID` pause or resume one
 instance and print the returned `{ actorType, actorId, paused, changed }` object
 as JSON, with `{ source: "cli" }` as the authorization context. `audit-events

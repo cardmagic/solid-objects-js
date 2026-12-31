@@ -118,6 +118,15 @@
   operation or reads a declared query, and prints its result (`null` when it
   returns no value). Both default `--args` to `{}` and authorize with the CLI
   context `{ source: "cli" }` like `snapshot`.
+- New `solid-objects outcome MESSAGE_ID` and `solid-objects outcome ACTOR_TYPE
+ACTOR_ID --idempotency-key KEY` CLI commands read one message's outcome as
+  JSON with `messageId`, `actorType`, `actorId`, `status`, `result`, `error`,
+  `rejection`, and `attempts` (undefined fields as null). The first form takes
+  the message id printed by `solid-objects send`; the second looks up a message
+  by its actor and idempotency key. Ready, claimed, completed, rejected, and
+  dead messages print their outcome and exit 0; unknown and unauthorized
+  messages fail with the same not-found error, and a pruned idempotency key
+  fails with `MessagePruned`. Both forms authorize with `{ source: "cli" }`.
 - New `solid-objects init` command adds a `## Solid Objects` pointer section
   to `AGENTS.md` in the current directory. It creates the file when it is
   missing, appends the section to existing content without changing that

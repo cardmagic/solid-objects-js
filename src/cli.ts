@@ -5,6 +5,7 @@ import { pathToFileURL } from "node:url"
 import { initializeAgentsFile } from "./init.js"
 import type { QuietReconciliationOptions } from "./reconciliation.js"
 import { SolidObjectsRuntime } from "./runtime.js"
+import type { MessageReference } from "./reference.js"
 import type { RetentionTarget } from "./retention.js"
 import type { JsonObject } from "./types.js"
 import { VERSION } from "./version.js"
@@ -28,6 +29,7 @@ const COMMANDS = new Set([
   "snapshot",
   "send",
   "invoke",
+  "outcome",
   "cleanup",
   "pause-instance",
   "resume-instance",
@@ -206,6 +208,44 @@ export async function runCli(
         actorId,
         operation,
         result: result === undefined ? null : result,
+      })
+      return 0
+    }
+    if (command === "outcome") {
+      assertOptions(parsed, { command, options: ["idempotency-key"] })
+      const idempotencyKey = stringOption(parsed, "idempotency-key")
+      let found: MessageReference | undefined
+      if (idempotencyKey === undefined) {
+        const messageId = requiredPositional(parsed, command)
+        const message = await runtime.repository.findMessage(messageId)
+        if (!message) throw new Error("message not found")
+        found = await runtime.findBy({
+          requestId: message.request_id,
+          authorizationContext: administrationContext,
+        })
+      } else {
+        const [actorType, actorId, ...extra] = parsed.positionals
+        if (!actorType || !actorId || extra.length > 0) {
+          throw new TypeError("outcome with --idempotency-key requires ACTOR_TYPE ACTOR_ID")
+        }
+        // findBy reads only actorType and actorId from the reference.
+        found = await runtime.findBy({
+          reference: { actorType, actorId } as never,
+          idempotencyKey,
+          authorizationContext: administrationContext,
+        })
+      }
+      if (!found) throw new Error("message not found")
+      const outcome = await found.outcome({ authorizationContext: administrationContext })
+      writeJson(write, {
+        messageId: found.id,
+        actorType: found.actorType,
+        actorId: found.actorId,
+        status: outcome.status,
+        result: outcome.result === undefined ? null : outcome.result,
+        error: outcome.error === undefined ? null : outcome.error,
+        rejection: outcome.rejection === undefined ? null : outcome.rejection,
+        attempts: outcome.attempts,
       })
       return 0
     }
@@ -729,6 +769,8 @@ Commands:
   snapshot ACTOR_TYPE ACTOR_ID
   send ACTOR_TYPE ACTOR_ID OPERATION [--args JSON_OBJECT] [--idempotency-key KEY]
   invoke ACTOR_TYPE ACTOR_ID OPERATION [--args JSON_OBJECT] [--idempotency-key KEY]
+  outcome MESSAGE_ID
+  outcome ACTOR_TYPE ACTOR_ID --idempotency-key KEY
   cleanup
   pause-instance ACTOR_TYPE ACTOR_ID
   resume-instance ACTOR_TYPE ACTOR_ID
