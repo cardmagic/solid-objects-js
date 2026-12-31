@@ -167,6 +167,11 @@ ACTOR_ID --idempotency-key KEY` CLI commands read one message's outcome as
   example `cannot send query "count" on Counter; queries are read directly, so use runtime.invoke() or reference.count; available operations: add, reset`.
   Calling `runtime.invoke()` on a declared query still reads it, and valid
   operations work unchanged.
+- `runtime.administration.pause()` and `.resume()` now throw `UnknownInstance`,
+  a new `SolidObjectsError` subclass exported from the package root, when the
+  actor type and ID match no instance, including a destroyed instance. The
+  message still reads `unknown instance <actorType> <actorId>`; a refused
+  caller still throws `Unauthorized` first, and no audit row is written.
 - `SyncInsideTransaction` messages now read `cannot invoke` instead of
   `cannot synchronously invoke` and name both a Solid Objects database
   transaction and a connection callback, for example

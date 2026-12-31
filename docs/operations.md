@@ -107,10 +107,10 @@ still commit. A resume that changes the instance sets `paused` to 0 and wakes
 the `actors` role so queued messages for that actor can run. Both authorize with
 action `pause` or `resume` on resource
 `instances` and the resource ID `JSON.stringify([actorType, actorId])`, then
-find the instance by actor type and actor id. An unknown instance throws an
-`Error` naming both values. Repeating a call on an instance already in that
-state returns `changed: false` and writes no audit row. Each change writes one
-`instance.pause` or `instance.resume` row to
+find the instance by actor type and actor id. An unknown instance throws
+`UnknownInstance` with a message naming both values. Repeating a call on an
+instance already in that state returns `changed: false` and writes no audit
+row. Each change writes one `instance.pause` or `instance.resume` row to
 `solid_objects_administration_events` in the same transaction, with the
 instance id as the subject and the identity from `administrationIdentity` as
 the actor. A refused caller throws `Unauthorized` without a write.

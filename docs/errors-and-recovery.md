@@ -119,6 +119,9 @@ stable public code and does not classify the operation as failed.
   synchronous timeout behavior.
 - `UnknownDeadLetter` and `UnknownReminder` mean an authorized administration
   lookup found no record.
+- `UnknownInstance` means `runtime.administration.pause()` or `.resume()`
+  named an actor type and actor ID that has no instance, including a destroyed
+  instance. Check the identity; neither call creates an instance.
 - `ReminderNotPaused` means only a completed reminder remains; schedule it
   again through its actor instead of resuming it.
 - `SingleOwnerConflict` means a `singleOwner` runtime found another live
