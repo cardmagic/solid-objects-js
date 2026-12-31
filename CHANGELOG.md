@@ -209,6 +209,11 @@
   order change nothing. Run the file with Node.js 24.4 or newer to print the
   JSON summary; `proveOrderSagaCompensation()` can also be imported by a test.
   No runtime change and no new public API.
+- The fencing recipe example (`examples/fencing/demo.ts`) now waits up to 30
+  seconds for each process event and stops the whole run after 120 seconds,
+  up from 10 and 40, so the proof still passes on a busy host. The
+  [correctness page](docs/correctness.md#prove-fencing-with-two-processes)
+  states the new bounds. No runtime change and no new public API.
 
 ## 1.3.0 - 2026-12-26
 

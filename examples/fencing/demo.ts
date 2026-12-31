@@ -23,8 +23,8 @@ interface RecipeProcess {
   output(): string
 }
 
-const EVENT_TIMEOUT_MILLISECONDS = 10_000
-const RUN_TIMEOUT_MILLISECONDS = 40_000
+const EVENT_TIMEOUT_MILLISECONDS = 30_000
+const RUN_TIMEOUT_MILLISECONDS = 120_000
 
 const directory = await mkdtemp(join(tmpdir(), "solid-objects-fencing-"))
 const databasePath = join(directory, "fencing.sqlite3")

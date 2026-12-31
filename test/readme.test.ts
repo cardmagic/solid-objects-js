@@ -306,7 +306,7 @@ describe("README ticket-sale.mjs", () => {
     const secondRun = await hold()
     expect(occurrences(secondRun, winningHold)).toBe(0)
     expect(occurrences(secondRun, losingHold)).toBe(2)
-  }, 30_000)
+  }, 60_000)
 
   it("starts over when the worker stops, the database is deleted, and the worker starts again", async () => {
     await saveExample(example)

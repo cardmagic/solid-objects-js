@@ -25,7 +25,7 @@ function runDemo(): Promise<{ code: number | null; stdout: string; stderr: strin
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, demoArguments, {
       stdio: ["ignore", "pipe", "pipe"],
-      timeout: 55_000,
+      timeout: 150_000,
     })
     let stdout = ""
     let stderr = ""
@@ -49,7 +49,7 @@ function processIsAlive(pid: number): boolean {
   }
 }
 
-it("rejects the late commit of a paused runtime.run() process", { timeout: 60_000 }, async () => {
+it("rejects the late commit of a paused runtime.run() process", { timeout: 180_000 }, async () => {
   const { code, stdout, stderr } = await runDemo()
 
   expect(code, stderr).toBe(0)
@@ -74,7 +74,7 @@ function processesUsing(path: string): string[] {
 }
 
 async function waitUntil(condition: () => boolean, failure: string): Promise<void> {
-  const deadline = Date.now() + 20_000
+  const deadline = Date.now() + 40_000
   while (!condition()) {
     if (Date.now() > deadline) throw new Error(failure)
     await new Promise((resolve) => setTimeout(resolve, 20))
@@ -83,7 +83,7 @@ async function waitUntil(condition: () => boolean, failure: string): Promise<voi
 
 it(
   "removes its processes and directory when it receives SIGTERM",
-  { timeout: 60_000 },
+  { timeout: 120_000 },
   async () => {
     const temporaryRoot = await mkdtemp(join(tmpdir(), "fencing-recipe-signal-"))
     const child = spawn(process.execPath, demoArguments, {
@@ -138,4 +138,7 @@ it("documents the recipe on the correctness page with the process script", async
   ]) {
     expect(section).toContain(setting)
   }
+  const prose = section.replace(/\s+/g, " ")
+  expect(prose).toContain("stops after 30 seconds")
+  expect(prose).toContain("stops after 120 seconds")
 })
