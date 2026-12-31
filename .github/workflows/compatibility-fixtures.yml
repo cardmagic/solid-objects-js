@@ -1,6 +1,8 @@
 name: Compatibility fixtures
 
 on:
+  pull_request:
+    branches: [main]
   push:
     branches:
       - main
@@ -17,8 +19,11 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          persist-credentials: false
           repository: cardmagic/solid-objects-ruby
           ref: main
           path: solid-objects-ruby
