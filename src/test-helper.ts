@@ -1,3 +1,4 @@
+import { SyncInsideTransaction } from "./errors.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import type { LongRunningComponent } from "./types.js"
 import { broadcastsEnabled } from "./configuration.js"
@@ -23,6 +24,7 @@ export class SolidObjectsTestHelper {
   constructor(private readonly runtime: SolidObjectsRuntime) {}
 
   async drain(options: TestDrainOptions = {}): Promise<number> {
+    this.assertOutsideDatabaseScope("drain")
     const roles = options.roles ?? this.defaultRoles()
     const maxPasses = options.maxPasses ?? 1_000
     if (!Number.isSafeInteger(maxPasses) || maxPasses < 1) {
@@ -60,6 +62,7 @@ export class SolidObjectsTestHelper {
   }
 
   async runDueReminders(options: RunDueRemindersOptions): Promise<number> {
+    this.assertOutsideDatabaseScope("runDueReminders")
     let nowMilliseconds: number
     try {
       nowMilliseconds = Date.prototype.getTime.call(options?.now)
@@ -85,6 +88,13 @@ export class SolidObjectsTestHelper {
       return processed
     } finally {
       await scheduler.stop()
+    }
+  }
+
+  private assertOutsideDatabaseScope(operation: string): void {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({ actorType: "testing", actorId: "", operation })
     }
   }
 

@@ -1,5 +1,5 @@
 import { randomUUID } from "./platform/uuid.js"
-import { UnknownOperation } from "./errors.js"
+import { SyncInsideTransaction, UnknownOperation } from "./errors.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
 import { PollingBackoff } from "./polling-backoff.js"
 import { DueWait, idleWaitMilliseconds } from "./single-owner.js"
@@ -29,6 +29,7 @@ export class ReminderScheduler {
   }
 
   async runOnce(options: { now?: Date } = {}): Promise<number> {
+    this.assertOutsideDatabaseScope("runOnce")
     if (this.stopping) return 0
     const now = options?.now
     let nowMilliseconds: number | undefined
@@ -71,6 +72,7 @@ export class ReminderScheduler {
   }
 
   async runUntilIdle(options: { maxReminders?: number } = {}): Promise<number> {
+    this.assertOutsideDatabaseScope("runUntilIdle")
     const maxReminders = options.maxReminders ?? 10_000
     if (!Number.isSafeInteger(maxReminders) || maxReminders < 1) {
       throw new TypeError("maxReminders must be a positive safe integer")
@@ -86,6 +88,7 @@ export class ReminderScheduler {
   }
 
   async run(signal: AbortSignal): Promise<void> {
+    this.assertOutsideDatabaseScope("run")
     await this.ensureRegistered()
     await this.runtime.warnIfPollingIsOnlyCrossProcessWakeUp()
     while (!signal.aborted && !this.stopping) {
@@ -121,12 +124,20 @@ export class ReminderScheduler {
   }
 
   async stop(): Promise<void> {
+    this.assertOutsideDatabaseScope("stop")
     if (this.stopping && !this.registered) return
     this.stopping = true
     if (!this.registered) return
     await this.runtime.repository.startDrainingProcess(this.processId)
     await this.runtime.repository.stopProcess(this.processId)
     this.registered = false
+  }
+
+  private assertOutsideDatabaseScope(operation: string): void {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({ actorType: "reminder_scheduler", actorId: "", operation })
+    }
   }
 
   private async ensureRegistered(): Promise<void> {

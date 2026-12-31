@@ -5,6 +5,7 @@ import {
   ApplicationWriteForbidden,
   LostActivation,
   StateMigrationError,
+  SyncInsideTransaction,
 } from "./errors.js"
 import type { ActivationLease, ClaimedTurn } from "./records.js"
 import type { SolidObjectsRuntime } from "./runtime.js"
@@ -53,6 +54,7 @@ export class Worker {
   }
 
   async runOnce(options: { activationRetention?: "retain" | "release" } = {}): Promise<number> {
+    this.assertOutsideDatabaseScope("runOnce")
     try {
       if (this.stopping) return 0
       await this.ensureRegistered()
@@ -128,6 +130,7 @@ export class Worker {
   }
 
   async runUntilIdle(options: { maxTurns?: number } = {}): Promise<number> {
+    this.assertOutsideDatabaseScope("runUntilIdle")
     const maxTurns = options.maxTurns ?? 10_000
     let processed = 0
     try {
@@ -147,6 +150,7 @@ export class Worker {
   }
 
   async run(signal: AbortSignal): Promise<void> {
+    this.assertOutsideDatabaseScope("run")
     await this.ensureRegistered()
     await this.runtime.warnIfPollingIsOnlyCrossProcessWakeUp()
     while (!signal.aborted && !this.stopping) {
@@ -177,6 +181,7 @@ export class Worker {
   }
 
   async stop(): Promise<void> {
+    this.assertOutsideDatabaseScope("stop")
     if (this.stopping && !this.registered) return
     this.stopping = true
     if (this.registered) await this.runtime.repository.startDrainingProcess(this.processId)
@@ -184,6 +189,13 @@ export class Worker {
     if (this.registered) {
       await this.runtime.repository.stopProcess(this.processId)
       this.registered = false
+    }
+  }
+
+  private assertOutsideDatabaseScope(operation: string): void {
+    const database = this.runtime.settings.database
+    if (database.transactionActive?.() || database.connectionActive?.()) {
+      throw new SyncInsideTransaction({ actorType: "worker", actorId: "", operation })
     }
   }
 

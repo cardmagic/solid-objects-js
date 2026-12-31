@@ -844,6 +844,13 @@ the Durable Objects runtime does not support `runtime.reconciliation`.
   `runtime.retention.prune()`, `runtime.processes.cleanup()`,
   `runtime.cleanupProcesses()`, `runtime.install()`,
   `runtime.enqueueInternalMessage()`, and `runtime.testing.reset()`.
+  The manual worker methods and test-helper driver calls reject the same way
+  inside either callback, before registering a process or touching the
+  database: `runtime.worker()`, `runtime.effectWorker()`,
+  `runtime.broadcastWorker()`, and `runtime.reminderScheduler()` each reject
+  `runOnce()`, `runUntilIdle()`, `run(signal)`, and `stop()`, and
+  `runtime.testing.drain()` and `runtime.testing.runDueReminders()` reject as
+  well.
   `runtime.realtime.publish()` and a realtime session `subscribe` request
   reject the same way inside either callback before delivering envelopes or
   changing an existing subscription. In browser hosts this check does not

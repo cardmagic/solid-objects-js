@@ -97,6 +97,22 @@
   reads above: the guard does not apply inside a `database.transaction()`
   callback and applies inside a `database.connection()` callback only before
   the first `await`.
+- **Breaking:** The manual worker methods and test-helper driver calls now
+  reject with `SyncInsideTransaction` inside a
+  `runtime.settings.database.transaction(...)` or
+  `runtime.settings.database.connection(...)` callback, matching the public
+  writes above: `runtime.worker()`, `runtime.effectWorker()`,
+  `runtime.broadcastWorker()`, and `runtime.reminderScheduler()` each reject
+  `runOnce()`, `runUntilIdle()`, `run(signal)`, and `stop()`, and
+  `runtime.testing.drain()` and `runtime.testing.runDueReminders()` reject
+  before registering a process or touching the database. On SQLite and
+  sqlite-wasm these calls used to wait for the database access slot the callback
+  held, so awaiting them inside the callback hung. On PostgreSQL and MySQL they
+  used to run on other pooled connections outside the caller's transaction. Call
+  them after the callback returns. Browser hosts have the same limits as the
+  reads above: the guard does not apply inside a `database.transaction()`
+  callback and applies inside a `database.connection()` callback only before
+  the first `await`.
 - Add schema version 16: a unique index `claimed_instance` on
   `claimed_messages(instance_id)`, matching the `idx_so_claimed_instance` index
   that Ruby creates, so an actor has at most one claimed message at a time.
