@@ -88,10 +88,24 @@ function jsonTextsMatch(left: string, right: string): boolean {
   return canonicalJson(parsedJson(left)) === canonicalJson(parsedJson(right))
 }
 
+/**
+ * The lifecycle state of a row in the broadcasts outbox table.
+ *
+ * Pending broadcasts are eligible to be claimed. Processing broadcasts belong
+ * to one claimant. Delivered and dead broadcasts are terminal.
+ */
 export const broadcastStatusSchema = z.enum(["pending", "processing", "delivered", "dead"])
 
 export type BroadcastStatus = z.infer<typeof broadcastStatusSchema>
 
+/**
+ * A normalized view of one row in the broadcasts outbox table.
+ *
+ * `stateRevision` is the sequence of the committed message that staged the
+ * broadcast. `failedAtMilliseconds` records the most recent failed delivery
+ * attempt and stays set after completion and after a manual retry revives a
+ * dead row.
+ */
 export const broadcastRecordSchema = z
   .object({
     id: identifierSchema,
@@ -105,6 +119,7 @@ export const broadcastRecordSchema = z
     status: broadcastStatusSchema,
     attemptCount: nonNegativeIntegerSchema,
     availableAtMilliseconds: timestampSchema,
+    failedAtMilliseconds: timestampSchema.nullable(),
     claimedBy: identifierSchema.nullable(),
     errorJson: jsonTextSchema.nullable(),
   })
@@ -149,6 +164,10 @@ export const broadcastRecordSchema = z
 
 export type BroadcastRecord = z.infer<typeof broadcastRecordSchema>
 
+/**
+ * The identity and commit outcome of a message whose turn may have staged a
+ * broadcast projection.
+ */
 export const broadcastMessageFactSchema = z
   .object({
     messageId: identifierSchema,
@@ -163,6 +182,9 @@ export const broadcastMessageFactSchema = z
 
 export type BroadcastMessageFact = z.infer<typeof broadcastMessageFactSchema>
 
+/**
+ * The observable projection a committed turn must persist for its broadcast.
+ */
 export const broadcastProjectionExpectationSchema = z
   .object({
     messageId: identifierSchema,
@@ -177,7 +199,11 @@ export const broadcastProjectionExpectationSchema = z
 
 export type BroadcastProjectionExpectation = z.infer<typeof broadcastProjectionExpectationSchema>
 
-export const broadcastStagingOutcomeSchema = z.enum(["commit", "raise", "reject"])
+/**
+ * The ways a turn that stages a broadcast can finish: commit, raise, reject,
+ * or lose its activation fence before it can commit.
+ */
+export const broadcastStagingOutcomeSchema = z.enum(["commit", "raise", "reject", "lose-fence"])
 
 export type BroadcastStagingOutcome = z.infer<typeof broadcastStagingOutcomeSchema>
 
@@ -209,6 +235,11 @@ function expectationBelongsToMessage(
   )
 }
 
+/**
+ * A committed turn persists exactly the observable projection it staged as a
+ * fresh pending broadcast; a turn that raises, rejects or loses its fence
+ * persists none.
+ */
 export const broadcastStagingPostconditionSchema = z
   .object({
     message: broadcastMessageFactSchema,
@@ -286,11 +317,13 @@ export const broadcastStagingPostconditionSchema = z
           record.status !== "pending" ||
           record.attemptCount !== 0 ||
           record.claimedBy !== null ||
-          record.errorJson !== null
+          record.errorJson !== null ||
+          record.failedAtMilliseconds !== null
         ) {
           context.addIssue({
             code: "custom",
-            message: "a staged broadcast starts pending, unclaimed, unattempted and without error",
+            message:
+              "a staged broadcast starts pending, unclaimed, unattempted, error-free and without a recorded failure",
             path: ["persisted", index],
           })
         }
@@ -322,6 +355,10 @@ export const broadcastStagingPostconditionSchema = z
 
 export type BroadcastStagingPostcondition = z.infer<typeof broadcastStagingPostconditionSchema>
 
+/**
+ * Every persisted broadcast belongs to a committed message at that message's
+ * state revision, and an instance revision stages at most one broadcast.
+ */
 export const broadcastStagingInvariantSchema = z
   .object({
     messages: z.array(broadcastMessageFactSchema),
@@ -403,6 +440,10 @@ export const broadcastStagingInvariantSchema = z
 
 export type BroadcastStagingInvariant = z.infer<typeof broadcastStagingInvariantSchema>
 
+/**
+ * Whether a claim picked up a pending broadcast or replaced a stale processing
+ * claim left by a process that is no longer alive.
+ */
 export const broadcastClaimSourceSchema = z.enum(["pending", "stale-processing"])
 
 export type BroadcastClaimSource = z.infer<typeof broadcastClaimSourceSchema>
@@ -418,10 +459,19 @@ function claimPreservesBroadcast(previous: BroadcastRecord, claimed: BroadcastRe
     previous.observablesJson === claimed.observablesJson &&
     previous.invalidationsJson === claimed.invalidationsJson &&
     previous.availableAtMilliseconds === claimed.availableAtMilliseconds &&
+    previous.failedAtMilliseconds === claimed.failedAtMilliseconds &&
     previous.errorJson === claimed.errorJson
   )
 }
 
+/**
+ * A claim makes an available pending or stale processing broadcast processing
+ * under the claiming process, counts one attempt, and preserves the broadcast
+ * payload, availability, error and failure time. A pending claim requires the
+ * row to be available now; a stale claim replaces another process's claim.
+ * Claims respect per-instance ordering: an earlier pending or processing
+ * revision of the same instance blocks the claim.
+ */
 export const broadcastClaimPreconditionSchema = z
   .object({
     broadcasts: z.array(broadcastRecordSchema),
@@ -530,6 +580,11 @@ export const broadcastClaimPreconditionSchema = z
 
 export type BroadcastClaimPrecondition = z.infer<typeof broadcastClaimPreconditionSchema>
 
+/**
+ * A takeover replaces an abandoned claim with a new process and one more
+ * attempt without changing the broadcast identity, projection, availability,
+ * error or failure time.
+ */
 export const broadcastTakeoverPostconditionSchema = z
   .object({
     crashed: broadcastRecordSchema,
@@ -593,6 +648,10 @@ export const broadcastTakeoverPostconditionSchema = z
 
 export type BroadcastTakeoverPostcondition = z.infer<typeof broadcastTakeoverPostconditionSchema>
 
+/**
+ * The result of one delivery attempt: delivered, pending again after a
+ * retryable failure, or dead once the attempt count reaches `maxAttempts`.
+ */
 export const broadcastDeliveryOutcomeSchema = z.enum(["delivered", "pending", "dead"])
 
 export type BroadcastDeliveryOutcome = z.infer<typeof broadcastDeliveryOutcomeSchema>
@@ -611,6 +670,14 @@ function deliveryIdentityMatches(before: BroadcastRecord, after: BroadcastRecord
   )
 }
 
+/**
+ * The outcome rules for one delivery attempt by the claiming process.
+ *
+ * A successful delivery clears the error and claimant while preserving the
+ * last failure time. A failed attempt below the attempt limit returns the row
+ * to pending with availability `now + retryDelayMilliseconds`; an attempt at
+ * or beyond the limit turns it dead. Both record the error and failure time.
+ */
 export const broadcastDeliveryPostconditionSchema = z
   .object({
     before: broadcastRecordSchema,
@@ -667,6 +734,13 @@ export const broadcastDeliveryPostconditionSchema = z
           path: ["after", "availableAtMilliseconds"],
         })
       }
+      if (after.failedAtMilliseconds !== before.failedAtMilliseconds) {
+        context.addIssue({
+          code: "custom",
+          message: "a delivered broadcast keeps the last recorded failure time",
+          path: ["after", "failedAtMilliseconds"],
+        })
+      }
     } else if (outcome === "pending") {
       if (before.attemptCount >= maxAttempts) {
         context.addIssue({
@@ -687,6 +761,13 @@ export const broadcastDeliveryPostconditionSchema = z
           code: "custom",
           message: "a retried broadcast becomes available after the retry delay",
           path: ["after", "availableAtMilliseconds"],
+        })
+      }
+      if (after.failedAtMilliseconds !== value.nowMilliseconds) {
+        context.addIssue({
+          code: "custom",
+          message: "a failed delivery records the failure time",
+          path: ["after", "failedAtMilliseconds"],
         })
       }
     } else {
@@ -711,11 +792,23 @@ export const broadcastDeliveryPostconditionSchema = z
           path: ["after", "availableAtMilliseconds"],
         })
       }
+      if (after.failedAtMilliseconds !== value.nowMilliseconds) {
+        context.addIssue({
+          code: "custom",
+          message: "a failed delivery records the failure time",
+          path: ["after", "failedAtMilliseconds"],
+        })
+      }
     }
   })
 
 export type BroadcastDeliveryPostcondition = z.infer<typeof broadcastDeliveryPostconditionSchema>
 
+/**
+ * The realtime event published when a broadcast revision is delivered, with
+ * the revision as text and the persisted observable projection and
+ * invalidations.
+ */
 export const broadcastDeliveryEventSchema = z
   .object({
     actorType: identifierSchema,
@@ -737,6 +830,11 @@ export const broadcastDeliveryEventSchema = z
 
 export type BroadcastDeliveryEvent = z.infer<typeof broadcastDeliveryEventSchema>
 
+/**
+ * Delivery invariants across a run: each event matches a staged revision's
+ * projection, revisions of an instance arrive in non-decreasing order, and
+ * every delivered or dead broadcast reached the receiver at least once.
+ */
 export const broadcastDeliveryInvariantSchema = z
   .object({
     broadcasts: z.array(broadcastRecordSchema),
@@ -812,6 +910,10 @@ export const broadcastDeliveryInvariantSchema = z
 
 export type BroadcastDeliveryInvariant = z.infer<typeof broadcastDeliveryInvariantSchema>
 
+/**
+ * A claimant that lost ownership tries to complete or fail a processing
+ * broadcast that another process now owns.
+ */
 export const broadcastStaleClaimantPreconditionSchema = z
   .object({
     broadcast: broadcastRecordSchema,
@@ -852,11 +954,16 @@ function recordsEqual(left: BroadcastRecord, right: BroadcastRecord): boolean {
     left.status === right.status &&
     left.attemptCount === right.attemptCount &&
     left.availableAtMilliseconds === right.availableAtMilliseconds &&
+    left.failedAtMilliseconds === right.failedAtMilliseconds &&
     left.claimedBy === right.claimedBy &&
     left.errorJson === right.errorJson
   )
 }
 
+/**
+ * A refused stale claimant's completion or failure leaves the broadcast row
+ * unchanged.
+ */
 export const staleBroadcastClaimantPostconditionSchema = z
   .object({
     before: broadcastRecordSchema,
@@ -894,6 +1001,11 @@ export type StaleBroadcastClaimantPostcondition = z.infer<
   typeof staleBroadcastClaimantPostconditionSchema
 >
 
+/**
+ * Manual retry of a dead broadcast returns it to pending with a fresh attempt
+ * count and availability now, preserving identity, projection, error and the
+ * recorded failure time.
+ */
 export const broadcastDeadLetterRetryPostconditionSchema = z
   .object({
     dead: broadcastRecordSchema,
@@ -919,11 +1031,13 @@ export const broadcastDeadLetterRetryPostconditionSchema = z
       retried.stateRevision !== dead.stateRevision ||
       retried.observablesJson !== dead.observablesJson ||
       retried.invalidationsJson !== dead.invalidationsJson ||
+      retried.failedAtMilliseconds !== dead.failedAtMilliseconds ||
       retried.errorJson !== dead.errorJson
     ) {
       context.addIssue({
         code: "custom",
-        message: "a manual retry keeps the broadcast identity, projection and error",
+        message:
+          "a manual retry keeps the broadcast identity, projection, error and recorded failure time",
         path: ["retried"],
       })
     }
@@ -961,12 +1075,15 @@ export type BroadcastDeadLetterRetryPostcondition = z.infer<
   typeof broadcastDeadLetterRetryPostconditionSchema
 >
 
+/**
+ * Retrying a broadcast that is not dead leaves it unchanged and reports its
+ * current status.
+ */
 export const broadcastNonDeadRetryPostconditionSchema = z
   .object({
     before: broadcastRecordSchema,
     after: broadcastRecordSchema,
     returnedStatus: broadcastStatusSchema,
-    nowMilliseconds: timestampSchema,
   })
   .strict()
   .superRefine((value, context) => {
@@ -997,12 +1114,3 @@ export const broadcastNonDeadRetryPostconditionSchema = z
 export type BroadcastNonDeadRetryPostcondition = z.infer<
   typeof broadcastNonDeadRetryPostconditionSchema
 >
-
-export const BROADCAST_OUTBOX_SEEDS = {
-  committedTurnsBroadcast: 4_817_231,
-  atLeastOnceAcrossCrashes: 5_926_417,
-  retryExhaustionToDead: 2_731_964,
-  staleClaimantRefused: 8_149_505,
-  manualRetryDeadBroadcast: 3_648_279,
-  blockedInstanceDoesNotBlockOthers: 6_305_812,
-} as const

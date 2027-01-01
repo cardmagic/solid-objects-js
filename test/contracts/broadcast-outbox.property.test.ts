@@ -9,7 +9,6 @@ import { sqlite } from "../../src/database/sqlite.js"
 import type { DatabaseConnection } from "../../src/database/types.js"
 import type { BroadcastRow, MessageRow } from "../../src/records.js"
 import {
-  BROADCAST_OUTBOX_SEEDS,
   broadcastClaimPreconditionSchema,
   broadcastDeadLetterRetryPostconditionSchema,
   broadcastDeliveryEventSchema,
@@ -41,6 +40,15 @@ const TABLE_PREFIX = "broadcast_outbox_contract_"
 const SOURCE_ACTOR_TYPE = "ContractBroadcastActor"
 const ACTOR_A = "contract-origin-a"
 const ACTOR_B = "contract-origin-b"
+
+const BROADCAST_OUTBOX_SEEDS = {
+  committedTurnsBroadcast: 4_817_231,
+  atLeastOnceAcrossCrashes: 5_926_417,
+  retryExhaustionToDead: 2_731_964,
+  staleClaimantRefused: 8_149_505,
+  manualRetryDeadBroadcast: 3_648_279,
+  blockedInstanceDoesNotBlockOthers: 6_305_812,
+} as const
 
 const COMMIT_OPERATIONS = ["increment", "incrementAndInvalidate", "invalidate", "noChange"] as const
 type CommitOperation = (typeof COMMIT_OPERATIONS)[number]
@@ -191,7 +199,9 @@ function messagesTable(): string {
   return runtime.repository.table("messages")
 }
 
-function toBroadcastRecord(row: BroadcastRow): BroadcastRecord {
+type BroadcastRowWithFailure = BroadcastRow & { failed_at_ms?: number | bigint | null }
+
+function toBroadcastRecord(row: BroadcastRowWithFailure): BroadcastRecord {
   return assertSchema(
     broadcastRecordSchema,
     {
@@ -206,6 +216,10 @@ function toBroadcastRecord(row: BroadcastRow): BroadcastRecord {
       status: row.status,
       attemptCount: Number(row.attempt_count),
       availableAtMilliseconds: Number(row.available_at_ms),
+      failedAtMilliseconds:
+        row.failed_at_ms === undefined || row.failed_at_ms === null
+          ? null
+          : Number(row.failed_at_ms),
       claimedBy: row.claimed_by,
       errorJson: row.error,
     },
@@ -214,7 +228,7 @@ function toBroadcastRecord(row: BroadcastRow): BroadcastRecord {
 }
 
 async function readBroadcastRecords(): Promise<BroadcastRecord[]> {
-  const rows = await readAll<BroadcastRow>(
+  const rows = await readAll<BroadcastRowWithFailure>(
     `SELECT * FROM ${broadcastsTable()} WHERE actor_type = ? ORDER BY available_at_ms, id`,
     [SOURCE_ACTOR_TYPE],
   )
@@ -222,7 +236,10 @@ async function readBroadcastRecords(): Promise<BroadcastRecord[]> {
 }
 
 async function readBroadcastRecord(id: string): Promise<BroadcastRecord> {
-  const rows = await readAll<BroadcastRow>(`SELECT * FROM ${broadcastsTable()} WHERE id = ?`, [id])
+  const rows = await readAll<BroadcastRowWithFailure>(
+    `SELECT * FROM ${broadcastsTable()} WHERE id = ?`,
+    [id],
+  )
   const row = rows[0]
   if (!row) throw new Error(`expected broadcast ${id} to exist`)
   return toBroadcastRecord(row)
@@ -972,7 +989,6 @@ describe("broadcast outbox delivery contract", () => {
                   before: beforeNonDeadRetry,
                   after: afterNonDeadRetry,
                   returnedStatus: nonDeadRetryRow.status,
-                  nowMilliseconds: simulatedNow,
                 },
                 "manual retry of a non-dead broadcast postcondition",
               )
@@ -1123,6 +1139,68 @@ describe("broadcast outbox delivery contract", () => {
           { seed, numRuns: 8 },
         )
       })
+    },
+  )
+
+  it(
+    "persists no broadcast when a turn loses its activation fence",
+    { timeout: 30_000 },
+    async () => {
+      await resetSample()
+      await runtime.repository.registerProcess("contract-broadcast-fence-loser", "worker")
+      await runtime.repository.registerProcess("contract-broadcast-fence-winner", "worker")
+      const message = await runtime.repository.enqueue({
+        actorType: SOURCE_ACTOR_TYPE,
+        actorId: ACTOR_A,
+        operation: "increment",
+        deliveryMode: "async",
+        arguments: { by: 1 },
+      })
+      const staleTurn = await runtime.repository.claim("contract-broadcast-fence-loser", {
+        instanceId: message.instance_id,
+      })
+      if (!staleTurn) throw new Error("expected the losing worker to claim the turn")
+      advance(runtime.settings.leaseDurationMilliseconds + 1)
+      const takeover = await runtime.repository.claim("contract-broadcast-fence-winner", {
+        instanceId: message.instance_id,
+      })
+      expect(takeover).toBeDefined()
+      await expect(
+        runtime.repository.complete(staleTurn, {
+          state: { count: 1, label: "initial-label/1", note: "initial-note" },
+          stateVersion: 1,
+          result: null,
+          broadcastProjection: {
+            observables: { count: 1, label: "initial-label/1" },
+            invalidations: [],
+          },
+          intents: { effects: [], commitActions: [], reminders: [], outboundMessages: [] },
+          executeCommitAction: async () => {},
+        }),
+      ).rejects.toBeInstanceOf(LostActivation)
+
+      const messages = await readMessageRows()
+      expect(messages).toHaveLength(1)
+      const facts = messages.map(messageFactFromRow)
+      const fact = facts[0]
+      if (!fact) throw new Error("expected the fenced message fact")
+      const broadcasts = await readBroadcastRecords()
+      expect(broadcasts).toHaveLength(0)
+      assertSchema(
+        broadcastStagingPostconditionSchema,
+        {
+          message: fact,
+          outcome: "lose-fence",
+          expected: [],
+          persisted: [],
+        },
+        "broadcast staging postcondition for a lost activation fence",
+      )
+      assertSchema(
+        broadcastStagingInvariantSchema,
+        { messages: facts, broadcasts },
+        "broadcast staging invariants after a lost activation fence",
+      )
     },
   )
 })
