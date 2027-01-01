@@ -21,21 +21,29 @@ import { z } from "zod"
  *   `authorizeQuery` with the reserved `__snapshot__` operation.
  * - `runtime.findBy()` authorizes the stored message's operation; a denied
  *   lookup resolves to absent (`undefined`) instead of raising `Unauthorized`.
+ *   A lookup of an idempotency key the actor remembers after its message row
+ *   was pruned authorizes the remembered operation instead: an allowed lookup
+ *   raises `MessagePruned` and a denied lookup resolves to `undefined`.
  * - Durable message `status`, `result`, `outcome`, and `wait` reads authorize
  *   the stored message's operation again with the read's authorization context.
+ *   A reference whose message id is missing or whose request id does not match
+ *   the stored row fails closed with `Unauthorized("message result is not
+ *   authorized")` before any callback runs.
  *
  * The callback receives the actor type, actor id, operation, arguments where
- * applicable, and authorization context. No configured callback means deny:
- * the boundary raises `Unauthorized` and writes nothing. A denied send or call
+ * applicable, and authorization context. No configured callback means deny: a
+ * send, call, snapshot, or durable read raises `Unauthorized` and writes
+ * nothing; a denied `findBy()` resolves to `undefined`. A denied send or call
  * leaves messages, instances, effects, and dead letters exactly as they were.
  * Property tests in `test/contracts/authorization.property.test.ts` check these
  * rules against SQLite-backed runtimes.
  *
- * A denial never writes to storage. A denied send or call raises `Unauthorized`
- * from the entry point and the row counts for messages, instances, effects,
- * and dead letters stay exactly as they were before the call. A denied lookup
- * resolves to absent and a denied durable read raises `Unauthorized` without
- * returning the stored status or result.
+ * A denial never writes to storage. A denied send, call, snapshot, or durable
+ * read raises `Unauthorized` from the entry point and the row counts for
+ * messages, instances, effects, and dead letters stay exactly as they were
+ * before the call. A denied lookup resolves to `undefined` and a denied
+ * durable read raises `Unauthorized` without returning the stored status or
+ * result.
  */
 
 const identifierSchema = z.string().min(1)
@@ -45,8 +53,9 @@ const queryCallbackSchema = z.literal("authorizeQuery")
 
 /**
  * The two policy callbacks that guard public entry points. A runtime created
- * without either callback behaves as if the callback returned false: the
- * boundary throws `Unauthorized` instead of falling back to shared access.
+ * without either callback behaves as if the callback returned false: a send,
+ * call, snapshot, or durable read throws `Unauthorized` instead of falling
+ * back to shared access, and `findBy()` resolves to `undefined`.
  */
 export const authorizationCallbackNameSchema = callbackNameSchema
 
@@ -91,12 +100,14 @@ const authorizationInputShape = {
 }
 
 /**
- * Input passed to `authorizeMessage` for `runtime.sendMessage()`,
- * `runtime.invoke()`, and actor-reference send or message-call paths, and to
- * `authorizeQuery` for query calls, `runtime.findBy()`, and snapshot reads.
- * The callback sees the target actor, the operation name, the arguments value
- * (or an empty object when none were supplied), and the caller's
- * authorization context, so its decision can depend on all of them.
+ * Input passed to `authorizeMessage` or `authorizeQuery`. Sends and message
+ * calls use `authorizeMessage`; query calls and snapshot reads use
+ * `authorizeQuery`. `runtime.invoke()` and `runtime.findBy()` choose between
+ * `authorizeMessage` and `authorizeQuery` by operation kind — the invoked
+ * operation, or the stored (or remembered) message's operation. The callback
+ * sees the target actor, the operation name, the arguments value (or an empty
+ * object when none were supplied), and the caller's authorization context, so
+ * its decision can depend on all of them.
  */
 export const authorizationInputSchema = z.object(authorizationInputShape).strict()
 export type AuthorizationInput = z.infer<typeof authorizationInputSchema>
@@ -134,10 +145,13 @@ const authorizationDenialTextSchema = z
   )
 
 /**
- * The error a denied public boundary raises. A runtime with no callback says
- * `authorizeMessage` or `authorizeQuery` returned false, and the message
- * names the callback to configure so callers know where the decision belongs.
- * `kind` is the boundary's own classification, not a caller-supplied label.
+ * The error a denied send, call, snapshot, or durable read boundary raises. A
+ * runtime with no callback says `authorizeMessage` or `authorizeQuery` returned
+ * false, and the message names the callback to configure so callers know where
+ * the decision belongs. `kind` is the boundary's own classification, not a
+ * caller-supplied label. A denied `runtime.findBy()` resolves to `undefined`
+ * instead of raising, and a missing or mismatched message reference raises the
+ * separate fail-closed `messageReferenceDenialSchema`.
  */
 export const authorizationDenialSchema = z
   .object({
@@ -174,6 +188,28 @@ export const authorizationDenialSchema = z
 export type AuthorizationDenial = z.infer<typeof authorizationDenialSchema>
 
 /**
+ * Fail-closed denial for a durable message read whose reference does not name
+ * a stored message: the message id is missing, or the stored row carries a
+ * different request id. `status`, `result`, `outcome`, and `wait` all raise
+ * `Unauthorized` with this fixed text before any `authorizeMessage` or
+ * `authorizeQuery` callback runs, return no stored status or result, and leave
+ * storage unchanged. This keeps the `Unauthorized` name of a callback denial
+ * but is separate from `authorizationDenialSchema`, whose rules describe a
+ * policy callback that returned false.
+ */
+export const messageReferenceDenialText = "message result is not authorized" as const
+
+export const messageReferenceDenialSchema = z
+  .object({
+    referenceState: z.enum(["missing", "mismatched"]),
+    name: z.literal("Unauthorized"),
+    text: z.literal(`Unauthorized: ${messageReferenceDenialText}`),
+    callbackInvocations: z.literal(0),
+  })
+  .strict()
+export type MessageReferenceDenial = z.infer<typeof messageReferenceDenialSchema>
+
+/**
  * Durable message reads (`status`, `result`, `outcome`, and `wait`) each
  * authorize their stored message's operation again with the authorization
  * context supplied to the read, not the context of the original send. Revoking
@@ -187,10 +223,93 @@ export type DurableMessageReadPath = (typeof durableMessageReadPaths)[number]
 /**
  * A denied `runtime.findBy()` lookup resolves to `undefined` (absent) instead
  * of raising `Unauthorized`. A denied caller receives the same absent value as
- * for a message id or idempotency key that does not exist.
+ * for a message id or idempotency key that does not exist, and the lookup
+ * writes nothing. An allowed lookup of a remembered idempotency key whose
+ * message row was pruned instead raises `MessagePruned`; see
+ * `prunedIdempotencyKeyLookupSchema`.
  */
 export const deniedLookupOutcomeSchema = z.undefined()
 export type DeniedLookupOutcome = z.infer<typeof deniedLookupOutcomeSchema>
+
+/**
+ * The remembered operation kinds a pruned idempotency key lookup can
+ * authorize. The kind comes from the operation the actor completed before its
+ * message row was pruned.
+ */
+export const prunedLookupOperationKinds = ["message", "query"] as const
+export const prunedLookupOperationKindSchema = z.enum(prunedLookupOperationKinds)
+export type PrunedLookupOperationKind = (typeof prunedLookupOperationKinds)[number]
+
+/**
+ * The policy states a pruned idempotency key lookup can run under: a
+ * configured callback allows or denies the remembered operation, or the
+ * runtime has no callback configured.
+ */
+export const prunedLookupPolicies = ["allow", "deny", "unconfigured"] as const
+export const prunedLookupPolicySchema = z.enum(prunedLookupPolicies)
+export type PrunedLookupPolicy = (typeof prunedLookupPolicies)[number]
+
+/**
+ * Outcome of `runtime.findBy()` for an idempotency key the actor remembers
+ * after retention pruned the message row. The remembered turn supplies the
+ * operation and arguments. The lookup chooses the callback by the remembered
+ * operation's kind — `authorizeMessage` for a message operation,
+ * `authorizeQuery` for a query operation — and passes the remembered operation
+ * and arguments with the current read's authorization context. An allowed
+ * lookup raises `MessagePruned`; a denied lookup resolves to `undefined`, like
+ * a key that was never sent, and writes nothing. With no callback configured
+ * the lookup behaves as a denial: no callback runs and the lookup resolves to
+ * `undefined`.
+ */
+export const prunedIdempotencyKeyLookupSchema = z
+  .object({
+    operationKind: prunedLookupOperationKindSchema,
+    callback: callbackNameSchema.optional(),
+    input: authorizationInputSchema.optional(),
+    policy: prunedLookupPolicySchema,
+    outcome: z.enum(["MessagePruned", "absent"]),
+  })
+  .strict()
+  .superRefine((lookup, context) => {
+    if (lookup.policy === "unconfigured") {
+      if (lookup.callback !== undefined || lookup.input !== undefined) {
+        context.addIssue({
+          code: "custom",
+          message: "an unconfigured policy runs no authorization callback",
+        })
+      }
+      if (lookup.outcome !== "absent") {
+        context.addIssue({
+          code: "custom",
+          message: "an unconfigured policy resolves a pruned lookup to undefined",
+        })
+      }
+      return
+    }
+
+    const expectedCallback =
+      lookup.operationKind === "message" ? messageCallbackSchema.value : queryCallbackSchema.value
+    if (lookup.callback !== expectedCallback) {
+      context.addIssue({
+        code: "custom",
+        message: `a pruned ${lookup.operationKind} lookup must call ${expectedCallback}`,
+      })
+    }
+    if (lookup.input === undefined) {
+      context.addIssue({
+        code: "custom",
+        message: "a configured policy receives the remembered operation as input",
+      })
+    }
+    const expectedOutcome = lookup.policy === "allow" ? "MessagePruned" : "absent"
+    if (lookup.outcome !== expectedOutcome) {
+      context.addIssue({
+        code: "custom",
+        message: `a ${lookup.policy} pruned lookup must resolve to ${expectedOutcome}`,
+      })
+    }
+  })
+export type PrunedIdempotencyKeyLookup = z.infer<typeof prunedIdempotencyKeyLookupSchema>
 
 /**
  * The four tables a denied public boundary must leave untouched. A send or
