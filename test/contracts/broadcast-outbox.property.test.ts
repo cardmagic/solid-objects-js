@@ -10,6 +10,7 @@ import type { DatabaseConnection } from "../../src/database/types.js"
 import type { BroadcastRow, MessageRow } from "../../src/records.js"
 import {
   broadcastClaimPreconditionSchema,
+  broadcastClaimantProcessSchema,
   broadcastDeadLetterRetryPostconditionSchema,
   broadcastDeliveryEventSchema,
   broadcastDeliveryInvariantSchema,
@@ -23,7 +24,9 @@ import {
   broadcastStaleClaimantPreconditionSchema,
   broadcastTakeoverPostconditionSchema,
   staleBroadcastClaimantPostconditionSchema,
+  type BroadcastClaimPrecondition,
   type BroadcastClaimSource,
+  type BroadcastClaimantProcess,
   type BroadcastDeliveryEvent,
   type BroadcastDeliveryOutcome,
   type BroadcastMessageFact,
@@ -108,7 +111,7 @@ class ContractBroadcastActor extends Actor {
     })
   }
 
-  override observables(): Record<string, unknown> {
+  override observables() {
     return {
       count: broadcastValue(this.count),
       label: broadcastValue(this.label),
@@ -175,10 +178,8 @@ async function checkWithSeed(seed: number, body: () => Promise<void>): Promise<v
   try {
     await body()
   } catch (error) {
-    if (error instanceof Error) {
-      throw new Error(`fast-check seed ${seed}: ${error.message}`, { cause: error })
-    }
-    throw error
+    if (!(error instanceof Error)) throw error
+    throw new Error(`fast-check seed ${seed}: ${error.message}`, { cause: error })
   }
 }
 
@@ -252,31 +253,12 @@ async function readMessageRows(): Promise<MessageRow[]> {
   )
 }
 
-function eventFromRecord(record: BroadcastRecord): BroadcastDeliveryEvent {
-  return assertSchema(
-    broadcastDeliveryEventSchema,
-    {
-      actorType: record.actorType,
-      actorId: record.actorId,
-      instanceId: record.instanceId,
-      revision: String(record.stateRevision),
-      observables: JSON.parse(record.observablesJson),
-      invalidations: JSON.parse(record.invalidationsJson),
-    },
-    `delivery event for broadcast ${record.id}`,
-  )
-}
-
-function initializeSample(): void {
+async function resetSample(): Promise<void> {
+  await runtime.repository.resetForTesting()
   receivedEvents = []
   receiverHandler = () => {}
   claimCount = 0
   noteSerials.clear()
-}
-
-async function resetSample(): Promise<void> {
-  await runtime.repository.resetForTesting()
-  initializeSample()
 }
 
 async function sendOperation(actorId: string, input: OperationInput): Promise<void> {
@@ -326,6 +308,30 @@ function messageFactFromRow(row: MessageRow): BroadcastMessageFact {
   )
 }
 
+type ProcessOwnerRow = {
+  id: string
+  shutdown_state: BroadcastClaimantProcess["shutdownState"]
+  heartbeat_at_ms: number | bigint
+}
+
+async function readProcessOwner(processId: string): Promise<BroadcastClaimantProcess | null> {
+  const rows = await readAll<ProcessOwnerRow>(
+    `SELECT id, shutdown_state, heartbeat_at_ms FROM ${runtime.repository.table("processes")} WHERE id = ?`,
+    [processId],
+  )
+  const row = rows[0]
+  if (!row) return null
+  return assertSchema(
+    broadcastClaimantProcessSchema,
+    {
+      processId: row.id,
+      shutdownState: row.shutdown_state,
+      heartbeatAtMilliseconds: Number(row.heartbeat_at_ms),
+    },
+    `claimant process ${processId}`,
+  )
+}
+
 interface ClaimResult {
   before: BroadcastRecord
   claimed: BroadcastRecord
@@ -351,6 +357,8 @@ async function claimBroadcast(): Promise<ClaimResult | undefined> {
             throw new Error(`broadcast ${raw.id} was ${previous.status} and could not be claimed`)
           })()
   const claimed = await readBroadcastRecord(raw.id)
+  const previousOwner =
+    previous.claimedBy === null ? null : await readProcessOwner(previous.claimedBy)
   assertSchema(
     broadcastClaimPreconditionSchema,
     {
@@ -359,6 +367,8 @@ async function claimBroadcast(): Promise<ClaimResult | undefined> {
       processId,
       claimedFrom: source,
       nowMilliseconds: simulatedNow,
+      previousOwner,
+      processAliveThresholdMilliseconds: PROCESS_ALIVE_THRESHOLD_MILLISECONDS,
     },
     `broadcast claim precondition for ${raw.id}`,
   )
@@ -641,6 +651,8 @@ describe("broadcast outbox delivery contract", () => {
               let previousClaim: ClaimResult | undefined
               let crashedAfterReceiver = 0
               let claim: ClaimResult | undefined
+              const stalledExecutions: Promise<void>[] = []
+              const releaseStalledReceivers: Array<() => void> = []
               for (const crashPoint of scenario.crashPoints) {
                 claim = await claimBroadcast()
                 if (!claim) throw new Error("expected a claimable broadcast")
@@ -660,12 +672,24 @@ describe("broadcast outbox delivery contract", () => {
                 } else {
                   expect(claim.source).toBe("pending")
                 }
+                previousClaim = claim
                 if (crashPoint === "after-receiver") {
                   crashedAfterReceiver += 1
-                  receivedEvents.push(eventFromRecord(claim.claimed))
-                  await receiverHandler(eventFromRecord(claim.claimed))
+                  const reachedReceiver = Promise.withResolvers<void>()
+                  const receiverGate = Promise.withResolvers<void>()
+                  let receiverReached = false
+                  receiverHandler = () => {
+                    receiverReached = true
+                    reachedReceiver.resolve()
+                    return receiverGate.promise
+                  }
+                  const stalled = runtime.executeBroadcast(claim.raw)
+                  stalledExecutions.push(stalled)
+                  await Promise.race([reachedReceiver.promise, stalled])
+                  expect(receiverReached).toBe(true)
+                  releaseStalledReceivers.push(() => receiverGate.resolve())
+                  receiverHandler = () => {}
                 }
-                previousClaim = claim
                 claim = undefined
                 advance(PROCESS_ALIVE_THRESHOLD_MILLISECONDS + 1)
               }
@@ -685,6 +709,14 @@ describe("broadcast outbox delivery contract", () => {
                   "broadcast takeover before final delivery",
                 )
                 expect(claim.source).toBe("stale-processing")
+              }
+              for (const release of releaseStalledReceivers) release()
+              const stalledOutcomes = await Promise.allSettled(stalledExecutions)
+              for (const outcome of stalledOutcomes) {
+                expect(outcome.status).toBe("rejected")
+                if (outcome.status === "rejected") {
+                  expect(outcome.reason).toBeInstanceOf(LostActivation)
+                }
               }
               const delivered = await executeClaimedBroadcast(claim)
               assertDelivery(claim.claimed, delivered, "delivered", "broadcast final delivery")
@@ -767,12 +799,11 @@ describe("broadcast outbox delivery contract", () => {
               expect(deadLetters[0]?.status).toBe("dead")
 
               receiverHandler = () => {}
-              errorIndex = MAX_ATTEMPTS
-              await sendOperation(ACTOR_B, { operation: "increment", by: scenario.by })
+              await sendOperation(ACTOR_A, { operation: "increment", by: scenario.by })
               await drainActorMessages()
               const afterNextRevision = await readBroadcastRecords()
               const nextRevision = afterNextRevision.find(
-                (record) => record.actorId === ACTOR_B && record.stateRevision === 1,
+                (record) => record.actorId === ACTOR_A && record.stateRevision === 2,
               )
               if (!nextRevision) throw new Error("expected the next revision broadcast")
               const nextClaim = await claimBroadcast()
@@ -821,7 +852,18 @@ describe("broadcast outbox delivery contract", () => {
               if (!firstClaim) throw new Error("expected the original claim")
               const staleClaimantId = firstClaim.claimed.claimedBy
               if (staleClaimantId === null) throw new Error("expected a claimed broadcast")
+              await sendOperation(ACTOR_A, { operation: "increment", by: scenario.by })
+              await drainActorMessages()
+              const stagedWhileClaimed = await readBroadcastRecords()
+              expect(stagedWhileClaimed).toHaveLength(2)
+              const queuedRevision = stagedWhileClaimed.find(
+                (record) => record.actorId === ACTOR_A && record.stateRevision === 2,
+              )
+              if (!queuedRevision) throw new Error("expected a second revision broadcast")
+              expect(queuedRevision.status).toBe("pending")
+              expect(queuedRevision.attemptCount).toBe(0)
               expect(await claimBroadcast()).toBeUndefined()
+              expect(await readBroadcastRecord(queuedRevision.id)).toEqual(queuedRevision)
               advance(PROCESS_ALIVE_THRESHOLD_MILLISECONDS + 1)
               const takeover = await claimBroadcast()
               if (!takeover) throw new Error("expected a stale takeover claim")
@@ -1200,4 +1242,69 @@ describe("broadcast outbox delivery contract", () => {
       )
     },
   )
+
+  it("rejects non-JSON observable values in a delivery event", () => {
+    const valid = {
+      actorType: SOURCE_ACTOR_TYPE,
+      actorId: ACTOR_A,
+      instanceId: "contract-instance",
+      revision: "1",
+      observables: { count: 1, nested: { label: "label", items: [true, null] } },
+      invalidations: ["note"],
+    }
+    const parsed = assertSchema(broadcastDeliveryEventSchema, valid, "valid delivery event")
+    expect(parsed.observables).toEqual(valid.observables)
+    for (const observables of [
+      { count: undefined },
+      { count: Number.NaN },
+      { count: Number.POSITIVE_INFINITY },
+      { count: () => 1 },
+    ]) {
+      expect(broadcastDeliveryEventSchema.safeParse({ ...valid, observables }).success).toBe(false)
+    }
+  })
+
+  it("rejects a takeover claim while the previous owner is alive", () => {
+    const previous: BroadcastRecord = {
+      id: "broadcast-1",
+      messageId: "message-1",
+      instanceId: "contract-instance",
+      actorType: SOURCE_ACTOR_TYPE,
+      actorId: ACTOR_A,
+      stateRevision: 1,
+      observablesJson: JSON.stringify({ count: 1 }),
+      invalidationsJson: JSON.stringify([]),
+      status: "processing",
+      attemptCount: 1,
+      availableAtMilliseconds: 100,
+      failedAtMilliseconds: null,
+      claimedBy: "process-a",
+      errorJson: null,
+    }
+    const claimed: BroadcastRecord = {
+      ...previous,
+      attemptCount: 2,
+      claimedBy: "process-b",
+    }
+    const liveTakeover: BroadcastClaimPrecondition = {
+      broadcasts: [previous],
+      claimed,
+      processId: "process-b",
+      claimedFrom: "stale-processing",
+      nowMilliseconds: 500,
+      previousOwner: {
+        processId: "process-a",
+        shutdownState: "running",
+        heartbeatAtMilliseconds: 400,
+      },
+      processAliveThresholdMilliseconds: PROCESS_ALIVE_THRESHOLD_MILLISECONDS,
+    }
+    expect(broadcastClaimPreconditionSchema.safeParse(liveTakeover).success).toBe(false)
+    expect(
+      broadcastClaimPreconditionSchema.safeParse({
+        ...liveTakeover,
+        nowMilliseconds: 1500,
+      }).success,
+    ).toBe(true)
+  })
 })

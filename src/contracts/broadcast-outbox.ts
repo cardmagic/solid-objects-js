@@ -20,15 +20,24 @@ const positiveIntegerTextSchema = z
   .string()
   .regex(/^[1-9]\d*$/, "text is not a positive integer revision")
 
+type JsonValue = string | number | boolean | null | JsonValue[] | { [key: string]: JsonValue }
+
+const jsonValueSchema: z.ZodType<JsonValue> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ]),
+)
+
 type JsonTextResult = { ok: true; value: unknown } | { ok: false }
 
 function parseJsonText(text: string, context: z.RefinementCtx): JsonTextResult {
   try {
     const value: unknown = JSON.parse(text)
-    if (value === undefined) {
-      context.addIssue({ code: "custom", message: "JSON text cannot be undefined", path: [] })
-      return { ok: false }
-    }
     return { ok: true, value }
   } catch {
     context.addIssue({ code: "custom", message: "text is not valid JSON", path: [] })
@@ -69,31 +78,53 @@ const jsonStringArrayTextSchema = z.string().superRefine((text, context) => {
   }
 })
 
-function parsedJson(text: string): unknown {
-  try {
-    return JSON.parse(text)
-  } catch {
-    return undefined
-  }
+function parsedJsonText(text: string): JsonValue {
+  return JSON.parse(text) as JsonValue
 }
 
-function canonicalJson(value: unknown): string {
+function writeCanonicalJson(parts: string[], value: JsonValue): void {
+  if (value === null) {
+    parts.push("null")
+    return
+  }
+  if (typeof value !== "object") {
+    parts.push(JSON.stringify(value) as string)
+    return
+  }
   if (Array.isArray(value)) {
-    return `[${value.map((item) => canonicalJson(item)).join(",")}]`
+    parts.push("[")
+    for (const [index, item] of value.entries()) {
+      if (index > 0) parts.push(",")
+      writeCanonicalJson(parts, item)
+    }
+    parts.push("]")
+    return
   }
-  if (value !== null && typeof value === "object") {
-    const entries = Object.entries(value as Record<string, unknown>).sort(([left], [right]) =>
-      left < right ? -1 : left > right ? 1 : 0,
-    )
-    return `{${entries
-      .map(([key, item]) => `${JSON.stringify(key)}:${canonicalJson(item)}`)
-      .join(",")}}`
-  }
-  return JSON.stringify(value) ?? "null"
+  const entries = Object.entries(value as Record<string, JsonValue>).sort(([left], [right]) =>
+    left < right ? -1 : left > right ? 1 : 0,
+  )
+  parts.push("{")
+  entries.forEach(([key, item], index) => {
+    if (index > 0) parts.push(",")
+    parts.push(JSON.stringify(key))
+    parts.push(":")
+    writeCanonicalJson(parts, item)
+  })
+  parts.push("}")
+}
+
+function canonicalJson(value: JsonValue): string {
+  const parts: string[] = []
+  writeCanonicalJson(parts, value)
+  return parts.join("")
+}
+
+function jsonValueMatchesText(value: JsonValue, text: string): boolean {
+  return canonicalJson(value) === canonicalJson(parsedJsonText(text))
 }
 
 function jsonTextsMatch(left: string, right: string): boolean {
-  return canonicalJson(parsedJson(left)) === canonicalJson(parsedJson(right))
+  return jsonValueMatchesText(parsedJsonText(left), right)
 }
 
 /**
@@ -222,34 +253,6 @@ export const broadcastStagingOutcomeSchema = z.enum(["commit", "raise", "reject"
 
 export type BroadcastStagingOutcome = z.infer<typeof broadcastStagingOutcomeSchema>
 
-function projectionMatchesExpectation(
-  expectation: BroadcastProjectionExpectation,
-  record: BroadcastRecord,
-): boolean {
-  return (
-    expectation.messageId === record.messageId &&
-    expectation.instanceId === record.instanceId &&
-    expectation.actorType === record.actorType &&
-    expectation.actorId === record.actorId &&
-    expectation.stateRevision === record.stateRevision &&
-    jsonTextsMatch(expectation.observablesJson, record.observablesJson) &&
-    jsonTextsMatch(expectation.invalidationsJson, record.invalidationsJson)
-  )
-}
-
-function expectationBelongsToMessage(
-  expectation: BroadcastProjectionExpectation,
-  message: BroadcastMessageFact,
-): boolean {
-  return (
-    expectation.messageId === message.messageId &&
-    expectation.instanceId === message.instanceId &&
-    expectation.actorType === message.actorType &&
-    expectation.actorId === message.actorId &&
-    expectation.stateRevision === message.sequence
-  )
-}
-
 /**
  * A committed turn persists exactly the observable projection it staged as a
  * fresh pending broadcast; a turn that raises, rejects or loses its fence
@@ -275,7 +278,13 @@ export const broadcastStagingPostconditionSchema = z
         })
       }
       expectedMessageIds.add(expectation.messageId)
-      if (!expectationBelongsToMessage(expectation, message)) {
+      if (
+        expectation.messageId !== message.messageId ||
+        expectation.instanceId !== message.instanceId ||
+        expectation.actorType !== message.actorType ||
+        expectation.actorId !== message.actorId ||
+        expectation.stateRevision !== message.sequence
+      ) {
         context.addIssue({
           code: "custom",
           message: "an expected broadcast projection belongs to the staged turn at its revision",
@@ -311,7 +320,16 @@ export const broadcastStagingPostconditionSchema = z
       } else {
         for (const [index, expectation] of expected.entries()) {
           const record = persisted[index]
-          if (!record || !projectionMatchesExpectation(expectation, record)) {
+          if (
+            !record ||
+            expectation.messageId !== record.messageId ||
+            expectation.instanceId !== record.instanceId ||
+            expectation.actorType !== record.actorType ||
+            expectation.actorId !== record.actorId ||
+            expectation.stateRevision !== record.stateRevision ||
+            !jsonTextsMatch(expectation.observablesJson, record.observablesJson) ||
+            !jsonTextsMatch(expectation.invalidationsJson, record.invalidationsJson)
+          ) {
             context.addIssue({
               code: "custom",
               message: "a committed turn persists the observable projection it staged",
@@ -463,6 +481,20 @@ export const broadcastClaimSourceSchema = z.enum(["pending", "stale-processing"]
 
 export type BroadcastClaimSource = z.infer<typeof broadcastClaimSourceSchema>
 
+/**
+ * The observed process facts of the claimant a stale-processing claim
+ * replaces: its identity, shutdown state and last heartbeat.
+ */
+export const broadcastClaimantProcessSchema = z
+  .object({
+    processId: identifierSchema,
+    shutdownState: z.enum(["running", "draining", "stopped"]),
+    heartbeatAtMilliseconds: timestampSchema,
+  })
+  .strict()
+
+export type BroadcastClaimantProcess = z.infer<typeof broadcastClaimantProcessSchema>
+
 function claimPreservesBroadcast(previous: BroadcastRecord, claimed: BroadcastRecord): boolean {
   return (
     previous.id === claimed.id &&
@@ -483,7 +515,9 @@ function claimPreservesBroadcast(previous: BroadcastRecord, claimed: BroadcastRe
  * A claim makes an available pending or stale processing broadcast processing
  * under the claiming process, counts one attempt, and preserves the broadcast
  * payload, availability, error and failure time. A pending claim requires the
- * row to be available now; a stale claim replaces another process's claim.
+ * row to be available now; a stale claim replaces another process's claim only
+ * after that process is no longer alive, as shown by a missing process row or
+ * its shutdown state and last heartbeat against the alive threshold.
  * Claims respect per-instance ordering: an earlier pending or processing
  * revision of the same instance blocks the claim.
  */
@@ -494,10 +528,20 @@ export const broadcastClaimPreconditionSchema = z
     processId: identifierSchema,
     claimedFrom: broadcastClaimSourceSchema,
     nowMilliseconds: timestampSchema,
+    previousOwner: broadcastClaimantProcessSchema.nullable(),
+    processAliveThresholdMilliseconds: positiveIntegerSchema,
   })
   .strict()
   .superRefine((value, context) => {
-    const { broadcasts, claimed, processId, claimedFrom, nowMilliseconds } = value
+    const {
+      broadcasts,
+      claimed,
+      processId,
+      claimedFrom,
+      nowMilliseconds,
+      previousOwner,
+      processAliveThresholdMilliseconds,
+    } = value
     const seenIds = new Set<string>()
     for (const [index, broadcast] of broadcasts.entries()) {
       if (seenIds.has(broadcast.id)) {
@@ -561,6 +605,13 @@ export const broadcastClaimPreconditionSchema = z
           path: ["nowMilliseconds"],
         })
       }
+      if (previousOwner !== null) {
+        context.addIssue({
+          code: "custom",
+          message: "a pending-source claim replaces no previous claimant process",
+          path: ["previousOwner"],
+        })
+      }
     } else {
       if (previous.status !== "processing") {
         context.addIssue({
@@ -575,6 +626,27 @@ export const broadcastClaimPreconditionSchema = z
           message: "a stale-processing claim replaces another process's claim",
           path: ["claimedFrom"],
         })
+      }
+      if (previousOwner !== null) {
+        if (previousOwner.processId !== previous.claimedBy) {
+          context.addIssue({
+            code: "custom",
+            message: "the previous owner facts belong to the replaced claimant",
+            path: ["previousOwner", "processId"],
+          })
+        }
+        const staleAt = nowMilliseconds - processAliveThresholdMilliseconds
+        if (
+          previousOwner.shutdownState === "running" &&
+          previousOwner.heartbeatAtMilliseconds > staleAt
+        ) {
+          context.addIssue({
+            code: "custom",
+            message:
+              "a stale-processing claim replaces only a claim whose process is no longer alive",
+            path: ["previousOwner"],
+          })
+        }
       }
     }
     for (const [index, broadcast] of broadcasts.entries()) {
@@ -831,7 +903,7 @@ export const broadcastDeliveryEventSchema = z
     actorId: identifierSchema,
     instanceId: identifierSchema,
     revision: positiveIntegerTextSchema,
-    observables: z.record(z.string(), z.unknown()),
+    observables: z.record(z.string(), jsonValueSchema),
     invalidations: z.array(identifierSchema).superRefine((values, context) => {
       if (new Set(values).size !== values.length) {
         context.addIssue({
@@ -889,8 +961,8 @@ export const broadcastDeliveryInvariantSchema = z
         continue
       }
       if (
-        !jsonTextsMatch(canonicalJson(event.observables), record.observablesJson) ||
-        !jsonTextsMatch(canonicalJson(event.invalidations), record.invalidationsJson)
+        !jsonValueMatchesText(event.observables, record.observablesJson) ||
+        !jsonValueMatchesText(event.invalidations, record.invalidationsJson)
       ) {
         context.addIssue({
           code: "custom",
