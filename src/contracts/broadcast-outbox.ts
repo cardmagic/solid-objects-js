@@ -1,5 +1,13 @@
 import { z } from "zod"
 
+/**
+ * Development-only checked contract for the broadcast outbox delivery seam in
+ * the JS runtime: `Repository.claimBroadcast()`, `completeBroadcast()`, and
+ * `failBroadcast()` in `src/repository.ts` plus the runtime broadcast worker.
+ * A Ruby implementation of the same seam can mirror these preconditions,
+ * postconditions and invariants.
+ */
+
 const identifierSchema = z.string().min(1)
 
 const nonNegativeIntegerSchema = z.number().int().min(0)
