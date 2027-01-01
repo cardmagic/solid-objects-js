@@ -28,6 +28,11 @@ import { createRuntime, type SolidObjectsRuntime } from "../../src/runtime.js"
 
 const TABLE_PREFIX = "authorization_contract_"
 
+// The `wait` read path still authorizes before waiting, so its invocation
+// timeout only has to be generous enough that the parallel suite's load cannot
+// expire the database deadline before the denial surfaces as Unauthorized.
+const READ_WAIT_TIMEOUT_MILLISECONDS = 2_000
+
 const SEEDS = {
   defaultDenyFresh: 0xa17001,
   defaultDenyExisting: 0xa17002,
@@ -368,7 +373,10 @@ function readMessageReference(
     case "outcome":
       return reference.outcome({ authorizationContext })
     case "wait":
-      return reference.wait({ authorizationContext, timeoutMilliseconds: 250 })
+      return reference.wait({
+        authorizationContext,
+        timeoutMilliseconds: READ_WAIT_TIMEOUT_MILLISECONDS,
+      })
   }
 }
 
@@ -386,7 +394,10 @@ function readViaRuntime(
     case "outcome":
       return target.messageOutcome(reference, { authorizationContext })
     case "wait":
-      return target.wait(reference, { authorizationContext, timeoutMilliseconds: 250 })
+      return target.wait(reference, {
+        authorizationContext,
+        timeoutMilliseconds: READ_WAIT_TIMEOUT_MILLISECONDS,
+      })
   }
 }
 

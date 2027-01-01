@@ -49,6 +49,11 @@ import { receiveTransmitEnvelope, type TransmitEnvelope } from "../../src/transm
 
 const TABLE_PREFIX = "authorization_internal_contract_"
 
+// The `wait` read path still authorizes before waiting, so its invocation
+// timeout only has to be generous enough that the parallel suite's load cannot
+// expire the database deadline before the denial surfaces as Unauthorized.
+const READ_WAIT_TIMEOUT_MILLISECONDS = 2_000
+
 const SEEDS = {
   enqueueInternalWithoutAuthorization: 0xa17101,
   enqueueInternalTransactionRollback: 0xa17102,
@@ -362,7 +367,10 @@ function readMessageReference(
     case "outcome":
       return reference.outcome({ authorizationContext })
     case "wait":
-      return reference.wait({ authorizationContext, timeoutMilliseconds: 250 })
+      return reference.wait({
+        authorizationContext,
+        timeoutMilliseconds: READ_WAIT_TIMEOUT_MILLISECONDS,
+      })
   }
 }
 
