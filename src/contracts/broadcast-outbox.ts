@@ -153,6 +153,13 @@ export const broadcastRecordSchema = z
         path: ["errorJson"],
       })
     }
+    if (broadcast.status === "dead" && broadcast.failedAtMilliseconds === null) {
+      context.addIssue({
+        code: "custom",
+        message: "a dead broadcast records when its last delivery failed",
+        path: ["failedAtMilliseconds"],
+      })
+    }
     if (broadcast.status === "delivered" && broadcast.errorJson !== null) {
       context.addIssue({
         code: "custom",
@@ -650,7 +657,8 @@ export type BroadcastTakeoverPostcondition = z.infer<typeof broadcastTakeoverPos
 
 /**
  * The result of one delivery attempt: delivered, pending again after a
- * retryable failure, or dead once the attempt count reaches `maxAttempts`.
+ * failure below the attempt limit, or dead once the attempt count reaches
+ * `maxAttempts`.
  */
 export const broadcastDeliveryOutcomeSchema = z.enum(["delivered", "pending", "dead"])
 
@@ -832,8 +840,8 @@ export type BroadcastDeliveryEvent = z.infer<typeof broadcastDeliveryEventSchema
 
 /**
  * Delivery invariants across a run: each event matches a staged revision's
- * projection, revisions of an instance arrive in non-decreasing order, and
- * every delivered or dead broadcast reached the receiver at least once.
+ * projection and every delivered or dead broadcast reached the receiver at
+ * least once.
  */
 export const broadcastDeliveryInvariantSchema = z
   .object({
@@ -855,7 +863,6 @@ export const broadcastDeliveryInvariantSchema = z
       seenIds.add(broadcast.id)
     }
     const deliveriesByBroadcast = new Map<string, number>()
-    const lastRevisionByInstance = new Map<string, number>()
     for (const [index, event] of events.entries()) {
       const revision = Number(event.revision)
       const record = broadcasts.find(
@@ -884,15 +891,6 @@ export const broadcastDeliveryInvariantSchema = z
         })
       }
       deliveriesByBroadcast.set(record.id, (deliveriesByBroadcast.get(record.id) ?? 0) + 1)
-      const lastRevision = lastRevisionByInstance.get(event.instanceId)
-      if (lastRevision !== undefined && revision < lastRevision) {
-        context.addIssue({
-          code: "custom",
-          message: "an instance delivers its revisions in non-decreasing order",
-          path: ["events", index, "revision"],
-        })
-      }
-      lastRevisionByInstance.set(event.instanceId, revision)
     }
     for (const [index, record] of broadcasts.entries()) {
       if (

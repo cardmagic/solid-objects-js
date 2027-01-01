@@ -271,6 +271,7 @@ function initializeSample(): void {
   receivedEvents = []
   receiverHandler = () => {}
   claimCount = 0
+  noteSerials.clear()
 }
 
 async function resetSample(): Promise<void> {
@@ -279,16 +280,19 @@ async function resetSample(): Promise<void> {
 }
 
 async function sendOperation(actorId: string, input: OperationInput): Promise<void> {
+  const serial = (noteSerials.get(actorId) ?? 0) + 1
+  noteSerials.set(actorId, serial)
+  const note = `${actorId}-note-${serial}`
   const ref = runtime.ref(ContractBroadcastActor, actorId)
   switch (input.operation) {
     case "increment":
       await ref.send.increment({ by: input.by })
       return
     case "incrementAndInvalidate":
-      await ref.send.incrementAndInvalidate({ by: input.by, note: `${actorId}-note-${noteSerial}` })
+      await ref.send.incrementAndInvalidate({ by: input.by, note })
       return
     case "invalidate":
-      await ref.send.invalidate({ note: `${actorId}-note-${noteSerial}` })
+      await ref.send.invalidate({ note })
       return
     case "noChange":
       await ref.send.noChange()
@@ -302,12 +306,7 @@ async function sendOperation(actorId: string, input: OperationInput): Promise<vo
   }
 }
 
-let noteSerial = 0
-
-function nextOperation(input: OperationInput): OperationInput {
-  noteSerial += 1
-  return input
-}
+const noteSerials = new Map<string, number>()
 
 function messageFactFromRow(row: MessageRow): BroadcastMessageFact {
   const completed = row.completed_at_ms !== null
@@ -510,7 +509,6 @@ describe("broadcast outbox delivery contract", () => {
         await fc.assert(
           fc.asyncProperty(scenarioArbitrary, async (scenario) => {
             await resetSample()
-            noteSerial = 0
             const sequences: Record<"a" | "b", OperationInput[]> = {
               a: [
                 { operation: "increment", by: scenario.by },
@@ -531,14 +529,10 @@ describe("broadcast outbox delivery contract", () => {
               { operation: scenario.failureOperation, by: scenario.failureBy },
               ...sequences[scenario.failingActor],
             ]
-            const sentOperations: Record<"a" | "b", OperationInput[]> = { a: [], b: [] }
             const actorIds = { a: ACTOR_A, b: ACTOR_B }
             for (const key of ["a", "b"] as const) {
               for (const input of sequences[key]) {
-                noteSerial += 1
-                const operation = nextOperation(input)
-                sentOperations[key].push(operation)
-                await sendOperation(actorIds[key], operation)
+                await sendOperation(actorIds[key], input)
               }
             }
             const messages = await drainActorMessages()
@@ -827,6 +821,7 @@ describe("broadcast outbox delivery contract", () => {
               if (!firstClaim) throw new Error("expected the original claim")
               const staleClaimantId = firstClaim.claimed.claimedBy
               if (staleClaimantId === null) throw new Error("expected a claimed broadcast")
+              expect(await claimBroadcast()).toBeUndefined()
               advance(PROCESS_ALIVE_THRESHOLD_MILLISECONDS + 1)
               const takeover = await claimBroadcast()
               if (!takeover) throw new Error("expected a stale takeover claim")
@@ -947,7 +942,10 @@ describe("broadcast outbox delivery contract", () => {
               const dead = await readBroadcastRecord(target.id)
               expect(dead.status).toBe("dead")
               expect(dead.errorJson).not.toBeNull()
+              expect(dead.failedAtMilliseconds).toBe(simulatedNow)
+              expect(dead.availableAtMilliseconds).toBe(simulatedNow)
 
+              advance(RETRY_DELAY_MILLISECONDS)
               const retryNow = simulatedNow
               const retriedRow = await runtime.deadLetters.broadcasts.retry(dead.id)
               const retried = await readBroadcastRecord(dead.id)
@@ -1051,9 +1049,8 @@ describe("broadcast outbox delivery contract", () => {
               )
               expect(receivedEvents).toHaveLength(1)
 
-              for (const [index, by] of scenario.aOperations.slice(1).entries()) {
+              for (const by of scenario.aOperations.slice(1)) {
                 await sendOperation(ACTOR_A, { operation: "increment", by })
-                expect(index).toBeGreaterThanOrEqual(0)
               }
               for (const by of scenario.bOperations) {
                 await sendOperation(ACTOR_B, { operation: "increment", by })
