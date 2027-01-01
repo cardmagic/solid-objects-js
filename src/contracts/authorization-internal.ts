@@ -2,13 +2,15 @@ import { z } from "zod"
 import { authorizationDenialSchema, durableMessageReadPaths } from "./authorization.js"
 
 /**
- * Internal delivery authorization exceptions.
+ * Authorization exceptions for internal-enqueue host paths.
  *
- * Public message boundaries (`sendMessage()`, `invoke()`, and the reference
- * methods that read or wait on a message) call `authorizeMessage`. Three
- * host paths enqueue messages with `deliveryMode: "internal"` without calling
- * `authorizeMessage`. Each host is responsible for deciding whether the input
- * it passes to these APIs is trusted:
+ * Public message and query boundaries (`sendMessage()`, `invoke()`,
+ * `reference.send`, `reference.call`, and the reference read/wait methods) use
+ * `authorizeMessage` or `authorizeQuery` as recorded in
+ * `src/contracts/authorization.ts`. Three host paths enqueue messages with
+ * `deliveryMode: "internal"` without calling `authorizeMessage`. Each host is
+ * responsible for deciding whether the input it passes to these APIs is
+ * trusted:
  *
  * 1. `runtime.enqueueInternalMessage()` and
  *    `runtime.enqueueInternalMessageInTransaction()` are the trusted-host
@@ -23,7 +25,9 @@ import { authorizationDenialSchema, durableMessageReadPaths } from "./authorizat
  *    `(actor_type, actor_id, idempotency_key)`: replaying the same envelope for
  *    the same actor returns the first message, the same effect ID for another
  *    actor creates a separate message, and reusing the key for the same actor
- *    with a different invocation raises `IdempotencyConflict`.
+ *    with a different invocation raises `IdempotencyConflict`. Idempotency is
+ *    retained only while the matching message row exists; retention pruning
+ *    lets a later call with the same key create and execute a new message.
  * 3. The browser tab host in `src/browser/tab-host.ts` performs work for a
  *    connected same-origin tab. Its `BroadcastChannel` carries no
  *    authentication, so the trust boundary is the origin, like the rest of the
@@ -32,7 +36,16 @@ import { authorizationDenialSchema, durableMessageReadPaths } from "./authorizat
  *    then calls the authorized `MessageReference.wait()` path to read the
  *    result. That wait authorizes the read at the start of the wait; it does
  *    not gate the enqueue, so the internal message can execute even when the
- *    host returns `Unauthorized` for the result.
+ *    host returns `Unauthorized` for the result. `parseTabMessage()` validates
+ *    protocol, version, and kind but not `requestId`: a missing request ID is
+ *    interpolated as `tab:undefined`, and an empty one produces bare `tab:`.
+ *
+ * This contract covers the host-facing callers of the two runtime internal
+ * enqueue methods. Other runtime-internal writes that use
+ * `deliveryMode: "internal"` (actor outbound messages, effect success and
+ * failure callbacks, reminders, dead-letter retries, and effect recovery) are
+ * created inside repository and runtime processing rather than through these
+ * entry points.
  *
  * Any other reference to the internal enqueue methods is an exception that
  * must be added to this contract. A message enqueued by an internal path is
@@ -154,7 +167,9 @@ export type InternalEnqueuedMessage = z.infer<typeof internalEnqueuedMessageSche
  * return the first message. Repository idempotency is keyed by
  * `(actor_type, actor_id, idempotency_key)`: another actor with the same effect
  * ID gets a separate message, and reusing the key for the same actor with a
- * different invocation raises `IdempotencyConflict`.
+ * different invocation raises `IdempotencyConflict`. The key deduplicates only
+ * while the message row exists; retention pruning allows a later call with the
+ * same key to create a new message.
  */
 export const transmitIdempotencyKeySchema = z
   .string()
@@ -167,7 +182,10 @@ export const transmitIdempotencyKeySchema = z
 /**
  * The browser tab host keys each invocation by `tab:<requestId>`. For the same
  * actor, repeated requests with the same request ID deduplicate to the same
- * internal message; repository idempotency is scoped per actor.
+ * internal message; repository idempotency is scoped per actor. The key is
+ * retained only while the message row exists. `parseTabMessage()` does not
+ * validate `requestId`: a missing field yields `tab:undefined`, which this
+ * schema accepts, while an empty field yields bare `tab:`, which it rejects.
  */
 export const tabHostIdempotencyKeySchema = z
   .string()

@@ -839,10 +839,18 @@ describe("internal authorization contract", () => {
               envelope: { ...envelope, actorType: otherActorType },
             })
             expect(otherActor.messageId).not.toBe(first.messageId)
+
+            const otherActorId = `${actorId}b`
+            const otherActorWithSameType = await receiveTransmitEnvelope({
+              runtime: target,
+              envelope: { ...envelope, actorId: otherActorId },
+            })
+            expect(otherActorWithSameType.messageId).not.toBe(first.messageId)
+            expect(otherActorWithSameType.messageId).not.toBe(otherActor.messageId)
             expectNoInputs()
 
             const messages = await storedMessages(target)
-            expect(messages).toHaveLength(2)
+            expect(messages).toHaveLength(3)
             expect(messages[0]).toMatchObject({
               actorType,
               actorId,
@@ -854,6 +862,14 @@ describe("internal authorization contract", () => {
             expect(messages[1]).toMatchObject({
               actorType: otherActorType,
               actorId,
+              operation: "record",
+              deliveryMode: "internal",
+              idempotencyKey: `${TRANSMIT_IDEMPOTENCY_PREFIX}${effectId}`,
+              status: "ready",
+            })
+            expect(messages[2]).toMatchObject({
+              actorType,
+              actorId: otherActorId,
               operation: "record",
               deliveryMode: "internal",
               idempotencyKey: `${TRANSMIT_IDEMPOTENCY_PREFIX}${effectId}`,
@@ -1407,7 +1423,7 @@ describeTabHost("internal authorization contract for browser tab host", () => {
         expect(call).toEqual(
           expectedInput({
             actorType: "InternalOrder",
-            actorId: "tab-duplicate",
+            actorId: call.actorId,
             operation: "record",
             arguments: { amount: 9 },
             authorizationContext: undefined,
@@ -1416,7 +1432,7 @@ describeTabHost("internal authorization contract for browser tab host", () => {
       }
 
       expect(hostRuntime).toBeDefined()
-      const messages = await storedMessages(hostRuntime!)
+      let messages = await storedMessages(hostRuntime!)
       expect(messages).toHaveLength(1)
       expect(messages[0]).toMatchObject({
         actorType: "InternalOrder",
@@ -1429,6 +1445,39 @@ describeTabHost("internal authorization contract for browser tab host", () => {
       expectValue(
         tabHostIdempotencyKeySchema,
         messages[0]?.idempotencyKey,
+        "tab host idempotency key",
+      )
+
+      channel.postMessage({ ...request, actorId: "tab-duplicate-other" })
+      await waitFor(async () => results.length === 3)
+      expect(results).toEqual([expectedResult, expectedResult, expectedResult])
+      expect(executionCount).toBe(2)
+      expect(messageCalls).toHaveLength(3)
+      for (const call of messageCalls) {
+        expect(call).toEqual(
+          expectedInput({
+            actorType: "InternalOrder",
+            actorId: call.actorId,
+            operation: "record",
+            arguments: { amount: 9 },
+            authorizationContext: undefined,
+          }),
+        )
+      }
+
+      messages = await storedMessages(hostRuntime!)
+      expect(messages).toHaveLength(2)
+      expect(messages[1]).toMatchObject({
+        actorType: "InternalOrder",
+        actorId: "tab-duplicate-other",
+        operation: "record",
+        deliveryMode: "internal",
+        idempotencyKey: "tab:duplicate-request",
+        status: "completed",
+      })
+      expectValue(
+        tabHostIdempotencyKeySchema,
+        messages[1]?.idempotencyKey,
         "tab host idempotency key",
       )
     } finally {
