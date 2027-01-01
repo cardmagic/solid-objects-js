@@ -26,7 +26,14 @@ import {
   type InternalEnqueuedMessageReadPath,
 } from "../../src/contracts/authorization-internal.js"
 import { sqlite } from "../../src/database/sqlite.js"
-import { InvalidPayload, Unauthorized } from "../../src/errors.js"
+import {
+  IdempotencyConflict,
+  InvalidPayload,
+  PayloadTooLarge,
+  Unauthorized,
+  UnknownActorType,
+  UnknownOperation,
+} from "../../src/errors.js"
 import "../../src/platform/node.js"
 import { createRuntime, type SolidObjectsRuntime } from "../../src/runtime.js"
 import {
@@ -403,7 +410,9 @@ function invalidTransmitEnvelope(
   }
 }
 
-const INTERNAL_ENQUEUE_CALL = /\benqueueInternalMessage(?:InTransaction)?\b(?:\s*<[^>()\n]*>)?\s*\(/
+const INTERNAL_ENQUEUE_REFERENCE = /\benqueueInternalMessage(?:InTransaction)?\b/g
+const DOCUMENTED_RUNTIME_EXCEPTION_NAME =
+  /(["'])runtime\.enqueueInternalMessage(?:InTransaction)?\1/g
 
 function readSourceFiles(root: URL = new URL("../../src/", import.meta.url)): Map<string, string> {
   const files = new Map<string, string>()
@@ -437,12 +446,18 @@ function stripCommentLines(source: string): string {
     .join("\n")
 }
 
-function internalEnqueueSourceMatches(sources: ReadonlyMap<string, string>): string[] {
-  const matches: string[] = []
+function internalEnqueueSourceCounts(sources: ReadonlyMap<string, string>): Map<string, number> {
+  const counts = new Map<string, number>()
   for (const [file, source] of sources) {
-    if (INTERNAL_ENQUEUE_CALL.test(stripCommentLines(source))) matches.push(file)
+    const code = stripCommentLines(source).replace(DOCUMENTED_RUNTIME_EXCEPTION_NAME, '""')
+    const references = code.match(INTERNAL_ENQUEUE_REFERENCE) ?? []
+    if (references.length > 0) counts.set(file, references.length)
   }
-  return matches.sort()
+  return new Map([...counts.entries()].sort(([left], [right]) => left.localeCompare(right)))
+}
+
+function sourceCountsRecord(counts: ReadonlyMap<string, number>): Record<string, number> {
+  return Object.fromEntries(counts)
 }
 
 const hosts: TabHost[] = []
@@ -559,26 +574,129 @@ describe("internal authorization contract", () => {
     expect(caught.size).toBe(exceptions.length)
   })
 
-  it("scans src/ and detects an additional caller of the internal enqueue methods", () => {
+  it("scans src/ for any additional or indirect reference to the internal enqueue methods", () => {
     const sources = readSourceFiles()
-    expect(internalEnqueueSourceMatches(sources)).toEqual([...internalEnqueueSourceFiles].sort())
+    const expected = {
+      "src/browser/tab-host.ts": 1,
+      "src/runtime.ts": 2,
+      "src/transmit.ts": 1,
+    }
+    expect(sourceCountsRecord(internalEnqueueSourceCounts(sources))).toEqual(expected)
 
-    const augmented = new Map(sources)
-    augmented.set(
+    const augmentedRuntime = new Map(sources)
+    augmentedRuntime.set(
+      "src/runtime.ts",
+      `${sources.get("src/runtime.ts") ?? ""}\nexport const extraInternalRelay = (runtime: any) => runtime["enqueueInternalMessage"]({ actorType: "InternalOrder", actorId: "a", operation: "record" })\n`,
+    )
+    expect(sourceCountsRecord(internalEnqueueSourceCounts(augmentedRuntime))).toEqual({
+      ...expected,
+      "src/runtime.ts": 3,
+    })
+
+    const augmentedCallers = new Map(sources)
+    augmentedCallers.set(
       "src/simulated-caller.ts",
       'export async function relay(runtime) { return runtime.enqueueInternalMessage({ actorType: "InternalOrder", actorId: "a", operation: "record" }) }\n',
     )
-    augmented.set(
+    augmentedCallers.set(
       "src/simulated-transaction-caller.ts",
       'export function relay(connection, runtime) { return runtime.enqueueInternalMessageInTransaction(connection, { actorType: "InternalOrder", actorId: "a", operation: "record" }) }\n',
     )
-    expect(internalEnqueueSourceMatches(augmented)).toEqual(
-      [
-        ...internalEnqueueSourceFiles,
-        "src/simulated-caller.ts",
-        "src/simulated-transaction-caller.ts",
-      ].sort(),
+    augmentedCallers.set(
+      "src/simulated-indirect-caller.ts",
+      "const { enqueueInternalMessage } = runtime\nexport const bound = enqueueInternalMessage\n",
     )
+    expect(sourceCountsRecord(internalEnqueueSourceCounts(augmentedCallers))).toEqual({
+      ...expected,
+      "src/simulated-caller.ts": 1,
+      "src/simulated-indirect-caller.ts": 2,
+      "src/simulated-transaction-caller.ts": 1,
+    })
+  })
+
+  it("stores empty actor IDs and empty or omitted idempotency keys in internal message rows", async () => {
+    await defaultRuntime.enqueueInternalMessage({
+      actorType: "InternalOrder",
+      actorId: "",
+      operation: "record",
+      argumentsValue: { amount: 1 },
+      idempotencyKey: "",
+    })
+    await defaultRuntime.enqueueInternalMessage({
+      actorType: "InternalLedger",
+      actorId: "no-idempotency-key",
+      operation: "record",
+      argumentsValue: { amount: 2 },
+    })
+    expectNoInputs()
+
+    const messages = await storedMessages(defaultRuntime)
+    expect(messages).toHaveLength(2)
+    expect(messages[0]).toMatchObject({
+      actorType: "InternalOrder",
+      actorId: "",
+      operation: "record",
+      deliveryMode: "internal",
+      idempotencyKey: "",
+      status: "ready",
+    })
+    expect(messages[1]).toMatchObject({
+      actorType: "InternalLedger",
+      actorId: "no-idempotency-key",
+      operation: "record",
+      deliveryMode: "internal",
+      idempotencyKey: null,
+      status: "ready",
+    })
+    expect(await tableCount(defaultRuntime, "messages")).toBe(2)
+  })
+
+  it("enforces internal enqueue preconditions before writing for both runtime methods", async () => {
+    const invalidCases = [
+      {
+        options: { actorType: "MissingActor", actorId: "a", operation: "record" },
+        errorClass: UnknownActorType,
+      },
+      {
+        options: { actorType: "InternalOrder", actorId: "a", operation: "missing" },
+        errorClass: UnknownOperation,
+      },
+      {
+        options: {
+          actorType: "InternalOrder",
+          actorId: "a",
+          operation: "record",
+          argumentsValue: [1],
+        },
+        errorClass: InvalidPayload,
+      },
+      {
+        options: {
+          actorType: "InternalOrder",
+          actorId: "a",
+          operation: "record",
+          argumentsValue: { blob: "x".repeat(1_048_577) },
+        },
+        errorClass: PayloadTooLarge,
+      },
+    ]
+
+    for (const via of ["direct", "transaction"] as const) {
+      for (const { options, errorClass } of invalidCases) {
+        await resetDatabase()
+        let caught: unknown
+        try {
+          await enqueueThrough(defaultRuntime, via, options as unknown as InternalEnqueueOptions)
+        } catch (error) {
+          caught = error
+        }
+        expect(caught).toBeInstanceOf(errorClass)
+        expect(await storageCounts(defaultRuntime)).toEqual(EMPTY_STORAGE_COUNTS)
+        expect(await storedMessages(defaultRuntime)).toEqual([])
+        expect(executionCount).toBe(0)
+        expectNoInputs()
+      }
+    }
   })
 
   it("enqueues internal messages without calling authorizeMessage for both runtime methods", async () => {
@@ -706,10 +824,25 @@ describe("internal authorization contract", () => {
             const first = await receiveTransmitEnvelope({ runtime: target, envelope })
             const repeated = await receiveTransmitEnvelope({ runtime: target, envelope })
             expect(repeated.messageId).toBe(first.messageId)
+
+            await expect(
+              receiveTransmitEnvelope({
+                runtime: target,
+                envelope: { ...envelope, arguments: { amount: amount + 1 } },
+              }),
+            ).rejects.toBeInstanceOf(IdempotencyConflict)
+
+            const otherActorType: TestActorType =
+              actorType === "InternalOrder" ? "InternalLedger" : "InternalOrder"
+            const otherActor = await receiveTransmitEnvelope({
+              runtime: target,
+              envelope: { ...envelope, actorType: otherActorType },
+            })
+            expect(otherActor.messageId).not.toBe(first.messageId)
             expectNoInputs()
 
             const messages = await storedMessages(target)
-            expect(messages).toHaveLength(1)
+            expect(messages).toHaveLength(2)
             expect(messages[0]).toMatchObject({
               actorType,
               actorId,
@@ -718,11 +851,21 @@ describe("internal authorization contract", () => {
               idempotencyKey: `${TRANSMIT_IDEMPOTENCY_PREFIX}${effectId}`,
               status: "ready",
             })
-            expectValue(
-              transmitIdempotencyKeySchema,
-              messages[0]?.idempotencyKey,
-              "transmit idempotency key",
-            )
+            expect(messages[1]).toMatchObject({
+              actorType: otherActorType,
+              actorId,
+              operation: "record",
+              deliveryMode: "internal",
+              idempotencyKey: `${TRANSMIT_IDEMPOTENCY_PREFIX}${effectId}`,
+              status: "ready",
+            })
+            for (const message of messages) {
+              expectValue(
+                transmitIdempotencyKeySchema,
+                message.idempotencyKey,
+                "transmit idempotency key",
+              )
+            }
           },
         ),
         { seed },
@@ -1171,4 +1314,125 @@ describeTabHost("internal authorization contract for browser tab host", () => {
       )
     })
   }, 60_000)
+
+  it("deduplicates repeated tab host request IDs for the same actor and authorizes each read", async () => {
+    executionCount = 0
+    const messageCalls: RuntimeAuthorizationInput[] = []
+    let hostRuntime: SolidObjectsRuntime | undefined
+    const { host, name } = startContractHost({
+      authorization: "allow",
+      actorType: "InternalOrder",
+      actorId: "tab-duplicate",
+      onAuthorizeMessage: (input) => {
+        messageCalls.push(input)
+      },
+      onRuntime: (created) => {
+        hostRuntime = created
+      },
+    })
+    const channel = new BroadcastChannel(`solid-objects:tab-host:${name}`)
+    const results: Array<{
+      protocol: string
+      version: number
+      kind: string
+      requestId: string
+      outcome: { ok: boolean; value?: unknown }
+    }> = []
+    let announceLeader = () => {}
+    const leaderOnline = new Promise<void>((resolve) => {
+      announceLeader = resolve
+    })
+    channel.onmessage = (event: MessageEvent) => {
+      const message = event.data as {
+        protocol?: string
+        version?: number
+        kind?: string
+        requestId?: string
+        outcome?: { ok: boolean; value?: unknown }
+      }
+      if (message?.kind === "leader-online") {
+        announceLeader()
+        return
+      }
+      if (
+        message?.protocol === "solid-objects-tab-host" &&
+        message.version === 1 &&
+        message.kind === "result" &&
+        message.requestId === "duplicate-request" &&
+        message.outcome
+      ) {
+        results.push({
+          protocol: message.protocol,
+          version: message.version,
+          kind: message.kind,
+          requestId: message.requestId,
+          outcome: message.outcome,
+        })
+      }
+    }
+
+    try {
+      await host.leadership()
+      await Promise.race([
+        leaderOnline,
+        new Promise<never>((_resolve, reject) =>
+          setTimeout(() => reject(new Error("tab host did not announce leadership")), 5_000),
+        ),
+      ])
+      const request = {
+        protocol: "solid-objects-tab-host",
+        version: 1,
+        kind: "invoke",
+        requestId: "duplicate-request",
+        actorType: "InternalOrder",
+        actorId: "tab-duplicate",
+        operation: "record",
+        arguments: { amount: 9 },
+      }
+      channel.postMessage(request)
+      channel.postMessage(request)
+
+      await waitFor(async () => results.length === 2)
+      const expectedResult = {
+        protocol: "solid-objects-tab-host",
+        version: 1,
+        kind: "result",
+        requestId: "duplicate-request",
+        outcome: { ok: true, value: 9 },
+      }
+      expect(results).toEqual([expectedResult, expectedResult])
+      expect(executionCount).toBe(1)
+      expect(messageCalls).toHaveLength(2)
+      for (const call of messageCalls) {
+        expect(call).toEqual(
+          expectedInput({
+            actorType: "InternalOrder",
+            actorId: "tab-duplicate",
+            operation: "record",
+            arguments: { amount: 9 },
+            authorizationContext: undefined,
+          }),
+        )
+      }
+
+      expect(hostRuntime).toBeDefined()
+      const messages = await storedMessages(hostRuntime!)
+      expect(messages).toHaveLength(1)
+      expect(messages[0]).toMatchObject({
+        actorType: "InternalOrder",
+        actorId: "tab-duplicate",
+        operation: "record",
+        deliveryMode: "internal",
+        idempotencyKey: "tab:duplicate-request",
+        status: "completed",
+      })
+      expectValue(
+        tabHostIdempotencyKeySchema,
+        messages[0]?.idempotencyKey,
+        "tab host idempotency key",
+      )
+    } finally {
+      channel.close()
+    }
+  }, 20_000)
 })

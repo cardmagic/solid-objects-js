@@ -6,32 +6,40 @@ import { authorizationDenialSchema, durableMessageReadPaths } from "./authorizat
  *
  * Public message boundaries (`sendMessage()`, `invoke()`, and the reference
  * methods that read or wait on a message) call `authorizeMessage`. Three
- * trusted-host paths enqueue messages with `deliveryMode: "internal"` without
- * calling `authorizeMessage`, because the host has already decided that the
- * message may run:
+ * host paths enqueue messages with `deliveryMode: "internal"` without calling
+ * `authorizeMessage`. Each host is responsible for deciding whether the input
+ * it passes to these APIs is trusted:
  *
  * 1. `runtime.enqueueInternalMessage()` and
  *    `runtime.enqueueInternalMessageInTransaction()` are the trusted-host
- *    runtime API. They check that the actor registers the operation and that
- *    the payload is a JSON object, then enqueue an internal message. They do
- *    not call `authorizeMessage`; callers that expose them to untrusted input
- *    are responsible for authenticating that input.
- * 2. `receiveTransmitEnvelope()` in `src/transmit.ts` is the durable
- *    transmit route. The host route that receives an envelope must
- *    authenticate the sender before handing it to the runtime.
- *    `receiveTransmitEnvelope()` deduplicates repeated delivery with the
- *    `transmit:<effectId>` idempotency key.
+ *    runtime API. They require a registered actor type, a registered operation,
+ *    and a JSON object payload within the configured payload size limit. They
+ *    do not call `authorizeMessage`; code that exposes them to untrusted input
+ *    is responsible for authenticating that input.
+ * 2. `receiveTransmitEnvelope()` in `src/transmit.ts` is the durable transmit
+ *    route. The host route that receives an envelope must authenticate the
+ *    sender before handing it to the runtime. It enqueues with the
+ *    `transmit:<effectId>` idempotency key. Repository idempotency is scoped to
+ *    `(actor_type, actor_id, idempotency_key)`: replaying the same envelope for
+ *    the same actor returns the first message, the same effect ID for another
+ *    actor creates a separate message, and reusing the key for the same actor
+ *    with a different invocation raises `IdempotencyConflict`.
  * 3. The browser tab host in `src/browser/tab-host.ts` performs work for a
- *    connected tab. It enqueues the request with the `tab:<requestId>`
- *    idempotency key and then reads the result through the authorized
- *    `MessageReference.wait()` path.
+ *    connected same-origin tab. Its `BroadcastChannel` carries no
+ *    authentication, so the trust boundary is the origin, like the rest of the
+ *    browser protocol. It enqueues each request with the `tab:<requestId>`
+ *    idempotency key (deduplicating retried requests for the same actor) and
+ *    then calls the authorized `MessageReference.wait()` path to read the
+ *    result. That wait authorizes the read at the start of the wait; it does
+ *    not gate the enqueue, so the internal message can execute even when the
+ *    host returns `Unauthorized` for the result.
  *
- * Any other caller of the internal enqueue methods is an exception that must
- * be added to this contract. A message enqueued by an internal path is still
- * authorized when a caller later reads it: `status()`, `result()`, `outcome()`,
- * and `wait()` ask `authorizeMessage` again with the read's authorization
- * context, so a reader without authorization receives `Unauthorized` even
- * though the internal message itself ran.
+ * Any other reference to the internal enqueue methods is an exception that
+ * must be added to this contract. A message enqueued by an internal path is
+ * still authorized when a caller later reads it: `status()`, `result()`,
+ * `outcome()`, and `wait()` ask `authorizeMessage` again with the read's
+ * authorization context, so a reader without authorization receives
+ * `Unauthorized` even though the internal message may have executed.
  */
 
 export const internalEnqueueDeliveryMode = "internal" as const
@@ -45,10 +53,11 @@ export const internalEnqueueIdempotencyKeyPrefixSchema = z.enum([
 ])
 
 /**
- * Every source file in `src/` that calls `enqueueInternalMessage()` or
- * `enqueueInternalMessageInTransaction()`. The contract test scans `src/` and
- * fails when another file starts calling either method, so a new internal
- * exception cannot be added without recording it here.
+ * Every source file in `src/` that calls, defines, or otherwise references
+ * `enqueueInternalMessage()` or `enqueueInternalMessageInTransaction()`. The
+ * contract test scans `src/` and fails when another file starts referencing
+ * either method or an allowlisted file gains another reference, so a new
+ * internal exception cannot be added without recording it here.
  */
 export const internalEnqueueSourceFiles = [
   "src/runtime.ts",
@@ -67,8 +76,9 @@ export const internalAuthorizationExceptionNameSchema = z.enum(internalAuthoriza
 
 /**
  * One documented internal authorization exception. `callsAuthorizeMessage` is
- * always false for these paths: the trusted host owns the authorization
- * decision, and the runtime does not call `authorizeMessage` before enqueueing.
+ * always false for these paths: the runtime does not call `authorizeMessage`
+ * before enqueueing. Each path's host decides whether the input is trusted and
+ * authorizes later result reads separately.
  * `idempotencyKeyPrefix` is null when the caller supplies its own key (the
  * runtime methods take an optional idempotencyKey), and names the fixed prefix
  * when the path builds its own deduplication key.
@@ -113,7 +123,9 @@ export const internalAuthorizationExceptions = [
 /**
  * The shape of a message row stored by any internal enqueue path. The row's
  * `delivery_mode` is `"internal"`, and its status is the normal message status
- * (`ready` before a worker claims it, `completed` after execution).
+ * (`ready` before a worker claims it, `completed` after execution). `actorId`
+ * and `idempotencyKey` are opaque strings: the runtime does not reject empty
+ * values, and an omitted idempotency key is stored as null.
  */
 export const internalEnqueuedMessageStatusSchema = z.enum([
   "ready",
@@ -127,10 +139,10 @@ export const internalEnqueuedMessageStatusSchema = z.enum([
 export const internalEnqueuedMessageSchema = z
   .object({
     actorType: z.string().min(1),
-    actorId: z.string().min(1),
+    actorId: z.string(),
     operation: z.string().min(1),
     deliveryMode: internalEnqueueDeliveryModeSchema,
-    idempotencyKey: z.string().min(1).nullable(),
+    idempotencyKey: z.string().nullable(),
     status: internalEnqueuedMessageStatusSchema,
   })
   .strict()
@@ -138,8 +150,11 @@ export type InternalEnqueuedMessage = z.infer<typeof internalEnqueuedMessageSche
 
 /**
  * A transmit envelope with a non-empty effect ID uses the idempotency key
- * `transmit:<effectId>`. Repeated envelopes with the same effect ID therefore
- * return the first message instead of creating a second one.
+ * `transmit:<effectId>`. For the same actor, repeated identical envelopes
+ * return the first message. Repository idempotency is keyed by
+ * `(actor_type, actor_id, idempotency_key)`: another actor with the same effect
+ * ID gets a separate message, and reusing the key for the same actor with a
+ * different invocation raises `IdempotencyConflict`.
  */
 export const transmitIdempotencyKeySchema = z
   .string()
@@ -150,9 +165,9 @@ export const transmitIdempotencyKeySchema = z
   )
 
 /**
- * The browser tab host keys each invocation by
- * `tab:<requestId>`. Repeated requests for the same request ID deduplicate to
- * the same internal message.
+ * The browser tab host keys each invocation by `tab:<requestId>`. For the same
+ * actor, repeated requests with the same request ID deduplicate to the same
+ * internal message; repository idempotency is scoped per actor.
  */
 export const tabHostIdempotencyKeySchema = z
   .string()
@@ -164,10 +179,11 @@ export const tabHostIdempotencyKeySchema = z
 
 /**
  * The text of the `Unauthorized` error the tab host returns when its runtime
- * has no `authorizeMessage` callback or that callback denies the read. The
- * internal message has already executed once by the time the host reads the
- * result through `MessageReference.wait()`, and that read is authorized like
- * any other durable message read.
+ * has no `authorizeMessage` callback or that callback denies the message read.
+ * The host enqueues with the `tab:<requestId>` key and then calls
+ * `MessageReference.wait()`, which authorizes the read before waiting. The
+ * enqueue itself is not authorized, so the internal message may still execute
+ * when the host returns this denial.
  */
 export const tabHostAuthorizationDenialText =
   "Unauthorized: actor message is not authorized: authorizeMessage returned false; " +
