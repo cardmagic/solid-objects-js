@@ -37,6 +37,7 @@ const SEEDS = {
   reauthorizeReads: 0xa17006,
   prunedLookup: 0xa17007,
   messageReferenceDenial: 0xa17008,
+  callbackInputShape: 0xa17009,
 } as const
 
 abstract class AuthorizationActor extends Actor {
@@ -218,7 +219,7 @@ function expectedInput(options: {
   actorType: string
   actorId: string
   operation: string
-  arguments: Record<string, unknown>
+  arguments: AuthorizationInput["arguments"]
   authorizationContext: unknown
 }): AuthorizationInput {
   return {
@@ -257,26 +258,34 @@ async function expectDenied(
 function expectMessageInput(expected: AuthorizationInput): void {
   expect(queryInputs).toHaveLength(0)
   expect(messageInputs).toHaveLength(1)
-  const received = expectValue(
-    authorizationInputSchema,
-    messageInputs[0],
-    "authorization callback input",
-  )
-  expect(received).toEqual(expected)
+  const input = messageInputs[0]
+  if (input === undefined) throw new Error("expected authorizeMessage to be called once")
+  expect(Object.hasOwn(input, "authorizationContext")).toBe(true)
+  const received = expectValue(authorizationInputSchema, input, "authorization callback input")
+  expect(received).toStrictEqual(expected)
 }
 
 function expectQueryInput(expected: AuthorizationInput, snapshot = false): void {
   expect(messageInputs).toHaveLength(0)
   expect(queryInputs).toHaveLength(1)
+  const input = queryInputs[0]
+  if (input === undefined) throw new Error("expected authorizeQuery to be called once")
+  expect(Object.hasOwn(input, "authorizationContext")).toBe(true)
   const received = expectValue(
     snapshot ? snapshotAuthorizationInputSchema : authorizationInputSchema,
-    queryInputs[0],
+    input,
     "authorization callback input",
   )
-  expect(received).toEqual(expected)
+  expect(received).toStrictEqual(expected)
 }
 
-function expectNoInputs(): void {
+async function expectDefaultRuntimeDenies(input: RuntimeAuthorizationInput): Promise<void> {
+  expect(defaultRuntime.settings.authorizationPoliciesConfigured.authorizeMessage).toBe(false)
+  expect(defaultRuntime.settings.authorizationPoliciesConfigured.authorizeQuery).toBe(false)
+  expect(defaultRuntime.settings.authorizeMessage).not.toBe(runtime.settings.authorizeMessage)
+  expect(defaultRuntime.settings.authorizeQuery).not.toBe(runtime.settings.authorizeQuery)
+  expect(await defaultRuntime.settings.authorizeMessage(input)).toBe(false)
+  expect(await defaultRuntime.settings.authorizeQuery(input)).toBe(false)
   expect(messageInputs).toHaveLength(0)
   expect(queryInputs).toHaveLength(0)
 }
@@ -301,6 +310,39 @@ async function storageCounts(target: SolidObjectsRuntime): Promise<Authorization
     },
     "authorization storage counts",
   )
+}
+
+const storedRowTables = {
+  messages: "messages",
+  instances: "instances",
+  readyMessages: "ready_messages",
+  claimedMessages: "claimed_messages",
+  effects: "effects",
+  deadLetters: "dead_letters",
+} as const
+
+async function storageRows(target: SolidObjectsRuntime): Promise<Record<string, string[]>> {
+  const snapshot: Array<[string, string[]]> = []
+  for (const [name, table] of Object.entries(storedRowTables)) {
+    const rows = await target.settings.database.connection((connection) =>
+      connection.all<Record<string, unknown>>(`SELECT * FROM ${target.repository.table(table)}`),
+    )
+    snapshot.push([
+      name,
+      rows
+        .map((row) =>
+          JSON.stringify(row, (_key, value: unknown) =>
+            typeof value === "bigint"
+              ? `${value.toString()}n`
+              : value instanceof Uint8Array
+                ? Array.from(value)
+                : value,
+          ),
+        )
+        .sort(),
+    ])
+  }
+  return Object.fromEntries(snapshot)
 }
 
 async function assertDeniedAndUnchanged(
@@ -372,13 +414,24 @@ function defaultDeniedInvocation(
   amount: number,
   context: unknown,
   operationChoice: "record" | "total",
-): { kind: "message" | "query"; call: () => Promise<unknown> } {
+): { kind: "message" | "query"; call: () => Promise<unknown>; input: RuntimeAuthorizationInput } {
   const reference = referenceFor(target, actorType, actorId)
   const contextOptions = { authorizationContext: context }
+  const input = (
+    operation: string,
+    argumentsValue: RuntimeAuthorizationInput["arguments"],
+  ): RuntimeAuthorizationInput => ({
+    actorType,
+    actorId,
+    operation,
+    arguments: argumentsValue,
+    authorizationContext: context,
+  })
   switch (path) {
     case "runtimeSend":
       return {
         kind: "message",
+        input: input("record", { amount }),
         call: () =>
           target.sendMessage({
             reference,
@@ -390,6 +443,7 @@ function defaultDeniedInvocation(
     case "runtimeInvoke":
       return {
         kind: operationChoice === "record" ? "message" : "query",
+        input: input(operationChoice, operationChoice === "record" ? { amount } : {}),
         call: () =>
           target.invoke({
             reference,
@@ -401,6 +455,7 @@ function defaultDeniedInvocation(
     case "referenceSend":
       return {
         kind: "message",
+        input: input("record", { amount }),
         call: () =>
           reference.send
             .with({ ...contextOptions, idempotencyKey: "default-deny-reference-send" })
@@ -409,6 +464,7 @@ function defaultDeniedInvocation(
     case "referenceCall":
       return {
         kind: operationChoice === "record" ? "message" : "query",
+        input: input(operationChoice, operationChoice === "record" ? { amount } : {}),
         call: () =>
           operationChoice === "record"
             ? reference.with({ ...contextOptions, timeoutMilliseconds: 2_000 }).record({ amount })
@@ -417,11 +473,13 @@ function defaultDeniedInvocation(
     case "snapshot":
       return {
         kind: "query",
+        input: input(snapshotAuthorizationOperation, {}),
         call: () => target.snapshot(reference, contextOptions),
       }
     case "snapshotWithIncarnation":
       return {
         kind: "query",
+        input: input(snapshotAuthorizationOperation, {}),
         call: () => target.snapshotWithIncarnation(reference, contextOptions),
       }
   }
@@ -442,7 +500,7 @@ describe("authorization contract", () => {
           async (path, actorType, actorId, amount, context, operationChoice) => {
             resetInputs()
             const before = await storageCounts(defaultRuntime)
-            const { kind, call } = defaultDeniedInvocation(
+            const { kind, call, input } = defaultDeniedInvocation(
               defaultRuntime,
               path,
               actorType,
@@ -452,7 +510,7 @@ describe("authorization contract", () => {
               operationChoice,
             )
             await assertDeniedAndUnchanged(defaultRuntime, call, kind, before)
-            expectNoInputs()
+            await expectDefaultRuntimeDenies(input)
           },
         ),
         { seed },
@@ -502,6 +560,20 @@ describe("authorization contract", () => {
             resetInputs()
             const baseline = await storageCounts(defaultRuntime)
             const deniedReference = referenceFor(defaultRuntime, actorType, actorId)
+            const messageExpectation = expectedInput({
+              actorType,
+              actorId,
+              operation: "record",
+              arguments: { amount },
+              authorizationContext: readContext,
+            })
+            const queryExpectation = expectedInput({
+              actorType,
+              actorId,
+              operation: "total",
+              arguments: {},
+              authorizationContext: readContext,
+            })
 
             for (const path of durableMessageReadPaths) {
               await assertDeniedAndUnchanged(
@@ -510,7 +582,7 @@ describe("authorization contract", () => {
                 "message",
                 baseline,
               )
-              expectNoInputs()
+              await expectDefaultRuntimeDenies(messageExpectation)
             }
 
             for (const path of durableMessageReadPaths) {
@@ -520,7 +592,7 @@ describe("authorization contract", () => {
                 "query",
                 baseline,
               )
-              expectNoInputs()
+              await expectDefaultRuntimeDenies(queryExpectation)
             }
 
             expect(
@@ -529,28 +601,28 @@ describe("authorization contract", () => {
                 authorizationContext: readContext,
               }),
             ).toBeUndefined()
-            expectNoInputs()
+            await expectDefaultRuntimeDenies(messageExpectation)
             expect(
               await deniedReference.findBy({
                 idempotencyKey: "existing-send",
                 authorizationContext: readContext,
               }),
             ).toBeUndefined()
-            expectNoInputs()
+            await expectDefaultRuntimeDenies(messageExpectation)
             expect(
               await defaultRuntime.findBy({
                 requestId: queryReference.requestId,
                 authorizationContext: readContext,
               }),
             ).toBeUndefined()
-            expectNoInputs()
+            await expectDefaultRuntimeDenies(queryExpectation)
             expect(
               await deniedReference.findBy({
                 idempotencyKey: "existing-query",
                 authorizationContext: readContext,
               }),
             ).toBeUndefined()
-            expectNoInputs()
+            await expectDefaultRuntimeDenies(queryExpectation)
             expect(await storageCounts(defaultRuntime)).toEqual(baseline)
           },
         ),
@@ -750,17 +822,7 @@ describe("authorization contract", () => {
           contextArbitrary,
           fc.boolean(),
           fc.boolean(),
-          fc.boolean(),
-          async (
-            actorType,
-            actorIdBase,
-            amountA,
-            amountB,
-            context,
-            allowA,
-            allowB,
-            seedExisting,
-          ) => {
+          async (actorType, actorIdBase, amountA, amountB, context, allowA, allowB) => {
             await runtime.repository.resetForTesting()
             resetInputs()
 
@@ -770,20 +832,18 @@ describe("authorization contract", () => {
             const actorIdC = `${actorIdBase}c`
             const referenceSeed = referenceFor(runtime, actorType, actorIdSeed)
             const contextOptions = { authorizationContext: context }
-            let seedCount = 0
-            if (seedExisting) {
-              messageDecision = (input) =>
-                input.operation === "record" && input.actorId === actorIdSeed
-              const seeded = await runtime.sendMessage({
-                reference: referenceSeed,
-                operation: "record",
-                argumentsValue: { amount: amountA },
-                options: { ...contextOptions, idempotencyKey: "seed-existing" },
-              })
-              expect(seeded).toBeInstanceOf(MessageReference)
-              expect(seeded.actorId).toBe(actorIdSeed)
-              seedCount = 1
-            }
+            const seedCount = 1
+            messageDecision = (input) =>
+              input.operation === "record" && input.actorId === actorIdSeed
+            const seeded = await runtime.sendMessage({
+              reference: referenceSeed,
+              operation: "record",
+              argumentsValue: { amount: amountA },
+              options: { ...contextOptions, idempotencyKey: "seed-existing" },
+            })
+            expect(seeded).toBeInstanceOf(MessageReference)
+            expect(seeded.actorId).toBe(actorIdSeed)
+            await runtime.worker().runUntilIdle()
 
             resetInputs()
             messageDecision = (input) => {
@@ -798,6 +858,7 @@ describe("authorization contract", () => {
             const referenceB = referenceFor(runtime, actorType, actorIdB)
             const referenceC = referenceFor(runtime, actorType, actorIdC)
             const before = await storageCounts(runtime)
+            const beforeRows = await storageRows(runtime)
 
             await assertDeniedAndUnchanged(
               runtime,
@@ -850,6 +911,79 @@ describe("authorization contract", () => {
               "query",
               before,
             )
+            await assertDeniedAndUnchanged(
+              runtime,
+              () =>
+                runtime.sendMessage({
+                  reference: referenceSeed,
+                  operation: "record",
+                  argumentsValue: { amount: amountB },
+                  options: { ...contextOptions, idempotencyKey: "deny-seed-runtime-send" },
+                }),
+              "message",
+              before,
+            )
+            await assertDeniedAndUnchanged(
+              runtime,
+              () =>
+                referenceSeed.send
+                  .with({ ...contextOptions, idempotencyKey: "deny-seed-reference-send" })
+                  .record({ amount: amountB }),
+              "message",
+              before,
+            )
+            await assertDeniedAndUnchanged(
+              runtime,
+              () =>
+                runtime.invoke({
+                  reference: referenceSeed,
+                  operation: "record",
+                  argumentsValue: { amount: amountB },
+                  options: { ...contextOptions, timeoutMilliseconds: 2_000 },
+                }),
+              "message",
+              before,
+            )
+            await assertDeniedAndUnchanged(
+              runtime,
+              () =>
+                runtime.invoke({
+                  reference: referenceSeed,
+                  operation: "total",
+                  argumentsValue: {},
+                  options: { ...contextOptions, timeoutMilliseconds: 2_000 },
+                }),
+              "query",
+              before,
+            )
+            await assertDeniedAndUnchanged(
+              runtime,
+              () =>
+                referenceSeed
+                  .with({ ...contextOptions, timeoutMilliseconds: 2_000 })
+                  .record({ amount: amountB }),
+              "message",
+              before,
+            )
+            await assertDeniedAndUnchanged(
+              runtime,
+              () => referenceSeed.with({ ...contextOptions, timeoutMilliseconds: 2_000 }).total,
+              "query",
+              before,
+            )
+            await assertDeniedAndUnchanged(
+              runtime,
+              () => runtime.snapshot(referenceSeed, contextOptions),
+              "query",
+              before,
+            )
+            await assertDeniedAndUnchanged(
+              runtime,
+              () => runtime.snapshotWithIncarnation(referenceSeed, contextOptions),
+              "query",
+              before,
+            )
+            expect(await storageRows(runtime)).toEqual(beforeRows)
 
             let allowedCount = 0
             if (allowA) {
@@ -1108,18 +1242,19 @@ describe("authorization contract", () => {
             )
             expect(lookup.outcome).toBe(policy === "allow" ? "MessagePruned" : "absent")
 
+            const expected = expectedInput({
+              actorType,
+              actorId,
+              operation,
+              arguments: argumentsValue,
+              authorizationContext: readContext,
+            })
             if (policy === "unconfigured") {
-              expectNoInputs()
+              await expectDefaultRuntimeDenies(expected)
+            } else if (operationKind === "message") {
+              expectMessageInput(expected)
             } else {
-              const expected = expectedInput({
-                actorType,
-                actorId,
-                operation,
-                arguments: argumentsValue,
-                authorizationContext: readContext,
-              })
-              if (operationKind === "message") expectMessageInput(expected)
-              else expectQueryInput(expected)
+              expectQueryInput(expected)
             }
 
             resetInputs()
@@ -1129,7 +1264,9 @@ describe("authorization contract", () => {
                 authorizationContext: readContext,
               }),
             ).toBeUndefined()
-            expectNoInputs()
+            expect(messageInputs).toHaveLength(0)
+            expect(queryInputs).toHaveLength(0)
+            if (policy === "unconfigured") await expectDefaultRuntimeDenies(expected)
             if (policy !== "allow") expect(outcome).toBe("absent")
             expect(await storageCounts(runtime)).toEqual(baseline)
           },
@@ -1186,6 +1323,13 @@ describe("authorization contract", () => {
               sequence: sent.sequence,
             })
 
+            const deniedInput = expectedInput({
+              actorType,
+              actorId,
+              operation: "record",
+              arguments: { amount },
+              authorizationContext: readContext,
+            })
             const baseline = await storageCounts(runtime)
             resetInputs()
             const reads: Array<() => Promise<unknown>> = [
@@ -1215,7 +1359,9 @@ describe("authorization contract", () => {
                 },
                 "message reference denial",
               )
-              expectNoInputs()
+              expect(messageInputs).toHaveLength(0)
+              expect(queryInputs).toHaveLength(0)
+              if (policy === "unconfigured") await expectDefaultRuntimeDenies(deniedInput)
               expect(await storageCounts(runtime)).toEqual(baseline)
             }
           },
@@ -1224,4 +1370,85 @@ describe("authorization contract", () => {
       )
     })
   }, 60_000)
+
+  it("requires the authorizationContext key and JSON argument values in callback inputs", async () => {
+    const seed = SEEDS.callbackInputShape
+    await checkWithSeed(seed, async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          actorTypeArbitrary,
+          actorIdArbitrary,
+          amountArbitrary,
+          contextArbitrary,
+          operationArbitrary,
+          fc.constantFrom<unknown>(
+            undefined,
+            Number.NaN,
+            Number.POSITIVE_INFINITY,
+            () => 1,
+            Symbol("non-json"),
+            1n,
+            new Date(0),
+            new Map<string, unknown>(),
+          ),
+          async (actorType, actorId, amount, context, operationChoice, nonJsonValue) => {
+            const argumentsValue = operationChoice === "record" ? { amount } : {}
+            const input = expectedInput({
+              actorType,
+              actorId,
+              operation: operationChoice,
+              arguments: argumentsValue,
+              authorizationContext: context,
+            })
+            expect(Object.hasOwn(input, "authorizationContext")).toBe(true)
+            const parsed = expectValue(authorizationInputSchema, input, "authorization input")
+            expect(Object.hasOwn(parsed, "authorizationContext")).toBe(true)
+            expect(parsed.authorizationContext).toStrictEqual(context)
+
+            const withoutContext = {
+              actorType: input.actorType,
+              actorId: input.actorId,
+              operation: input.operation,
+              arguments: input.arguments,
+            }
+            expect(Object.hasOwn(withoutContext, "authorizationContext")).toBe(false)
+            expect(authorizationInputSchema.safeParse(withoutContext).success).toBe(false)
+
+            const snapshotInput = expectedInput({
+              actorType,
+              actorId,
+              operation: snapshotAuthorizationOperation,
+              arguments: {},
+              authorizationContext: context,
+            })
+            expectValue(
+              snapshotAuthorizationInputSchema,
+              snapshotInput,
+              "snapshot authorization input",
+            )
+            const snapshotWithoutContext = {
+              actorType: snapshotInput.actorType,
+              actorId: snapshotInput.actorId,
+              operation: snapshotInput.operation,
+              arguments: snapshotInput.arguments,
+            }
+            expect(Object.hasOwn(snapshotWithoutContext, "authorizationContext")).toBe(false)
+            expect(snapshotAuthorizationInputSchema.safeParse(snapshotWithoutContext).success).toBe(
+              false,
+            )
+
+            const invalidArguments = {
+              actorType,
+              actorId,
+              operation: "record",
+              arguments: { value: nonJsonValue },
+              authorizationContext: context,
+            }
+            expect(authorizationInputSchema.safeParse(invalidArguments).success).toBe(false)
+          },
+        ),
+        { seed },
+      )
+    })
+  }, 30_000)
 })

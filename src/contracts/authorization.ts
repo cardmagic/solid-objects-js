@@ -89,14 +89,12 @@ export const snapshotAuthorizationOperation = "__snapshot__" as const
 export type SnapshotAuthorizationOperation = typeof snapshotAuthorizationOperation
 export const snapshotAuthorizationOperationSchema = z.literal(snapshotAuthorizationOperation)
 
-const authorizationContextSchema = z.unknown().optional()
-
 const authorizationInputShape = {
   actorType: identifierSchema,
   actorId: identifierSchema,
   operation: identifierSchema,
-  arguments: z.record(z.string(), z.unknown()),
-  authorizationContext: authorizationContextSchema,
+  arguments: z.record(z.string(), z.json()),
+  authorizationContext: z.unknown(),
 }
 
 /**
@@ -112,7 +110,7 @@ const authorizationInputShape = {
 export const authorizationInputSchema = z.object(authorizationInputShape).strict()
 export type AuthorizationInput = z.infer<typeof authorizationInputSchema>
 
-const emptyArgumentsSchema = z.record(z.string(), z.unknown()).superRefine((value, context) => {
+const emptyArgumentsSchema = z.record(z.string(), z.json()).superRefine((value, context) => {
   if (Object.keys(value).length !== 0) {
     context.addIssue({
       code: "custom",
