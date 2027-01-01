@@ -2185,6 +2185,7 @@ export class Repository {
           const stale = await this.findStaleBroadcast({
             connection,
             staleAt,
+            processId,
             skippedCandidateIds,
           })
           const candidate = earliestBroadcast(pending, stale)
@@ -2194,6 +2195,7 @@ export class Repository {
             candidate,
             now,
             staleAt,
+            processId,
           })
           if (!broadcast) {
             skippedCandidateIds.push(candidate.id)
@@ -2251,9 +2253,10 @@ export class Repository {
   private findStaleBroadcast(options: {
     connection: DatabaseConnection
     staleAt: number
+    processId: string
     skippedCandidateIds: string[]
   }): Promise<ClaimableBroadcast | undefined> {
-    const { connection, staleAt, skippedCandidateIds } = options
+    const { connection, staleAt, processId, skippedCandidateIds } = options
     const exclusion = candidateExclusion("broadcasts", skippedCandidateIds)
     return connection.get<ClaimableBroadcast>(
       `SELECT broadcasts.* FROM ${this.table("broadcasts")} broadcasts
@@ -2264,6 +2267,7 @@ export class Repository {
              AND processes.shutdown_state = 'running' AND processes.heartbeat_at_ms > ?
          )
        )
+         AND (broadcasts.claimed_by IS NULL OR broadcasts.claimed_by <> ?)
          AND NOT EXISTS (
            SELECT 1 FROM ${this.table("broadcasts")} earlier
            WHERE earlier.instance_id = broadcasts.instance_id
@@ -2273,7 +2277,7 @@ export class Repository {
          ${exclusion.sql}
        ORDER BY broadcasts.available_at_ms, broadcasts.id
        LIMIT 1`,
-      [staleAt, ...exclusion.parameters],
+      [staleAt, processId, ...exclusion.parameters],
     )
   }
 
@@ -2282,8 +2286,9 @@ export class Repository {
     candidate: ClaimableBroadcast
     now: number
     staleAt: number
+    processId: string
   }): Promise<ClaimableBroadcast | undefined> {
-    const { connection, candidate, now, staleAt } = options
+    const { connection, candidate, now, staleAt, processId } = options
     if (candidate.status === "pending") {
       return connection.get<ClaimableBroadcast>(
         `SELECT broadcasts.* FROM ${this.table("broadcasts")} broadcasts
@@ -2306,14 +2311,16 @@ export class Repository {
            WHERE processes.id = broadcasts.claimed_by
              AND processes.shutdown_state = 'running' AND processes.heartbeat_at_ms > ?
          )
-       ) AND NOT EXISTS (
-         SELECT 1 FROM ${this.table("broadcasts")} earlier
-         WHERE earlier.instance_id = broadcasts.instance_id
-           AND earlier.state_revision < broadcasts.state_revision
-           AND earlier.status IN ('pending', 'processing')
        )
+         AND (broadcasts.claimed_by IS NULL OR broadcasts.claimed_by <> ?)
+         AND NOT EXISTS (
+           SELECT 1 FROM ${this.table("broadcasts")} earlier
+           WHERE earlier.instance_id = broadcasts.instance_id
+             AND earlier.state_revision < broadcasts.state_revision
+             AND earlier.status IN ('pending', 'processing')
+         )
        LIMIT 1${this.claimLockClause()}`,
-      [candidate.id, staleAt],
+      [candidate.id, staleAt, processId],
     )
   }
 
@@ -2341,8 +2348,9 @@ export class Repository {
            WHERE processes.id = ${this.table("broadcasts")}.claimed_by
              AND processes.shutdown_state = 'running' AND processes.heartbeat_at_ms > ?
          )
-       )`,
-      [processId, broadcast.id, staleAt],
+       )
+         AND (${this.table("broadcasts")}.claimed_by IS NULL OR ${this.table("broadcasts")}.claimed_by <> ?)`,
+      [processId, broadcast.id, staleAt, processId],
     )
   }
 

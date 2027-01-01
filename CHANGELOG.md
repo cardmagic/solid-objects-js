@@ -201,6 +201,14 @@ ACTOR_ID --idempotency-key KEY` CLI commands read one message's outcome as
   transaction and a connection callback, for example
   `cannot invoke Counter("counter").increment inside a Solid Objects database transaction or connection callback`.
   The error name and `details` are unchanged.
+- Broadcast workers no longer reclaim a stale processing broadcast that the same
+  process already holds. `Repository.claimBroadcast()` now skips a stale
+  broadcast whose `claimed_by` is the calling process, so the original claim
+  stays valid for that process to complete or fail and the broadcast is not
+  claimed twice or charged an extra attempt. Another process can still take
+  the stale broadcast over once its owner is no longer alive, and pending
+  broadcasts, including a broadcast the same process failed and returned to
+  pending, remain claimable.
 - The `solid-objects` package no longer ships `dist/contracts/`, the
   development-only activation fence contract module whose JavaScript imports the
   development dependency `zod`. `pnpm run pack:check` and `pnpm run test:package`
