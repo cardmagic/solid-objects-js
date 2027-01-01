@@ -185,11 +185,17 @@ async function checkWithSeed(seed: number, body: () => Promise<void>): Promise<v
 
 async function readAll<Row extends object>(
   sql: string,
-  parameters: unknown[] = [],
+  parameters: readonly unknown[] = [],
 ): Promise<Row[]> {
   return runtime.settings.database.connection((connection: DatabaseConnection) =>
     connection.all<Row>(sql, parameters),
   )
+}
+
+async function executeSql(sql: string, parameters: readonly unknown[] = []): Promise<void> {
+  await runtime.settings.database.connection(async (connection) => {
+    await connection.run(sql, parameters)
+  })
 }
 
 function broadcastsTable(): string {
@@ -829,6 +835,29 @@ describe("broadcast outbox delivery contract", () => {
     },
   )
 
+  it("marks a broadcast dead when its attempt count already exceeds maxAttempts", async () => {
+    await resetSample()
+    receiverHandler = () => {
+      throw new Error("contract broadcast receiver failed")
+    }
+    await sendOperation(ACTOR_A, { operation: "increment", by: 1 })
+    await drainActorMessages()
+    const [staged] = await readBroadcastRecords()
+    if (!staged) throw new Error("expected a staged broadcast")
+    await executeSql(`UPDATE ${broadcastsTable()} SET attempt_count = ? WHERE id = ?`, [
+      MAX_ATTEMPTS,
+      staged.id,
+    ])
+    const claim = await claimBroadcast()
+    if (!claim) throw new Error("expected a claim beyond maxAttempts")
+    expect(claim.claimed.attemptCount).toBe(MAX_ATTEMPTS + 1)
+    const after = await executeClaimedBroadcast(claim)
+    assertDelivery(claim.claimed, after, "dead", "broadcast beyond maxAttempts")
+    expect(after.status).toBe("dead")
+    expect(after.attemptCount).toBe(MAX_ATTEMPTS + 1)
+    expect((await runtime.deadLetters.broadcasts.all()).map((row) => row.id)).toEqual([staged.id])
+  })
+
   it(
     "refuses a stale claimant's completion and failure and fences it out of the row",
     { timeout: 60_000 },
@@ -1264,7 +1293,7 @@ describe("broadcast outbox delivery contract", () => {
     }
   })
 
-  it("rejects a takeover claim while the previous owner is alive", () => {
+  it("checks previous owner liveness and identity for stale-processing takeover", () => {
     const previous: BroadcastRecord = {
       id: "broadcast-1",
       messageId: "message-1",
@@ -1281,6 +1310,11 @@ describe("broadcast outbox delivery contract", () => {
       claimedBy: "process-a",
       errorJson: null,
     }
+    const owner: BroadcastClaimantProcess = {
+      processId: "process-a",
+      shutdownState: "running",
+      heartbeatAtMilliseconds: 400,
+    }
     const claimed: BroadcastRecord = {
       ...previous,
       attemptCount: 2,
@@ -1292,11 +1326,7 @@ describe("broadcast outbox delivery contract", () => {
       processId: "process-b",
       claimedFrom: "stale-processing",
       nowMilliseconds: 500,
-      previousOwner: {
-        processId: "process-a",
-        shutdownState: "running",
-        heartbeatAtMilliseconds: 400,
-      },
+      previousOwner: owner,
       processAliveThresholdMilliseconds: PROCESS_ALIVE_THRESHOLD_MILLISECONDS,
     }
     expect(broadcastClaimPreconditionSchema.safeParse(liveTakeover).success).toBe(false)
@@ -1306,5 +1336,22 @@ describe("broadcast outbox delivery contract", () => {
         nowMilliseconds: 1500,
       }).success,
     ).toBe(true)
+    for (const shutdownState of ["draining", "stopped"] as const) {
+      expect(
+        broadcastClaimPreconditionSchema.safeParse({
+          ...liveTakeover,
+          previousOwner: { ...owner, shutdownState },
+        }).success,
+      ).toBe(true)
+    }
+    expect(
+      broadcastClaimPreconditionSchema.safeParse({
+        ...liveTakeover,
+        processId: "process-a",
+        claimed: { ...claimed, claimedBy: "process-a" },
+        previousOwner: { ...owner, heartbeatAtMilliseconds: 100 },
+        nowMilliseconds: 1500,
+      }).success,
+    ).toBe(false)
   })
 })
