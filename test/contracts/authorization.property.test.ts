@@ -392,7 +392,7 @@ function defaultDeniedInvocation(
 }
 
 describe("authorization contract", () => {
-  it("denies sends, calls, snapshots, and lookups by default and writes nothing", async () => {
+  it("denies sends, calls, and snapshots by default and writes nothing", async () => {
     const seed = SEEDS.defaultDenyFresh
     await checkWithSeed(seed, async () => {
       await fc.assert(
@@ -714,13 +714,42 @@ describe("authorization contract", () => {
           contextArbitrary,
           fc.boolean(),
           fc.boolean(),
-          async (actorType, actorIdBase, amountA, amountB, context, allowA, allowB) => {
+          fc.boolean(),
+          async (
+            actorType,
+            actorIdBase,
+            amountA,
+            amountB,
+            context,
+            allowA,
+            allowB,
+            seedExisting,
+          ) => {
             await runtime.repository.resetForTesting()
             resetInputs()
 
+            const actorIdSeed = `${actorIdBase}s`
             const actorIdA = `${actorIdBase}a`
             const actorIdB = `${actorIdBase}b`
             const actorIdC = `${actorIdBase}c`
+            const referenceSeed = referenceFor(runtime, actorType, actorIdSeed)
+            const contextOptions = { authorizationContext: context }
+            let seedCount = 0
+            if (seedExisting) {
+              messageDecision = (input) =>
+                input.operation === "record" && input.actorId === actorIdSeed
+              const seeded = await runtime.sendMessage({
+                reference: referenceSeed,
+                operation: "record",
+                argumentsValue: { amount: amountA },
+                options: { ...contextOptions, idempotencyKey: "seed-existing" },
+              })
+              expect(seeded).toBeInstanceOf(MessageReference)
+              expect(seeded.actorId).toBe(actorIdSeed)
+              seedCount = 1
+            }
+
+            resetInputs()
             messageDecision = (input) => {
               if (input.operation !== "record") return false
               if (input.actorId === actorIdA) return allowA
@@ -732,7 +761,6 @@ describe("authorization contract", () => {
             const referenceA = referenceFor(runtime, actorType, actorIdA)
             const referenceB = referenceFor(runtime, actorType, actorIdB)
             const referenceC = referenceFor(runtime, actorType, actorIdC)
-            const contextOptions = { authorizationContext: context }
             const before = await storageCounts(runtime)
 
             await assertDeniedAndUnchanged(
@@ -814,8 +842,8 @@ describe("authorization contract", () => {
             }
 
             expect(await storageCounts(runtime)).toEqual({
-              messages: allowedCount,
-              instances: allowedCount,
+              messages: seedCount + allowedCount,
+              instances: seedCount + allowedCount,
               effects: 0,
               deadLetters: 0,
             })

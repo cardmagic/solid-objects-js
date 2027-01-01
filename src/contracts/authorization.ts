@@ -1,8 +1,13 @@
 import { z } from "zod"
 
 /**
- * Contract for authorization at Solid Objects' public send, call, and read
+ * Contract for authorization at the core runtime's public send, call, and read
  * boundaries.
+ *
+ * This contract covers the `SolidObjectsRuntime` methods exercised against the
+ * SQL database adapters by `test/contracts/authorization.property.test.ts`.
+ * The Cloudflare host adapter exposes its own host request surface and is not
+ * described by these schemas.
  *
  * The runtime asks its configured policy callbacks before any of these public
  * paths can act:
@@ -26,9 +31,11 @@ import { z } from "zod"
  * Property tests in `test/contracts/authorization.property.test.ts` check these
  * rules against SQLite-backed runtimes.
  *
- * A denial is never a storage operation. It raises `Unauthorized` from the
- * entry point, and the row counts for messages, instances, effects, and dead
- * letters stay exactly as they were before the call.
+ * A denial never writes to storage. A denied send or call raises `Unauthorized`
+ * from the entry point and the row counts for messages, instances, effects,
+ * and dead letters stay exactly as they were before the call. A denied lookup
+ * resolves to absent and a denied durable read raises `Unauthorized` without
+ * returning the stored status or result.
  */
 
 const identifierSchema = z.string().min(1)
@@ -122,20 +129,8 @@ export type SnapshotAuthorizationInput = z.infer<typeof snapshotAuthorizationInp
 const authorizationDenialTextSchema = z
   .string()
   .refine(
-    (value) =>
-      value.startsWith("Unauthorized: actor message is not authorized: ") ||
-      value.startsWith("Unauthorized: actor query is not authorized: "),
-    "denial text must start with the Unauthorized message or query prefix",
-  )
-  .refine(
-    (value) =>
-      value.endsWith(
-        "returned false; authorization denies by default, so set authorizeMessage in configure()",
-      ) ||
-      value.endsWith(
-        "returned false; authorization denies by default, so set authorizeQuery in configure()",
-      ),
-    "denial text must explain default deny and the callback to configure",
+    (value) => value.startsWith("Unauthorized: actor "),
+    "denial text must start with the Unauthorized actor prefix",
   )
 
 /**
@@ -161,16 +156,18 @@ export const authorizationDenialSchema = z
         message: `a denied ${denial.kind} boundary must name ${expectedCallback}`,
       })
     }
-    if (denial.kind === "message" && denial.text.includes("authorizeQuery")) {
+    const expectedPrefix = `Unauthorized: actor ${denial.kind} is not authorized: `
+    if (!denial.text.startsWith(expectedPrefix)) {
       context.addIssue({
         code: "custom",
-        message: "a denied message boundary must not name authorizeQuery",
+        message: `a denied ${denial.kind} boundary must start with "${expectedPrefix}"`,
       })
     }
-    if (denial.kind === "query" && denial.text.includes("authorizeMessage")) {
+    const expectedSuffix = `${denial.callback} returned false; authorization denies by default, so set ${denial.callback} in configure()`
+    if (!denial.text.endsWith(expectedSuffix)) {
       context.addIssue({
         code: "custom",
-        message: "a denied query boundary must not name authorizeMessage",
+        message: `a denied ${denial.kind} boundary must end with "${expectedSuffix}"`,
       })
     }
   })
