@@ -2,20 +2,27 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest"
 import fc from "fast-check"
 import type { z } from "zod"
 import { Actor } from "../../src/actor.js"
+import type { ActorRuntime } from "../../src/actor-runtime.js"
 import type { AuthorizationInput as RuntimeAuthorizationInput } from "../../src/configuration.js"
 import {
   authorizationDenialSchema,
   authorizationInputSchema,
   authorizationStorageCountsSchema,
   durableMessageReadPaths,
+  messageReferenceDenialSchema,
+  prunedIdempotencyKeyLookupSchema,
+  prunedLookupOperationKinds,
+  prunedLookupPolicies,
   snapshotAuthorizationInputSchema,
   snapshotAuthorizationOperation,
   type AuthorizationInput,
   type AuthorizationStorageCounts,
   type DurableMessageReadPath,
+  type PrunedLookupOperationKind,
+  type PrunedLookupPolicy,
 } from "../../src/contracts/authorization.js"
 import { sqlite } from "../../src/database/sqlite.js"
-import { Unauthorized } from "../../src/errors.js"
+import { MessagePruned, Unauthorized } from "../../src/errors.js"
 import { MessageReference, type ActorReference } from "../../src/reference.js"
 import { createRuntime, type SolidObjectsRuntime } from "../../src/runtime.js"
 
@@ -28,6 +35,8 @@ const SEEDS = {
   callbackDecidesSnapshots: 0xa17004,
   denyWritesNothing: 0xa17005,
   reauthorizeReads: 0xa17006,
+  prunedLookup: 0xa17007,
+  messageReferenceDenial: 0xa17008,
 } as const
 
 abstract class AuthorizationActor extends Actor {
@@ -77,6 +86,17 @@ const operationArbitrary = fc.constantFrom<"record" | "total">("record", "total"
 const grantOperationArbitrary = fc.constantFrom<
   "record" | "total" | typeof snapshotAuthorizationOperation
 >("record", "total", snapshotAuthorizationOperation)
+const rememberedOperationKindArbitrary = fc.constantFrom<PrunedLookupOperationKind>(
+  ...prunedLookupOperationKinds,
+)
+const prunedLookupPolicyArbitrary = fc.constantFrom<PrunedLookupPolicy>(...prunedLookupPolicies)
+const durableReadPathArbitrary = fc.constantFrom<DurableMessageReadPath>(...durableMessageReadPaths)
+const missingMessageIdArbitrary = fc.stringMatching(/^missing-[a-z0-9]{1,12}$/)
+const referenceStateArbitrary = fc.constantFrom<"missing" | "mismatched">("missing", "mismatched")
+const messageReferencePolicyArbitrary = fc.constantFrom<"allow" | "unconfigured">(
+  "allow",
+  "unconfigured",
+)
 
 type CallbackPath = "runtimeSend" | "runtimeInvoke" | "referenceSend" | "referenceCall"
 const callbackPathArbitrary: fc.Arbitrary<CallbackPath> = fc.constantFrom(
@@ -326,6 +346,22 @@ function readViaRuntime(
     case "wait":
       return target.wait(reference, { authorizationContext, timeoutMilliseconds: 250 })
   }
+}
+
+function constructedMessageReference(
+  target: SolidObjectsRuntime,
+  options: {
+    id: string
+    requestId: string
+    actorType: TestActorType
+    actorId: string
+    sequence: bigint
+  },
+): MessageReference {
+  return new MessageReference({
+    runtime: target as unknown as ActorRuntime,
+    ...options,
+  })
 }
 
 function defaultDeniedInvocation(
@@ -968,6 +1004,220 @@ describe("authorization contract", () => {
             ).toBeUndefined()
             expectQueryInput(queryExpectation)
             expect(await storageCounts(runtime)).toEqual(baseline)
+          },
+        ),
+        { seed },
+      )
+    })
+  }, 60_000)
+
+  it("authorizes a remembered pruned idempotency key by the remembered operation kind", async () => {
+    const seed = SEEDS.prunedLookup
+    await checkWithSeed(seed, async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          actorTypeArbitrary,
+          actorIdArbitrary,
+          rememberedOperationKindArbitrary,
+          amountArbitrary,
+          contextArbitrary,
+          contextArbitrary,
+          prunedLookupPolicyArbitrary,
+          async (actorType, actorId, operationKind, amount, setupContext, readContext, policy) => {
+            await runtime.repository.resetForTesting()
+            resetInputs()
+
+            const operation = operationKind === "message" ? "record" : "total"
+            const argumentsValue = operationKind === "message" ? { amount } : {}
+            const idempotencyKey = "pruned-idempotency-key"
+            const reference = referenceFor(runtime, actorType, actorId)
+
+            messageDecision = () => true
+            queryDecision = () => true
+            if (operationKind === "message") {
+              const sent = await reference.send
+                .with({ authorizationContext: setupContext, idempotencyKey })
+                .record({ amount })
+              await runtime.worker().runUntilIdle()
+              expect(await sent.result({ authorizationContext: setupContext })).toBe(amount)
+            } else {
+              expect(
+                await runtime.invoke({
+                  reference,
+                  operation,
+                  argumentsValue,
+                  options: {
+                    authorizationContext: setupContext,
+                    idempotencyKey,
+                    timeoutMilliseconds: 2_000,
+                  },
+                }),
+              ).toBe(0)
+              await runtime.worker().runUntilIdle()
+            }
+
+            const agedAt = Date.now() - 31 * 24 * 60 * 60 * 1_000
+            await runtime.settings.database.connection((connection) =>
+              connection.run(
+                `UPDATE ${runtime.repository.table("messages")} SET completed_at_ms = ?, updated_at_ms = ? WHERE completed_at_ms IS NOT NULL`,
+                [agedAt, agedAt],
+              ),
+            )
+            expect(await runtime.retention.prune({ target: "messages" })).toEqual({
+              target: "messages",
+              count: 1,
+            })
+
+            const baseline = await storageCounts(runtime)
+            resetInputs()
+
+            if (policy === "allow") {
+              messageDecision = () => true
+              queryDecision = () => true
+            } else if (policy === "deny") {
+              messageDecision = () => false
+              queryDecision = () => false
+            }
+
+            const target = policy === "unconfigured" ? defaultRuntime : runtime
+            const lookupReference = referenceFor(target, actorType, actorId)
+            let outcome: "MessagePruned" | "absent"
+            try {
+              const found = await lookupReference.findBy({
+                idempotencyKey,
+                authorizationContext: readContext,
+              })
+              if (found !== undefined) throw new Error("pruned lookup must resolve absent or fail")
+              outcome = "absent"
+            } catch (error) {
+              if (!(error instanceof MessagePruned)) throw error
+              outcome = "MessagePruned"
+            }
+
+            const callback =
+              messageInputs.length === 0 && queryInputs.length === 0
+                ? undefined
+                : messageInputs.length > 0
+                  ? "authorizeMessage"
+                  : "authorizeQuery"
+            const input = messageInputs[0] ?? queryInputs[0]
+            const lookup = expectValue(
+              prunedIdempotencyKeyLookupSchema,
+              { operationKind, callback, input, policy, outcome },
+              "pruned idempotency key lookup",
+            )
+            expect(lookup.outcome).toBe(policy === "allow" ? "MessagePruned" : "absent")
+
+            if (policy === "unconfigured") {
+              expectNoInputs()
+            } else {
+              const expected = expectedInput({
+                actorType,
+                actorId,
+                operation,
+                arguments: argumentsValue,
+                authorizationContext: readContext,
+              })
+              if (operationKind === "message") expectMessageInput(expected)
+              else expectQueryInput(expected)
+            }
+
+            resetInputs()
+            expect(
+              await lookupReference.findBy({
+                idempotencyKey: "never-sent-key",
+                authorizationContext: readContext,
+              }),
+            ).toBeUndefined()
+            expectNoInputs()
+            if (policy !== "allow") expect(outcome).toBe("absent")
+            expect(await storageCounts(runtime)).toEqual(baseline)
+          },
+        ),
+        { seed },
+      )
+    })
+  }, 60_000)
+
+  it("denies missing or mismatched message references without running callbacks", async () => {
+    const seed = SEEDS.messageReferenceDenial
+    await checkWithSeed(seed, async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          actorTypeArbitrary,
+          actorIdArbitrary,
+          amountArbitrary,
+          contextArbitrary,
+          referenceStateArbitrary,
+          durableReadPathArbitrary,
+          messageReferencePolicyArbitrary,
+          missingMessageIdArbitrary,
+          async (
+            actorType,
+            actorId,
+            amount,
+            readContext,
+            referenceState,
+            path,
+            policy,
+            missingSuffix,
+          ) => {
+            await runtime.repository.resetForTesting()
+            resetInputs()
+            messageDecision = () => true
+            queryDecision = () => true
+
+            const setupReference = referenceFor(runtime, actorType, actorId)
+            const sent = await setupReference.send
+              .with({ authorizationContext: readContext, idempotencyKey: "existing-message" })
+              .record({ amount })
+            await runtime.worker().runUntilIdle()
+            expect(await sent.result({ authorizationContext: readContext })).toBe(amount)
+
+            const target = policy === "unconfigured" ? defaultRuntime : runtime
+            const reference = constructedMessageReference(target, {
+              id: referenceState === "missing" ? missingSuffix : sent.id,
+              requestId:
+                referenceState === "missing"
+                  ? `missing-request-${missingSuffix}`
+                  : `${sent.requestId}-mismatch-${missingSuffix}`,
+              actorType,
+              actorId,
+              sequence: sent.sequence,
+            })
+
+            const baseline = await storageCounts(runtime)
+            resetInputs()
+            const reads: Array<() => Promise<unknown>> = [
+              () => readMessageReference(reference, path, readContext),
+              () => readViaRuntime(target, reference, path, readContext),
+            ]
+            for (const read of reads) {
+              resetInputs()
+              let resolved = false
+              let caught: unknown
+              try {
+                await read()
+                resolved = true
+              } catch (error) {
+                caught = error
+              }
+              expect(resolved).toBe(false)
+              expect(caught).toBeInstanceOf(Unauthorized)
+              const denial = caught as Unauthorized
+              expectValue(
+                messageReferenceDenialSchema,
+                {
+                  referenceState,
+                  name: denial.name,
+                  text: String(denial),
+                  callbackInvocations: messageInputs.length + queryInputs.length,
+                },
+                "message reference denial",
+              )
+              expectNoInputs()
+              expect(await storageCounts(runtime)).toEqual(baseline)
+            }
           },
         ),
         { seed },
