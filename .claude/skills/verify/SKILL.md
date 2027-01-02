@@ -24,6 +24,7 @@ pnpm run pack:check
 pnpm run test:package
 pnpm run test:recovery
 pnpm run test:at-least-once
+pnpm audit --audit-level=high
 ```
 
 ## By change type
