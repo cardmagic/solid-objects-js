@@ -31,10 +31,15 @@ import { z } from "zod"
  *   authorized")` before any callback runs.
  *
  * The callback receives the actor type, actor id, operation, arguments where
- * applicable, and authorization context. No configured callback means deny: a
- * send, call, snapshot, or durable read raises `Unauthorized` and writes
- * nothing; a denied `findBy()` resolves to `undefined`. A denied send or call
- * leaves messages, instances, effects, and dead letters exactly as they were.
+ * applicable, and authorization context. Public actor references and transmit
+ * envelopes require a non-empty actor id, but a message enqueued through an
+ * internal host path can store an empty one; durable reads and `findBy()`
+ * lookups of that message authorize with the stored empty actor id (see
+ * `src/contracts/authorization-internal.ts`). No configured callback means
+ * deny: a send, call, snapshot, or durable read raises `Unauthorized` and
+ * writes nothing; a denied `findBy()` resolves to `undefined`. A denied send
+ * or call leaves messages, instances, effects, and dead letters exactly as
+ * they were.
  * Property tests in `test/contracts/authorization.property.test.ts` check these
  * rules against SQLite-backed runtimes.
  *
@@ -47,6 +52,13 @@ import { z } from "zod"
  */
 
 const identifierSchema = z.string().min(1)
+// Public actor references (`runtime.ref()`) and transmit envelopes reject an
+// empty actor ID, but an internal enqueue path can store one. Durable reads
+// and lookups of such a message authorize with the stored value, so the
+// shared authorization input shape accepts any string for `actorId`. Snapshot
+// inputs come from an actor reference, so `snapshotAuthorizationInputSchema`
+// still requires a non-empty actor ID.
+const storedActorIdSchema = z.string()
 const callbackNameSchema = z.enum(["authorizeMessage", "authorizeQuery"])
 const messageCallbackSchema = z.literal("authorizeMessage")
 const queryCallbackSchema = z.literal("authorizeQuery")
@@ -91,7 +103,7 @@ export const snapshotAuthorizationOperationSchema = z.literal(snapshotAuthorizat
 
 const authorizationInputShape = {
   actorType: identifierSchema,
-  actorId: identifierSchema,
+  actorId: storedActorIdSchema,
   operation: identifierSchema,
   arguments: z.record(z.string(), z.json()),
   authorizationContext: z.unknown(),
@@ -106,6 +118,11 @@ const authorizationInputShape = {
  * sees the target actor, the operation name, the arguments value (or an empty
  * object when none were supplied), and the caller's authorization context, so
  * its decision can depend on all of them.
+ *
+ * `actorType` and `operation` are non-empty. `actorId` is any string: public
+ * actor references and transmit envelopes require a non-empty actor ID, but a
+ * message enqueued through an internal host path can store an empty one, and
+ * durable reads and lookups of that message authorize with the stored value.
  */
 export const authorizationInputSchema = z.object(authorizationInputShape).strict()
 export type AuthorizationInput = z.infer<typeof authorizationInputSchema>
@@ -125,10 +142,13 @@ const emptyArgumentsSchema = z.record(z.string(), z.json()).superRefine((value, 
  * operation and empty arguments to `authorizeQuery`. They carry no
  * caller-supplied query operation, so a policy that grants access to
  * individual getters still needs a separate decision for the snapshot itself.
+ * A snapshot takes an actor reference, whose actor ID `runtime.ref()` requires
+ * to be non-empty, so snapshot inputs keep the non-empty actor ID rule.
  */
 export const snapshotAuthorizationInputSchema = z
   .object({
     ...authorizationInputShape,
+    actorId: identifierSchema,
     operation: snapshotAuthorizationOperationSchema,
     arguments: emptyArgumentsSchema,
   })

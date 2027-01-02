@@ -1462,4 +1462,33 @@ describe("authorization contract", () => {
       )
     })
   }, 30_000)
+
+  it("accepts a stored empty actor ID for durable reads but not snapshot inputs", () => {
+    const storedActorInput = {
+      actorType: "InternalOrder",
+      actorId: "",
+      operation: "record",
+      arguments: { amount: 1 },
+      authorizationContext: undefined,
+    }
+    const parsed = expectValue(
+      authorizationInputSchema,
+      storedActorInput,
+      "stored actor authorization input",
+    )
+    expect(parsed.actorId).toBe("")
+    expect(authorizationInputSchema.safeParse({ ...storedActorInput, actorType: "" }).success).toBe(
+      false,
+    )
+    expect(authorizationInputSchema.safeParse({ ...storedActorInput, operation: "" }).success).toBe(
+      false,
+    )
+    expect(
+      snapshotAuthorizationInputSchema.safeParse({
+        ...storedActorInput,
+        operation: snapshotAuthorizationOperation,
+        arguments: {},
+      }).success,
+    ).toBe(false)
+  })
 })

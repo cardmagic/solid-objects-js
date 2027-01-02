@@ -104,6 +104,9 @@ function actorClassFor(actorType: TestActorType) {
 
 const actorTypeArbitrary = fc.constantFrom<TestActorType>(...ACTOR_TYPES)
 const actorIdArbitrary = fc.stringMatching(/^[a-z][a-z0-9]{0,7}$/)
+// Internal enqueues accept an empty actor ID; durable reads and lookups of
+// those messages must authorize with the stored value.
+const storedActorIdArbitrary = fc.oneof(fc.constant(""), actorIdArbitrary)
 const amountArbitrary = fc.integer({ min: 0, max: 100 })
 const idempotencyKeyArbitrary = fc.stringMatching(/^[a-z][a-z0-9:_-]{0,15}$/)
 const effectIdArbitrary = fc.stringMatching(/^[a-zA-Z0-9-]{1,16}$/)
@@ -937,18 +940,21 @@ describe("internal authorization contract", () => {
     })
   }, 30_000)
 
-  it("still authorizes status, result, outcome, and wait reads of an internal message", async () => {
+  it("still authorizes status, result, outcome, wait, and findBy reads of an internal message", async () => {
     const seed = SEEDS.internalMessageReadsReauthorize
     await checkWithSeed(seed, async () => {
       await fc.assert(
         fc.asyncProperty(
           policyArbitrary,
           actorTypeArbitrary,
-          actorIdArbitrary,
+          storedActorIdArbitrary,
           amountArbitrary,
           idempotencyKeyArbitrary,
           contextArbitrary,
-          fc.constantFrom<InternalEnqueuedMessageReadPath>(...internalEnqueuedMessageReadPaths),
+          fc.constantFrom<InternalEnqueuedMessageReadPath | "findBy">(
+            ...internalEnqueuedMessageReadPaths,
+            "findBy",
+          ),
           async (
             policy,
             actorType,
@@ -972,10 +978,16 @@ describe("internal authorization contract", () => {
             expectNoInputs()
             const before = await storageCounts(target)
 
-            await expectDenied(
-              () => readMessageReference(reference, path, authorizationContext),
-              "message",
-            )
+            if (path === "findBy") {
+              expect(
+                await target.findBy({ requestId: reference.requestId, authorizationContext }),
+              ).toBeUndefined()
+            } else {
+              await expectDenied(
+                () => readMessageReference(reference, path, authorizationContext),
+                "message",
+              )
+            }
             expect(await storageCounts(target)).toEqual(before)
 
             if (policy === "explicitDeny") {
