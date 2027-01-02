@@ -7,6 +7,9 @@ test-results/
 *.tgz
 *.sqlite3
 .DS_Store
-.claude/
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/verify/
 .codex/
 .wrangler/
