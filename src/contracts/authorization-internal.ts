@@ -15,8 +15,9 @@ import { authorizationDenialSchema, durableMessageReadPaths } from "./authorizat
  * 1. `runtime.enqueueInternalMessage()` and
  *    `runtime.enqueueInternalMessageInTransaction()` are the trusted-host
  *    runtime API. They require a registered actor type, a registered operation,
- *    and a JSON object payload within the configured payload size limit. They
- *    do not call `authorizeMessage`; code that exposes them to untrusted input
+ *    and a JSON object payload within the configured payload size limit.
+ *    `actorId` is an opaque string and may be empty. They do not call
+ *    `authorizeMessage`; code that exposes them to untrusted input
  *    is responsible for authenticating that input.
  * 2. `receiveTransmitEnvelope()` in `src/transmit.ts` is the durable transmit
  *    route. The host route that receives an envelope must authenticate the
@@ -52,7 +53,13 @@ import { authorizationDenialSchema, durableMessageReadPaths } from "./authorizat
  * still authorized when a caller later reads it: `status()`, `result()`,
  * `outcome()`, and `wait()` ask `authorizeMessage` again with the read's
  * authorization context, so a reader without authorization receives
- * `Unauthorized` even though the internal message may have executed.
+ * `Unauthorized` even though the internal message may have executed. A message
+ * stored with an empty actor ID is authorized with that same empty value:
+ * `authorizationInputSchema` accepts the stored value for durable reads, and
+ * `runtime.findBy()` authorizes the stored operation the same way before
+ * resolving to `undefined` when denied. `snapshotAuthorizationInputSchema`
+ * keeps requiring a non-empty actor ID because snapshots take an actor
+ * reference.
  */
 
 export const internalEnqueueDeliveryMode = "internal" as const
@@ -138,7 +145,9 @@ export const internalAuthorizationExceptions = [
  * `delivery_mode` is `"internal"`, and its status is the normal message status
  * (`ready` before a worker claims it, `completed` after execution). `actorId`
  * and `idempotencyKey` are opaque strings: the runtime does not reject empty
- * values, and an omitted idempotency key is stored as null.
+ * values, and an omitted idempotency key is stored as null. A row stored with
+ * an empty actor ID still authorizes later durable reads and lookups with
+ * `actorId: ""`; the authorization input contract admits that stored value.
  */
 export const internalEnqueuedMessageStatusSchema = z.enum([
   "ready",
