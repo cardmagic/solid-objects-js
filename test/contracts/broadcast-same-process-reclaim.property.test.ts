@@ -11,6 +11,7 @@ import type { BroadcastRow } from "../../src/records.js"
 import {
   broadcastClaimPreconditionSchema,
   broadcastClaimantProcessSchema,
+  broadcastDeliveryEventSchema,
   broadcastDeliveryInvariantSchema,
   broadcastDeliveryPostconditionSchema,
   broadcastRecordSchema,
@@ -82,7 +83,7 @@ beforeEach(async () => {
     authorizeAdministration: () => true,
     authorizeSubscription: () => true,
     broadcast: async (event: BroadcastEvent) => {
-      receivedEvents.push(event as unknown as BroadcastDeliveryEvent)
+      receivedEvents.push(broadcastDeliveryEventSchema.parse(event))
     },
   })
   runtime.register(ContractReclaimActor)
@@ -107,15 +108,6 @@ function assertSchema<Schema extends z.ZodType>(
     throw new Error(`${label} failed contract validation: ${JSON.stringify(parsed.error.issues)}`)
   }
   return parsed.data
-}
-
-async function checkWithSeed(seed: number, body: () => Promise<void>): Promise<void> {
-  try {
-    await body()
-  } catch (error) {
-    if (!(error instanceof Error)) throw error
-    throw new Error(`fast-check seed ${seed}: ${error.message}`, { cause: error })
-  }
 }
 
 async function readAll<Row extends object>(
@@ -325,133 +317,131 @@ describe("same-process stale broadcast reclaim", () => {
     { timeout: 60_000 },
     async () => {
       const seed = SAME_PROCESS_RECLAIM_SEEDS.staleOwnerSkippedOrTakenOver
-      await checkWithSeed(seed, async () => {
-        await fc.assert(
-          fc.asyncProperty(
-            fc.record({
-              actors: fc.uniqueArray(fc.constantFrom(...ACTOR_IDS), {
-                minLength: 2,
-                maxLength: 3,
-              }),
-              ownerProcessSerial: fc.integer({ min: 1, max: 1_000_000 }),
-              otherProcessSerial: fc.integer({ min: 1, max: 1_000_000 }),
-              staleState: fc.constantFrom<StaleOwnerState>(...STALE_OWNER_STATES),
-              branch: fc.constantFrom<ReclaimBranch>(...RECLAIM_BRANCHES),
-              lateAction: fc.constantFrom<LateClaimantAction>(...LATE_CLAIMANT_ACTIONS),
-              by: fc.integer({ min: 1, max: 3 }),
+      await fc.assert(
+        fc.asyncProperty(
+          fc.record({
+            actors: fc.uniqueArray(fc.constantFrom(...ACTOR_IDS), {
+              minLength: 2,
+              maxLength: 3,
             }),
-            async (scenario) => {
-              await resetSample()
-              const [primaryActor, ...otherActors] = scenario.actors
-              if (!primaryActor) throw new Error("expected a primary actor")
-              const ownerProcess = `contract-reclaim-owner-${scenario.ownerProcessSerial}`
-              const otherProcess = `contract-reclaim-taker-${scenario.otherProcessSerial}`
+            ownerProcessSerial: fc.integer({ min: 1, max: 1_000_000 }),
+            otherProcessSerial: fc.integer({ min: 1, max: 1_000_000 }),
+            staleState: fc.constantFrom<StaleOwnerState>(...STALE_OWNER_STATES),
+            branch: fc.constantFrom<ReclaimBranch>(...RECLAIM_BRANCHES),
+            lateAction: fc.constantFrom<LateClaimantAction>(...LATE_CLAIMANT_ACTIONS),
+            by: fc.integer({ min: 1, max: 3 }),
+          }),
+          async (scenario) => {
+            await resetSample()
+            const [primaryActor, ...otherActors] = scenario.actors
+            if (!primaryActor) throw new Error("expected a primary actor")
+            const ownerProcess = `contract-reclaim-owner-${scenario.ownerProcessSerial}`
+            const otherProcess = `contract-reclaim-taker-${scenario.otherProcessSerial}`
 
-              await sendIncrement(primaryActor, scenario.by)
-              await drainActorMessages()
-              await runtime.repository.registerProcess(ownerProcess, "broadcast_worker")
-              const original = await claimBroadcastAs(ownerProcess)
-              if (!original) throw new Error("expected the original claim")
-              expect(original.source).toBe("pending")
-              expect(original.claimed.claimedBy).toBe(ownerProcess)
-              expect(original.claimed.attemptCount).toBe(1)
-              const originalClaimed = original.claimed
+            await sendIncrement(primaryActor, scenario.by)
+            await drainActorMessages()
+            await runtime.repository.registerProcess(ownerProcess, "broadcast_worker")
+            const original = await claimBroadcastAs(ownerProcess)
+            if (!original) throw new Error("expected the original claim")
+            expect(original.source).toBe("pending")
+            expect(original.claimed.claimedBy).toBe(ownerProcess)
+            expect(original.claimed.attemptCount).toBe(1)
+            const originalClaimed = original.claimed
 
-              advance(1)
-              for (const actorId of otherActors) {
-                await sendIncrement(actorId, scenario.by)
-              }
-              await drainActorMessages()
+            advance(1)
+            for (const actorId of otherActors) {
+              await sendIncrement(actorId, scenario.by)
+            }
+            await drainActorMessages()
 
-              await makeProcessStale(ownerProcess, scenario.staleState)
+            await makeProcessStale(ownerProcess, scenario.staleState)
 
-              // P must skip its own stale broadcast and still claim another
-              // eligible broadcast without starving behind the excluded row.
-              const nextClaim = await claimBroadcastAs(ownerProcess)
-              if (!nextClaim) throw new Error("expected another eligible broadcast to be claimable")
-              expect(nextClaim.source).toBe("pending")
-              expect(nextClaim.claimed.id).not.toBe(originalClaimed.id)
-              expect(otherActors).toContain(nextClaim.claimed.actorId)
-              expect(nextClaim.claimed.claimedBy).toBe(ownerProcess)
-              expect(nextClaim.claimed.attemptCount).toBe(1)
+            // P must skip its own stale broadcast and still claim another
+            // eligible broadcast without starving behind the excluded row.
+            const nextClaim = await claimBroadcastAs(ownerProcess)
+            if (!nextClaim) throw new Error("expected another eligible broadcast to be claimable")
+            expect(nextClaim.source).toBe("pending")
+            expect(nextClaim.claimed.id).not.toBe(originalClaimed.id)
+            expect(otherActors).toContain(nextClaim.claimed.actorId)
+            expect(nextClaim.claimed.claimedBy).toBe(ownerProcess)
+            expect(nextClaim.claimed.attemptCount).toBe(1)
 
-              const untouched = await readBroadcastRecord(originalClaimed.id)
-              expect(untouched).toEqual(originalClaimed)
-              expect(untouched.attemptCount).toBe(originalClaimed.attemptCount)
+            const untouched = await readBroadcastRecord(originalClaimed.id)
+            expect(untouched).toEqual(originalClaimed)
+            expect(untouched.attemptCount).toBe(originalClaimed.attemptCount)
 
-              if (scenario.branch === "refuse-own-reclaim") {
-                // The original claim stays valid for P even after P is stale.
-                const delivered = await executeClaimedBroadcast(original)
-                assertDelivery(originalClaimed, delivered, "delivered", "same-process delivery")
-                expect(delivered.status).toBe("delivered")
-                expect(delivered.claimedBy).toBeNull()
-                expect(delivered.attemptCount).toBe(originalClaimed.attemptCount)
-                expect(receivedEvents).toHaveLength(1)
-                await assertDeliveryInvariant()
-                return
-              }
-
-              await runtime.repository.registerProcess(otherProcess, "broadcast_worker")
-              const takeover = await claimBroadcastAs(otherProcess)
-              if (!takeover) throw new Error("expected a different process to take over")
-              expect(takeover.source).toBe("stale-processing")
-              expect(takeover.claimed.id).toBe(originalClaimed.id)
-              expect(takeover.claimed.claimedBy).toBe(otherProcess)
-              expect(takeover.claimed.attemptCount).toBe(originalClaimed.attemptCount + 1)
-              assertSchema(
-                broadcastTakeoverPostconditionSchema,
-                {
-                  crashed: originalClaimed,
-                  takeover: takeover.claimed,
-                  crashedProcessId: ownerProcess,
-                  takeoverProcessId: otherProcess,
-                },
-                "broadcast stale takeover",
-              )
-
-              const beforeLateAction = takeover.claimed
-              if (scenario.lateAction === "complete") {
-                await expect(
-                  runtime.repository.completeBroadcast(original.raw),
-                ).rejects.toBeInstanceOf(LostActivation)
-              } else {
-                await expect(
-                  runtime.repository.failBroadcast(original.raw, new Error("stale claimant")),
-                ).rejects.toBeInstanceOf(LostActivation)
-              }
-              const afterLateAction = await readBroadcastRecord(originalClaimed.id)
-              assertSchema(
-                broadcastStaleClaimantPreconditionSchema,
-                {
-                  broadcast: beforeLateAction,
-                  staleClaimantId: ownerProcess,
-                },
-                "broadcast stale claimant precondition",
-              )
-              assertSchema(
-                staleBroadcastClaimantPostconditionSchema,
-                {
-                  before: beforeLateAction,
-                  after: afterLateAction,
-                  staleClaimantId: ownerProcess,
-                  refusedOperations: [scenario.lateAction],
-                },
-                "broadcast stale claimant postcondition",
-              )
-              expect(afterLateAction).toEqual(beforeLateAction)
-
-              const delivered = await executeClaimedBroadcast(takeover)
-              assertDelivery(takeover.claimed, delivered, "delivered", "takeover delivery")
+            if (scenario.branch === "refuse-own-reclaim") {
+              // The original claim stays valid for P even after P is stale.
+              const delivered = await executeClaimedBroadcast(original)
+              assertDelivery(originalClaimed, delivered, "delivered", "same-process delivery")
               expect(delivered.status).toBe("delivered")
               expect(delivered.claimedBy).toBeNull()
-              expect(delivered.attemptCount).toBe(takeover.claimed.attemptCount)
+              expect(delivered.attemptCount).toBe(originalClaimed.attemptCount)
               expect(receivedEvents).toHaveLength(1)
               await assertDeliveryInvariant()
-            },
-          ),
-          { seed, numRuns: 16 },
-        )
-      })
+              return
+            }
+
+            await runtime.repository.registerProcess(otherProcess, "broadcast_worker")
+            const takeover = await claimBroadcastAs(otherProcess)
+            if (!takeover) throw new Error("expected a different process to take over")
+            expect(takeover.source).toBe("stale-processing")
+            expect(takeover.claimed.id).toBe(originalClaimed.id)
+            expect(takeover.claimed.claimedBy).toBe(otherProcess)
+            expect(takeover.claimed.attemptCount).toBe(originalClaimed.attemptCount + 1)
+            assertSchema(
+              broadcastTakeoverPostconditionSchema,
+              {
+                crashed: originalClaimed,
+                takeover: takeover.claimed,
+                crashedProcessId: ownerProcess,
+                takeoverProcessId: otherProcess,
+              },
+              "broadcast stale takeover",
+            )
+
+            const beforeLateAction = takeover.claimed
+            if (scenario.lateAction === "complete") {
+              await expect(
+                runtime.repository.completeBroadcast(original.raw),
+              ).rejects.toBeInstanceOf(LostActivation)
+            } else {
+              await expect(
+                runtime.repository.failBroadcast(original.raw, new Error("stale claimant")),
+              ).rejects.toBeInstanceOf(LostActivation)
+            }
+            const afterLateAction = await readBroadcastRecord(originalClaimed.id)
+            assertSchema(
+              broadcastStaleClaimantPreconditionSchema,
+              {
+                broadcast: beforeLateAction,
+                staleClaimantId: ownerProcess,
+              },
+              "broadcast stale claimant precondition",
+            )
+            assertSchema(
+              staleBroadcastClaimantPostconditionSchema,
+              {
+                before: beforeLateAction,
+                after: afterLateAction,
+                staleClaimantId: ownerProcess,
+                refusedOperations: [scenario.lateAction],
+              },
+              "broadcast stale claimant postcondition",
+            )
+            expect(afterLateAction).toEqual(beforeLateAction)
+
+            const delivered = await executeClaimedBroadcast(takeover)
+            assertDelivery(takeover.claimed, delivered, "delivered", "takeover delivery")
+            expect(delivered.status).toBe("delivered")
+            expect(delivered.claimedBy).toBeNull()
+            expect(delivered.attemptCount).toBe(takeover.claimed.attemptCount)
+            expect(receivedEvents).toHaveLength(1)
+            await assertDeliveryInvariant()
+          },
+        ),
+        { seed, numRuns: 16 },
+      )
     },
   )
 
