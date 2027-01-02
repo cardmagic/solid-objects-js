@@ -22,7 +22,7 @@ pnpm test
 ## By change type
 
 - **Browser, dashboard, or browser-runtime changes:** run `pnpm exec playwright install --with-deps chromium` if needed, then `pnpm run test:browser`. Attach a screenshot for visible UI changes.
-- **Adapter changes:** run `pnpm run test:postgresql` and `pnpm run test:mysql` against real databases, and `pnpm run test:redis` when wake-ups change. Check the skip counts: a skipped test looks like a passing one.
+- **Adapter changes:** set `SOLID_OBJECTS_DATABASE_URL` to a disposable `postgresql://...` database and run `pnpm run test:postgresql`, then set it to a disposable `mysql://...` database and run `pnpm run test:mysql`. When wake-ups change, set `SOLID_OBJECTS_REDIS_URL` to a disposable `redis://...` server and run `pnpm run test:redis`. Without its matching URL, a suite skips its PostgreSQL, MySQL, or Redis adapter tests without failing, so treat a skipped adapter test as a failure unless that adapter is deliberately out of scope, and report the skip counts.
 - **Packaging or CLI changes:** run `pnpm run pack:check` and `pnpm run test:package`.
 - **Recovery, fencing, or effect delivery changes:** run `pnpm run test:recovery`, `pnpm run test:fencing`, and `pnpm run test:at-least-once`.
 - **Cloudflare changes:** run `pnpm run test:cloudflare` and `pnpm run check:cloudflare`.
@@ -30,8 +30,4 @@ pnpm test
 
 ## Evidence
 
-Paste into the pull request description the exact commands you ran and their observed result lines: test counts, pass/fail, and skip counts.
-
-For UI changes, include screenshot links. If a check could not run, name it and give the reason.
-
-Never write "tests pass" without output.
+Include the exact commands you ran and their observed result lines: test counts, pass/fail, and skip counts. Redact credentials in connection strings before pasting commands or output. For UI changes, include screenshot links. If a check could not run, name it and give the reason.
